@@ -48,11 +48,12 @@ function pageShip(root) {
   const canW = Session.canWrite('ship');          // 供应商可写（登记自己的发货）；采购员可写
   const isSup = Session.isSupplier();
   const stockStats = () => {
-    const all = Data.list('shipments');
+    const all = Data.list('shipments').filter(r => !isFrozenContract(r.contractNumber));
     return { total: all.length, pending: all.filter(r => deriveShipStatus(r) !== SHIP_CONFIRMED).length, done: all.filter(r => deriveShipStatus(r) === SHIP_CONFIRMED).length };
   };
   const st = stockStats();
   const unread = isSup ? unreadShipMsgs().length : 0;
+  const frozenN = Data.list('shipments').filter(r => isFrozenContract(r.contractNumber)).length;
   root.innerHTML =
     '<div class="page-head"><h2>发货管理</h2><span class="desc">' + (isSup ? '登记贵司的发货信息，需方确认/反馈到货后可在「需方消息」查看' : '供应商发货登记 · 采购员在「收货管理」确认实收 · 结果自动回馈供应商') + '</span><span class="spacer"></span>' +
     (isSup ? '<button class="btn btn-outline" id="shipMsgBtn">需方消息' + (unread ? ' <span class="msg-dot">' + unread + '</span>' : '') + '</button>' : '') +
@@ -64,6 +65,7 @@ function pageShip(root) {
       '<div class="stat-card hl"><div class="l">待确认到货</div><div class="v">' + st.pending + '</div><div class="s">' + (isSup ? '等待需方核对实收' : '需在收货管理确认') + '</div></div>' +
       '<div class="stat-card good"><div class="l">已确认</div><div class="v">' + st.done + '</div><div class="s">收货已回写</div></div>' +
     '</div>' +
+    (frozenN ? '<div class="hint" style="margin:-4px 0 10px">灰色记录属于已冻结合同（宜兴市公欣木业有限公司 2026-10-01 ~ 2026-10-25），不参与统计。</div>' : '') +
     '<div class="card"><div class="row-flex" style="margin-bottom:12px"><div style="flex:1;max-width:320px"><label>搜索</label><input id="shipSearch" placeholder="发货单号 / 合同号 / PO / 供应商 / 产品 / 规格 / 备注"></div>' +
     '<div><label>状态</label><select id="shipStatus"><option value="">全部</option><option>' + SHIP_PENDING + '</option><option>' + SHIP_PARTIAL + '</option><option>' + SHIP_CONFIRMED + '</option></select></div></div><div id="shipTableBox"></div></div>';
   const draw = () => {
@@ -91,7 +93,8 @@ function pageShip(root) {
         const tail = isSup
           ? '<td class="subtle">' + (r.supplierReadAt ? '<span class="badge b-blue">已读</span>' : dst !== SHIP_PENDING || r.receiveRemark ? '<span class="badge b-red">新消息</span>' : '—') + '</td>'
           : '<td class="subtle">' + esc(r.remark || '') + '</td>';
-        return '<tr><td class="mono">' + esc(r.shipNumber) + '</td><td class="mono">' + esc(r.contractNumber) + '</td><td class="subtle mono">' + esc((ord && ord.po) || '—') + '</td><td>' + esc(r.supplier) + '</td><td>' + esc(r.product) + '</td>' +
+        const frozen = isFrozenContract(r.contractNumber);
+        return '<tr' + (frozen ? ' class="row-frozen"' : '') + '><td class="mono">' + esc(r.shipNumber) + '</td><td class="mono">' + esc(r.contractNumber) + '</td><td class="subtle mono">' + esc((ord && ord.po) || '—') + '</td><td>' + esc(r.supplier) + '</td><td>' + esc(r.product) + '</td>' +
           '<td class="num">' + fmtNum(r.quantity) + '</td><td class="num"><b>' + fmtNum(done) + '</b></td><td>' + shipBadge({ status: dst }) + '</td>' +
           '<td>' + esc(r.shipDate || '') + '</td><td class="subtle">' + esc(r.carrier || '') + (r.trackingNo ? '<br><span class="mono" style="font-size:11px">' + esc(r.trackingNo) + '</span>' : '') + '</td>' + tail +
           '<td style="white-space:nowrap"><button class="link-op" data-id="' + r.id + '" data-a="d">明细</button>' +

@@ -426,3 +426,8 @@ html:not(.pis-can-restore) #cbBtnRestore{display:none!important}
 .tbl-topbar button{border:1px solid var(--border);background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;font-size:12px;color:var(--text)}
 .tbl-topbar button:disabled{opacity:.4;cursor:default}
 .tbl-topbar b{color:var(--text)}
+
+/* 已冻结、不再参与分类统计的历史合同记录 */
+tr.row-frozen td, tr.row-frozen { background:#f1f5f9 !important; color:#94a3b8 !important; }
+tr.row-frozen td .badge { opacity:.75; }
+tr.row-frozen:hover td { background:#e9eef5 !important; }

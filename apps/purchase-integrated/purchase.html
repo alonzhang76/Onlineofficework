@@ -191,12 +191,14 @@ function updatePoSelSum() {
     return;
   }
   const arr = Data.list('orders').filter(o => poSel.has(String(o.id)));
+  const frozenN = arr.filter(isFrozenOrder).length;
+  const live = arr.filter(o => !isFrozenOrder(o));
   let qty = 0, amt = 0;
-  arr.forEach(o => {
+  live.forEach(o => {
     amt += +o.totalAmount || 0;
     (o.products || []).forEach(p => { qty += +p.quantity || 0; });
   });
-  box.innerHTML = '已选 <b style="color:var(--primary)">' + arr.length + '</b> 份合同 · 数量合计 <b style="color:var(--primary)">' + fmtNum(qty) + '</b> · 金额合计 <b style="color:var(--primary)">' + fmtMoney(amt) + '</b> <button class="link-op" id="poSelClear" type="button">清空选择</button>';
+  box.innerHTML = '已选 <b style="color:var(--primary)">' + live.length + '</b> 份合同 · 数量合计 <b style="color:var(--primary)">' + fmtNum(qty) + '</b> · 金额合计 <b style="color:var(--primary)">' + fmtMoney(amt) + '</b>' + (frozenN ? ' · <span class="subtle">冻结 ' + frozenN + ' 份不计入</span>' : '') + ' <button class="link-op" id="poSelClear" type="button">清空选择</button>';
   const clr = $('#poSelClear');
   if (clr) clr.addEventListener('click', () => { poSel.clear(); drawPurchaseTable($('#poTableBox')); });
 }
@@ -229,14 +231,16 @@ function drawPurchaseTable(box) {
   const lines = [];
   orders.forEach(o => (o.products || []).forEach(p => lines.push({ o, p })));
   renderPoCards(orders);
-  const qSum = lines.reduce((s, l) => s + (+l.p.quantity || 0), 0);
-  const aSum = lines.reduce((s, l) => s + poAmtOf(l.p), 0);
+  const frozenN = orders.filter(isFrozenOrder).length;
+  const liveLines = lines.filter(l => !isFrozenOrder(l.o));
+  const qSum = liveLines.reduce((s, l) => s + (+l.p.quantity || 0), 0);
+  const aSum = liveLines.reduce((s, l) => s + poAmtOf(l.p), 0);
   // 分页（表格左上角）
   const totalPages = Math.max(1, Math.ceil(lines.length / poSize));
   if (poPg > totalPages) poPg = totalPages;
   const pageLines = lines.slice((poPg - 1) * poSize, poPg * poSize);
   $('#pgBar').innerHTML =
-    '<div class="pg-left">共 <b>' + orders.length + '</b> 份合同 · <b>' + lines.length + '</b> 条明细' +
+    '<div class="pg-left">共 <b>' + orders.length + '</b> 份合同 · <b>' + lines.length + '</b> 条明细' + (frozenN ? '（冻结 ' + frozenN + ' 份不计统计）' : '') +
     '<button class="pg-btn" id="pgPrev"' + (poPg <= 1 ? ' disabled' : '') + '>‹ 上一页</button>' +
     '<span class="pg-cur">第 ' + poPg + ' / ' + totalPages + ' 页</span>' +
     '<button class="pg-btn" id="pgNext"' + (poPg >= totalPages ? ' disabled' : '') + '>下一页 ›</button>' +
@@ -257,7 +261,8 @@ function drawPurchaseTable(box) {
     const cls = (first ? 'grp-start' : '') + (first && selRow ? ' ' : '') + (selRow ? 'sel' : '');
     const late = o.deliveryDate && o.deliveryDate < today && (st.t === '未收货' || st.t === '部分收货');
     const ps = payStatusOfContract(o.totalAmount, paidOf(o.contractNumber));
-    return '<tr' + (cls ? ' class="' + cls + '"' : '') + ' data-oid="' + o.id + '">' +
+    const rowCls = [cls, isFrozenOrder(o) ? 'row-frozen' : ''].filter(Boolean).join(' ');
+    return '<tr' + (rowCls ? ' class="' + rowCls + '"' : '') + ' data-oid="' + o.id + '">' +
       '<td style="text-align:center">' + (first ? '<input type="checkbox" class="po-chk" data-id="' + o.id + '"' + (selRow ? ' checked' : '') + ' title="勾选该合同（配合「更多 · 复制」）">' : '') + '</td>' +
       '<td class="mono"' + (first ? ' style="font-weight:700"' : '') + '>' + coDot(o.company) + esc(o.contractNumber) + (first ? ' <span class="badge ' + ps.c + '" style="font-size:10px;padding:1px 6px;margin-left:4px">' + ps.t + '</span>' : '') + '</td>' +
       '<td class="subtle"' + (first ? ' style="color:var(--text)"' : '') + '>' + esc(o.po || '') + '</td>' +
@@ -279,7 +284,8 @@ function drawPurchaseTable(box) {
         (Session.isSupplier() && o.supplierConfirmStatus !== '已确认' ? '<button class="link-op" data-act="sc" data-id="' + o.id + '">确认</button>' : '') +
         (Session.canWrite('purchase') && Session.canTouchRec(o) ? '<button class="link-op" data-act="edit" data-id="' + o.id + '">编辑</button><button class="link-op danger" data-act="del" data-id="' + o.id + '">删除</button>' : '') : '') + '</td></tr>';
   }).join('');
-  const foot = '<tr><td colspan="10" style="text-align:right">本页合计</td><td class="num">' + fmtNum(pageLines.reduce((s, l) => s + (+l.p.quantity || 0), 0)) + '</td><td></td><td class="num">' + fmtMoney(pageLines.reduce((s, l) => s + poAmtOf(l.p), 0)) + '</td><td colspan="5"></td></tr>';
+  const livePage = pageLines.filter(l => !isFrozenOrder(l.o));
+  const foot = '<tr><td colspan="10" style="text-align:right">本页合计（不含冻结）</td><td class="num">' + fmtNum(livePage.reduce((s, l) => s + (+l.p.quantity || 0), 0)) + '</td><td></td><td class="num">' + fmtMoney(livePage.reduce((s, l) => s + poAmtOf(l.p), 0)) + '</td><td colspan="5"></td></tr>';
   box.innerHTML = '<div class="tbl-wrap" style="max-height:60vh"><table class="po-tb"><thead><tr>' +
     '<th style="width:34px;text-align:center"><input type="checkbox" id="poSelAll" title="全选 / 取消本页合同"></th>' +
     '<th>合同号</th><th>PO</th><th>供应商</th><th>经办人</th><th>合同日期</th><th>交货期</th><th>产品名称</th><th>规格型号</th><th class="num">单价</th><th class="num">数量</th><th>单位</th><th class="num">总金额(含税)</th><th>成本类别</th><th>说明</th><th>备注</th><th>供方确认</th><th style="width:190px">操作</th></tr></thead><tbody>' +
@@ -319,6 +325,9 @@ function drawPurchaseTable(box) {
    逾期交货：交货期已过、状态仍是「未收货 / 部分收货」的合同。 */
 function renderPoCards(orders) {
   const box = $('#poCards'); if (!box) return;
+  // 冻结合同只灰色展示，不参与数量/金额/开票/付款统计
+  const frozenN = orders.filter(isFrozenOrder).length;
+  orders = orders.filter(o => !isFrozenOrder(o));
   const alloc = _contractAllocations();
   const prepay = {};
   ReimPay.payments().forEach(p => splitMulti(p.project || '').forEach(c => {
@@ -366,7 +375,7 @@ function renderPoCards(orders) {
   // 同比 = 本年累计 vs 去年同期累计（截止到今天的同月同日）
   const yoyTxt = lyYtd > 0.005 ? (ytd >= lyYtd ? '+' : '') + ((ytd - lyYtd) / lyYtd * 100).toFixed(1) + '%' : (ytd > 0.005 ? '新增' : '—');
   box.innerHTML =
-    '<div class="stat-card"><div class="l">涉及供应商</div><div class="v">' + sups.size + ' 家</div><div class="s">合同 ' + orders.length + ' 份 · 明细 ' + lines + ' 条</div></div>' +
+    '<div class="stat-card"><div class="l">涉及供应商</div><div class="v">' + sups.size + ' 家</div><div class="s">合同 ' + orders.length + ' 份 · 明细 ' + lines + ' 条' + (frozenN ? ' · 已排除冻结 ' + frozenN + ' 份' : '') + '</div></div>' +
     '<div class="stat-card"><div class="l">合同数量合计</div><div class="v">' + fmtNum(totalQty) + '</div><div class="s">当前筛选结果 · 按产品行数量汇总</div></div>' +
     '<div class="stat-card hl"><div class="l">合同总金额</div><div class="v">' + fmtMoney(total) + '</div><div class="s">本月新增 ' + fmtMoney(monthAmt) + '</div></div>' +
     '<div class="stat-card"><div class="l">本年累计采购额</div><div class="v">' + fmtMoney(ytd) + '</div><div class="s">去年同期 ' + fmtMoney(lyYtd) + ' · 同比 ' + yoyTxt + '</div></div>' +

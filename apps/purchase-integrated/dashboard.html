@@ -48,14 +48,18 @@ function pageDashboard(root) {
   const orders = Data.list('orders');
   // 付款数据来自报销系统（ReimPay 桥，已套用当前公司/供应商隔离）
   const invs = Data.list('invoices'), pays = ReimPay.payRows(), sups = Data.list('suppliers');
-  const totalAmount = orders.reduce((s, o) => s + (+o.totalAmount || 0), 0);
-  const invoiced = invs.reduce((s, v) => s + (+v.amount || 0), 0);
-  const paid = pays.reduce((s, p) => s + (+p.amount || 0), 0);
+  // 冻结合同不参与统计（仅列表可查）
+  const liveOrders = orders.filter(o => !isFrozenOrder(o));
+  const liveInvs = invs.filter(v => !isFrozenInvoice(v));
+  const livePays = pays.filter(p => !isFrozenPayment(p));
+  const totalAmount = liveOrders.reduce((s, o) => s + (+o.totalAmount || 0), 0);
+  const invoiced = liveInvs.reduce((s, v) => s + (+v.amount || 0), 0);
+  const paid = livePays.reduce((s, p) => s + (+p.amount || 0), 0);
   const unInv = Math.max(0, totalAmount - invoiced);
   const cards = [
-    { l: '采购合同', v: orders.length + ' 份', s: '合同总金额 ' + fmtMoney(totalAmount), c: 'hl' },
-    { l: '已开票', v: fmtMoney(invoiced), s: '发票 ' + invs.length + ' 张', c: '' },
-    { l: '已付款', v: fmtMoney(paid), s: '付款 ' + pays.length + ' 笔', c: 'good' },
+    { l: '采购合同', v: liveOrders.length + ' 份', s: '合同总金额 ' + fmtMoney(totalAmount), c: 'hl' },
+    { l: '已开票', v: fmtMoney(invoiced), s: '发票 ' + liveInvs.length + ' 张', c: '' },
+    { l: '已付款', v: fmtMoney(paid), s: '付款 ' + livePays.length + ' 笔', c: 'good' },
     { l: Session.isSupplier() ? '待对账余额' : '未开票金额', v: fmtMoney(Session.isSupplier() ? invoiced - paid : unInv), s: Session.isSupplier() ? '开票合计 − 付款合计' : '建议及时向供应商索票', c: Session.isSupplier() ? (invoiced - paid > 0.005 ? 'bad' : 'good') : 'warn' }
   ];
   const recents = [];
@@ -68,7 +72,7 @@ function pageDashboard(root) {
   /* 待办：按角色给出可直接处理的入口，避免只看到统计数字 */
   const todos = [];
   if (Session.isSupplier()) {
-    const my = orders.filter(o => o.supplier === Session.mySupplier());
+    const my = orders.filter(o => o.supplier === Session.mySupplier() && !isFrozenOrder(o));
     const unconfirmed = my.filter(o => o.supplierConfirmStatus !== '已确认');
     if (unconfirmed.length) todos.push({ t: '合同待确认', s: '请核对合同号 / PO / 金额后确认接单', n: unconfirmed.length, goto: 'purchase', cls: 'b-amber' });
     const unread = unreadShipMsgs();
@@ -79,12 +83,12 @@ function pageDashboard(root) {
     if (needInv.length) todos.push({ t: '待开票合同', s: '合同金额尚未开票完成', n: needInv.length, goto: 'invoice', cls: 'b-red' });
     if (invoiced - paid > 0.005) todos.push({ t: '待收款', s: '已开票 − 已付款 = ' + fmtMoney(invoiced - paid), n: 1, goto: 'payment', cls: 'b-green' });
   } else {
-    const pending = Data.list('shipments').filter(r => confirmedQtyOfShip(r) < (+r.quantity || 0) - 0.0001);
+    const pending = Data.list('shipments').filter(r => !isFrozenContract(r.contractNumber) && confirmedQtyOfShip(r) < (+r.quantity || 0) - 0.0001);
     if (pending.length) todos.push({ t: '待确认到货', s: '发货单等待收货确认', n: pending.length, goto: 'receive', cls: 'b-amber' });
-    const unconfirmed = orders.filter(o => o.supplier && o.supplierConfirmStatus !== '已确认');
+    const unconfirmed = orders.filter(o => o.supplier && o.supplierConfirmStatus !== '已确认' && !isFrozenOrder(o));
     if (unconfirmed.length) todos.push({ t: '合同待供方确认', s: '供应商尚未在线确认接单', n: unconfirmed.length, goto: 'purchase', cls: 'b-blue' });
     const today = todayStr();
-    const overdue = orders.filter(o => o.deliveryDate && o.deliveryDate < today && ['未收货', '部分收货'].indexOf(orderStatus(o).t) >= 0);
+    const overdue = orders.filter(o => !isFrozenOrder(o) && o.deliveryDate && o.deliveryDate < today && ['未收货', '部分收货'].indexOf(orderStatus(o).t) >= 0);
     if (overdue.length) todos.push({ t: '交货期逾期', s: '已过交货期仍未收齐', n: overdue.length, goto: 'purchase', cls: 'b-red' });
   }
   const todoHtml = todos.length

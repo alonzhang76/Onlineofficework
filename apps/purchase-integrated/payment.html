@@ -92,6 +92,7 @@ function pagePayment(root) {
     '<span id="payConn"></span><span class="spacer"></span>' +
     '<button class="btn btn-outline" id="payRefresh">⟳ 刷新</button></div>' +
     '<div id="payErr"></div>' +
+    (frozenContractSet().size ? '<div class="hint" style="margin:-4px 0 10px">灰色记录属于已冻结合同（宜兴市公欣木业有限公司 2026-10-01 ~ 2026-10-25），不参与付款统计。</div>' : '') +
     '<div id="payStats" class="stat-grid"></div>' +
     '<div class="card"><div class="row-flex" style="margin-bottom:12px">' +
     '<div style="flex:1;max-width:300px"><label>搜索</label><input id="paySearch" placeholder="供应商 / 发票号 / 合同号 / 品名"></div>' +
@@ -185,25 +186,28 @@ function pagePayment(root) {
       const cls = { '预付款': 'b-amber', '进度款': 'b-amber', '尾款': 'b-green' }[s] || 'b-gray';
       return '<span class="badge ' + cls + '">' + esc(s || '其他') + '</span>';
     };
-    /* ---- 统计卡（全量口径，不随搜索筛选变化） ---- */
-    const sTotal = allInv.reduce((s, v) => s + (+v.total_amount || 0), 0);
-    const sInvPaid = allInv.reduce((s, v) => s + Math.min(+v.paid_amount || 0, +v.total_amount || 0), 0);
+    /* ---- 统计卡（全量口径，不随搜索筛选变化；冻结合同不计入） ---- */
+    const liveInv = allInv.filter(v => !isFrozenInvoice(v));
+    const livePays = allPays.filter(p => !isFrozenPayment(p));
+    const frozenCnt = allInv.length - liveInv.length;
+    const sTotal = liveInv.reduce((s, v) => s + (+v.total_amount || 0), 0);
+    const sInvPaid = liveInv.reduce((s, v) => s + Math.min(+v.paid_amount || 0, +v.total_amount || 0), 0);
     // 无票付款仅统计未关联发票号的（已关联的由发票 paid_amount 承载，避免重复）
-    const sNipPaid = allPays.filter(p => !p.invoice_no).reduce((s, p) => s + (+p.amount || 0), 0);
+    const sNipPaid = livePays.filter(p => !p.invoice_no).reduce((s, p) => s + (+p.amount || 0), 0);
     const sPaid = sInvPaid + sNipPaid;
     const sOwed = Math.max(0, sTotal - sPaid);
-    const supCnt = new Set(allInv.map(v => v.seller_name)).size;
-    const doneCnt = allInv.filter(v => v.payment_status === '已付清').length;
+    const supCnt = new Set(liveInv.map(v => v.seller_name)).size;
+    const doneCnt = liveInv.filter(v => v.payment_status === '已付清').length;
     const pct = sTotal > 0.004 ? Math.round(sPaid / sTotal * 100) : 0;
     $('#payStats').innerHTML =
-      statCard(isSup ? '我的发票' : '涉及供应商', isSup ? allInv.length + ' 张' : supCnt + ' 家', 'var(--primary)') +
+      statCard(isSup ? '我的发票' : '涉及供应商', isSup ? liveInv.length + ' 张' : supCnt + ' 家', 'var(--primary)', frozenCnt ? '已排除冻结 ' + frozenCnt + ' 张' : '') +
       statCard('价税合计', fmtMoney(sTotal), 'var(--text)') +
       statCard('已付款', fmtMoney(sPaid), 'var(--green)', sNipPaid > 0.004 ? '含无票付款 ' + fmtMoney(sNipPaid) : '') +
       statCard('未付欠款', fmtMoney(sOwed), 'var(--red)') +
-      statCard('付款进度', pct + '%', 'var(--primary)', '已付清 ' + doneCnt + ' / ' + allInv.length + ' 张');
-    /* ---- 供应商付款总览（前端按过滤后明细聚合，与服务端口径一致） ---- */
+      statCard('付款进度', pct + '%', 'var(--primary)', '已付清 ' + doneCnt + ' / ' + liveInv.length + ' 张');
+    /* ---- 供应商付款总览（前端按过滤后明细聚合，与服务端口径一致；排除冻结） ---- */
     const bySup = {};
-    fInv.forEach(v => {
+    fInv.filter(v => !isFrozenInvoice(v)).forEach(v => {
       const g = bySup[v.seller_name] || (bySup[v.seller_name] = { supplier: v.seller_name, n: 0, total: 0, paid: 0, last: '' });
       g.n++;
       g.total += +v.total_amount || 0;
@@ -212,7 +216,7 @@ function pagePayment(root) {
     });
     // 无票付款按供应商累加到已付款（不计入价税合计）。
     // 已关联发票号的无票付款不再累加（由发票 paid_amount 承载，避免重复计算）。
-    allPays.filter(p => !p.invoice_no).forEach(p => {
+    allPays.filter(p => !p.invoice_no && !isFrozenPayment(p)).forEach(p => {
       const g = bySup[p.seller_name] || (bySup[p.seller_name] = { supplier: p.seller_name, n: 0, total: 0, paid: 0, last: '' });
       g.paid += +p.amount || 0;
       if ((p.payment_date || '') > g.last) g.last = p.payment_date || '';
@@ -257,7 +261,7 @@ function pagePayment(root) {
           // 发票行 + 该供应商的无票付款行，按日期倒序合并
           const subItems = fInv.filter(v => v.seller_name === g.supplier).map(v => ({
             d: v.payment_date || v.invoice_date || '',
-            h: '<tr><td class="mono">' + esc(v.invoice_no) + '</td>' +
+            h: '<tr' + (isFrozenInvoice(v) ? ' class="row-frozen"' : '') + '><td class="mono">' + esc(v.invoice_no) + '</td>' +
               '<td>' + esc(v.invoice_type || '') + '</td>' +
               '<td>' + esc(v.invoice_date || '') + '</td>' +
               '<td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(v.item_name || '') + '</td>' +
@@ -271,7 +275,7 @@ function pagePayment(root) {
           }));
           allPays.filter(p => !p.invoice_no && p.seller_name === g.supplier).forEach(p => subItems.push({
             d: p.payment_date || '',
-            h: '<tr style="background:rgba(59,130,246,0.04)"><td class="mono"><span style="color:var(--muted)">（无票）</span></td>' +
+            h: '<tr' + (isFrozenPayment(p) ? ' class="row-frozen"' : ' style="background:rgba(59,130,246,0.04)"') + '><td class="mono"><span style="color:var(--muted)">（无票）</span></td>' +
               '<td>' + stageBadge(p.stage) + '</td>' +
               '<td>—</td><td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.remark || '') + '</td>' +
               '<td class="num" style="color:var(--muted)">—</td>' +
@@ -307,7 +311,7 @@ function pagePayment(root) {
         r.invoice_no || '', r.invoice_type || '', r.invoice_date || '', +(+r.total_amount || 0).toFixed(2), +(+r.paid_amount || 0).toFixed(2),
         r.balance == null ? '' : +(+r.balance).toFixed(2), r.payment_status || '',
         contractsOf(localInvs, r.invoice_no, r.project).join(', '), r.payment_note || ''],
-      h: '<tr>' +
+      h: '<tr' + (isFrozenInvoice(r) ? ' class="row-frozen"' : '') + '>' +
         '<td>' + esc(r.payment_date || '—') + '</td>' +
         '<td>' + esc(r.payment_method || '—') + '</td>' +
         '<td>' + esc(r.payee || '') + '</td>' +
@@ -327,7 +331,7 @@ function pagePayment(root) {
       row: [p.payment_date || '', p.payment_method || '', '销售方', p.seller_name || '',
         p.invoice_no || '', (p.stage ? '无票-' + p.stage : '无票付款'), '', '', +(+p.amount || 0).toFixed(2), '',
         '无票付款', (p.project || ''), p.remark || ''],
-      h: '<tr style="background:rgba(59,130,246,0.04)">' +
+      h: '<tr' + (isFrozenPayment(p) ? ' class="row-frozen"' : ' style="background:rgba(59,130,246,0.04)"') + '>' +
         '<td>' + esc(p.payment_date || '—') + '</td>' +
         '<td>' + esc(p.payment_method || '—') + '</td>' +
         '<td><span class="badge b-blue">销售方</span></td>' +

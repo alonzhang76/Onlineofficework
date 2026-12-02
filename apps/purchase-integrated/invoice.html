@@ -66,6 +66,7 @@ function pageInvoice(root) {
     '<span id="invMoreWrap" style="display:' + (isUpload ? 'none' : 'inline-flex') + '"></span>' +
     '<input type="file" id="invImportFile" accept=".xlsx,.xls,.csv" style="display:none">' +
     (canW ? '<button class="btn btn-primary" id="invAdd" style="display:' + (isUpload ? 'none' : 'inline-flex') + '">＋ 登记发票</button>' : '') + '</div>' +
+    (frozenContractSet().size ? '<div class="hint" style="margin:-4px 0 10px">灰色记录属于已冻结合同（宜兴市公欣木业有限公司 2026-10-01 ~ 2026-10-25），不参与开票统计。</div>' : '') +
     '<div class="tabs" id="invTabs">' +
     (canW ? '<button class="tab' + (tab === 'upload' ? ' active' : '') + '" data-t="upload">发票录入</button>' : '') +
     '<button class="tab' + (tab === 'ledger' ? ' active' : '') + '" data-t="ledger">发票台账</button>' +
@@ -246,12 +247,13 @@ function renderInvoiceLedger(pane, canW) {
     /* 分页状态规范化（首次进入给默认值） */
     if (typeof State.invLedgerPage !== 'number' || isNaN(State.invLedgerPage)) State.invLedgerPage = 1;
     if (typeof State.invLedgerSize !== 'number' || isNaN(State.invLedgerSize)) State.invLedgerSize = 10;
-    /* 统计卡片（全量口径，不随搜索筛选变化） */
-    const totalAmt = all.reduce((s, v) => s + (+v.amount || 0), 0);
-    const paidAmt = all.reduce((s, v) => s + Math.min(paidOfInvoice(v.invoiceNumber), +v.amount || 0), 0);
-    const taxDeduct = all.filter(v => /专用/.test(v.invoiceType || '')).reduce((s, v) => s + (+v.taxAmount || 0), 0);
+    /* 统计卡片（全量口径，不随搜索筛选变化；冻结合同不计入） */
+    const liveAll = all.filter(v => !isFrozenContract(v.contractNumber));
+    const totalAmt = liveAll.reduce((s, v) => s + (+v.amount || 0), 0);
+    const paidAmt = liveAll.reduce((s, v) => s + Math.min(paidOfInvoice(v.invoiceNumber), +v.amount || 0), 0);
+    const taxDeduct = liveAll.filter(v => /专用/.test(v.invoiceType || '')).reduce((s, v) => s + (+v.taxAmount || 0), 0);
     $('#invStats').innerHTML =
-      statCard('发票总数', all.length + ' 张', 'var(--primary)') +
+      statCard('发票总数', liveAll.length + ' 张', 'var(--primary)', all.length > liveAll.length ? '已排除冻结 ' + (all.length - liveAll.length) + ' 张' : '') +
       statCard('价税合计', fmtMoney(totalAmt), 'var(--text)') +
       statCard('已付款', fmtMoney(paidAmt), 'var(--green)') +
       statCard('未付欠款', fmtMoney(Math.max(0, totalAmt - paidAmt)), 'var(--red)') +
@@ -277,7 +279,7 @@ function renderInvoiceLedger(pane, canW) {
       const payCls = stt.t === '已付清' ? 'b-green' : (stt.t === '部分付款' ? 'b-amber' : 'b-gray');
       const submittable = canW && (!v.reimStatus || v.reimStatus === '已驳回');
       const sub = subjectOf(v);
-      return '<tr>' +
+      return '<tr' + (isFrozenContract(v.contractNumber) ? ' class="row-frozen"' : '') + '>' +
         '<td class="checkbox-cell"><input type="checkbox" class="inv-chk" data-id="' + v.id + '"' + (submittable ? '' : ' disabled') + '></td>' +
         '<td class="mono"><b>' + esc(v.invoiceNumber) + '</b></td>' +
         '<td><span class="badge ' + typeCls + '">' + esc(v.invoiceType || '-') + '</span></td>' +
@@ -482,7 +484,7 @@ function renderInvoiceQueueItem() {
   const val = (k, d) => (f[k] !== undefined && f[k] !== null && f[k] !== '') ? f[k] : (p[k] !== undefined && p[k] !== null && p[k] !== '' ? p[k] : d);
 
   const sup = matchSupplier(f.seller_name || p.seller_name);
-  const orders = Data.list('orders').slice().sort((a, b) => ((b.orderDate || b.createdAt || '').localeCompare((a.orderDate || a.createdAt || ''))) || (b.contractNumber || '').localeCompare(a.contractNumber || ''));
+  const orders = Data.list('orders').filter(o => !isFrozenOrder(o)).slice().sort((a, b) => ((b.orderDate || b.createdAt || '').localeCompare((a.orderDate || a.createdAt || ''))) || (b.contractNumber || '').localeCompare(a.contractNumber || ''));
   /* 合同列表只显示未开票/部分开票（已开票额 < 合同总额），避免重复挂已票清的合同 */
   const supOrders = sup ? orders.filter(o => o.supplier === sup.supplierName && (invoicedOfContract(o.contractNumber) < (+o.totalAmount || 0) - 0.005)) : [];
   /* 合同未开票余额 = 合同额 − 已开票额（已分摊） */
@@ -638,6 +640,7 @@ function invoiceForm(rec) {
   const recCnos = splitMulti(rec && rec.contractNumber);
   const recSupplier = rec ? String(rec.supplier || '').trim() : '';
   const orders = Data.list('orders').slice().filter(o => {
+    if (isFrozenOrder(o)) return false;
     if (recSupplier && String(o.supplier || '').trim() !== recSupplier) return false;
     return (invoicedOfContract(o.contractNumber) < (+o.totalAmount || 0) - 0.005) || recCnos.includes(o.contractNumber);
   }).sort((a, b) => ((b.orderDate || b.createdAt || '').localeCompare((a.orderDate || a.createdAt || ''))) || (b.contractNumber || '').localeCompare(a.contractNumber || ''));

@@ -135,7 +135,7 @@ function pageRecon(root) {
 /* ================= Tab1：合同对账总表 ================= */
 /* 导出EXCEL（数值列保留两位小数，EXCEL 中为数值类型可参与计算） */
 async function exportReconExcel() {
-  const all = Data.list('orders').map(contractRecon);
+  const all = Data.list('orders').filter(o => !isFrozenOrder(o)).map(contractRecon);
   const stName = { idle: '未执行', running: '执行中', done: '已执行完' };
   await exportCollExcel('合同对账总表', '合同对账总表_' + todayFileTag() + '.xlsx',
     ['合同号', '供应商', '合同金额', '执行状态', '订购数量', '已收数量', '已收货金额', '已开票金额', '已付款金额', '待开票', '待付款', '付款超票'],
@@ -210,14 +210,14 @@ function renderLedger(box) {
   const draw = () => {
     const kw = ($('#rcSearch').value || '').trim().toLowerCase();
     const stf = $('#rcStatus').value;
-    let all = Data.list('orders').map(contractRecon);
+    let all = Data.list('orders').filter(o => !isFrozenOrder(o)).map(contractRecon);
     // 按合同日期倒序（最新合同在前，无日期按创建时间）
     all.sort((a, b) => ((b.o.orderDate || b.o.createdAt || '').localeCompare((a.o.orderDate || a.o.createdAt || ''))) ||
       (b.cno || '').localeCompare(a.cno || ''));
     if (kw) all = all.filter(r => (r.cno + ' ' + r.supplier).toLowerCase().includes(kw));
     if (stf) all = all.filter(r => r.status === stf);
     /* 统计卡（全量口径，不随筛选变化） */
-    const base = Data.list('orders').map(contractRecon);
+    const base = Data.list('orders').filter(o => !isFrozenOrder(o)).map(contractRecon);
     const idleAll = base.filter(r => r.status === 'idle');
     const runAll = base.filter(r => r.status === 'running');
     const doneAll = base.filter(r => r.status === 'done');
@@ -335,9 +335,9 @@ function renderStatement(box) {
   });
   if (Session.isSupplier() && selSup) drawRecon(selSup, '', '');
   function drawRecon(sup, start, end) {
-    const invs = Data.list('invoices').filter(v => v.supplier === sup && (!start || v.invoiceDate >= start) && (!end || v.invoiceDate <= end));
+    const invs = Data.list('invoices').filter(v => v.supplier === sup && !isFrozenContract(v.contractNumber) && (!start || v.invoiceDate >= start) && (!end || v.invoiceDate <= end));
     // 付款流水取自报销系统（ReimPay 桥，已自动套用供应商/公司隔离），按付款日期过滤期间
-    const pays = ReimPay.payRows().filter(p => p.supplier === sup &&
+    const pays = ReimPay.payRows().filter(p => p.supplier === sup && !isFrozenContract(p.contractNumber) &&
       (!start || (p.paymentDate || '') >= start) && (!end || (p.paymentDate || '') <= end));
     const lines = [];
     invs.forEach(v => lines.push({ date: v.invoiceDate, type: '开票', doc: v.invoiceNumber, cno: v.contractNumber, amt: +v.amount || 0 }));

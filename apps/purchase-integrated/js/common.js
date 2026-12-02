@@ -1073,6 +1073,38 @@ ReimPay.init();
 
 /* ---------- 业务统计 ---------- */
 function contractByNo(cno) { return Data.list('orders').find(o => o.contractNumber === cno); }
+/* ===== 特殊冻结合同：宜兴市公欣木业有限公司 2026-10-01 ~ 2026-10-25 =====
+   这些合同已无法分类统计：列表中灰色显示，但不参与发货/收货/开票/付款统计。 */
+const FROZEN_SUPPLIER = '宜兴市公欣木业有限公司';
+const FROZEN_START = '2026-10-01';
+const FROZEN_END = '2026-10-25';
+let _frozenCache = { at: 0, set: null };
+function frozenContractSet() {
+  if (_frozenCache.set && Date.now() - _frozenCache.at < 3000) return _frozenCache.set;
+  const set = new Set();
+  Data.list('orders').forEach(o => {
+    if (String(o.supplier || '').trim() === FROZEN_SUPPLIER &&
+        (o.orderDate || '') >= FROZEN_START && (o.orderDate || '') <= FROZEN_END) {
+      set.add(String(o.contractNumber));
+    }
+  });
+  _frozenCache = { at: Date.now(), set };
+  return set;
+}
+function isFrozenOrder(o) {
+  return !!o && String(o.supplier || '').trim() === FROZEN_SUPPLIER &&
+    (o.orderDate || '') >= FROZEN_START && (o.orderDate || '') <= FROZEN_END;
+}
+function isFrozenContract(cno) { return !!cno && frozenContractSet().has(String(cno)); }
+function isFrozenPayment(p) {
+  const cs = splitMulti((p && (p.project || p.contractNumber)) || '');
+  return cs.length > 0 && cs.every(c => isFrozenContract(c));
+}
+function isFrozenInvoice(v) {
+  const cs = contractsOf(Data.list('invoices'), v && v.invoice_no, v && v.project);
+  return cs.length > 0 && cs.every(c => isFrozenContract(c));
+}
+function frozenRowClass(flag) { return flag ? 'row-frozen' : ''; }
 function orderProducts(o) { return (o && o.products) || []; }
 /* ---------- 产品行唯一 lineId ----------
    每条产品行分配唯一 id，解决同名多批次行统计混乱问题。
