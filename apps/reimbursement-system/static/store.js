@@ -289,8 +289,7 @@ function _normName(s) {
   return String(s || '').normalize('NFKC').replace(/\s+/g, '');
 }
 
-function matchCompany(companies, buyer, seller) {
-  var b = _normName(buyer), s = _normName(seller);
+function matchCompany(companies, buyer, seller) {  var b = _normName(buyer), s = _normName(seller);
   if (!b && !s) return { company_id: null, direction: null, company_short: null };
   for (var i = 0; i < companies.length; i++) {
     var c = companies[i];
@@ -309,6 +308,17 @@ function matchCompany(companies, buyer, seller) {
     }
   }
   return { company_id: null, direction: null, company_short: null };
+}
+
+/* 购买方是否为公司抬头列表中的公司（只有这类发票允许报销） */
+function isCompanyBuyer(companies, buyer) {
+  var b = _normName(buyer);
+  if (!b) return false;
+  return (companies || []).some(function (c) {
+    if (!c || c.active === 0 || c.active === false) return false;
+    var n = _normName(c.name);
+    return !!n && (b.indexOf(n) >= 0 || n.indexOf(b) >= 0);
+  });
 }
 
 /* 重算全部发票的方向（公司抬头变更后调用） */
@@ -385,6 +395,7 @@ window.ReimStore = {
   getContractList: getContractList,
   PAYMENT_STAGES: PAYMENT_STAGES,
   matchCompany: matchCompany,
+  isCompanyBuyer: isCompanyBuyer,
   recomputeAllDirections: recomputeAllDirections,
   paymentInfo: paymentInfo,
   genId: genId,
