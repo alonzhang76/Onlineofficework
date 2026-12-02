@@ -1259,10 +1259,10 @@ table.data-table .del-btn:hover { background: var(--danger); color: #fff; }
     <div class="modal-title">超产奖励</div>
     <div id="overtimeRewardInfo" style="font-size:13px;color:var(--text-light);margin-bottom:10px;"></div>
     <div style="background:var(--bg);border-radius:6px;padding:12px;font-size:13px;line-height:1.9;">
-      <div>工序合计（不含“试用计时工资”及奖励）：<b id="overtimeRewardBase">0.00</b></div>
+      <div>工序合计（不含奖励）：<b id="overtimeRewardBase">0.00</b></div>
       <div>（合计 − 90）× 40% = <b id="overtimeRewardAmount" style="color:var(--primary);">0.00</b></div>
     </div>
-    <div style="font-size:12px;color:var(--text-light);margin-top:10px;">点击“添加”将生成一条“超产奖励”工序记录（单价=计算金额，数量=1）；点击“忽略”则不生成。</div>
+    <div style="font-size:12px;color:var(--text-light);margin-top:10px;">点击“添加”将按当天各订单的工序金额比例，拆分生成多条“超产奖励”记录；点击“忽略”则不生成。</div>
     <div class="form-actions" style="margin-top:16px;">
       <button class="btn btn-primary" onclick="addOvertimeReward()">添加</button>
       <button class="btn" style="background:#e2e8f0;" onclick="ignoreOvertimeReward()">忽略</button>
@@ -2162,21 +2162,17 @@ function saveBatch() {
   UI.toast(`已保存 ${saved} 条记录`);
   clearBatch();
 
-  // 超产奖励：(当日有效工序合计 − 90) × 40%
-  // 编辑 / 复制工序后，按最新工序动态重算当天已有的“超产奖励”记录（只保留一条）
+  // 超产奖励：(当日有效工序合计 − 90) × 40%，再按各订单工序金额比例拆分
   const base = calcDailyRewardBase(employee, date);
   const reward = calcOvertimeReward(base);
   const rewardRecs = getOvertimeRewardRecords(employee, date);
   if (rewardRecs.length) {
-    const keep = rewardRecs[0];
     if (reward > 0) {
-      const oldAmount = parseFloat(keep.totalAmount) || 0;
-      if (Math.abs(oldAmount - reward) > 0.005) {
-        DB.updateRecord(keep.id, { unitPrice: reward, quantity: 1, totalAmount: reward });
-        UI.toast(`已按最新工序更新超产奖励：${UI.fmtMoney(reward)} 元`);
+      const before = rewardRecs.reduce((s, r) => s + (parseFloat(r.totalAmount) || 0), 0);
+      const parts = rebuildOvertimeRewards(employee, date);
+      if (Math.abs(before - reward) > 0.005) {
+        UI.toast(`已按最新工序更新超产奖励：${UI.fmtMoney(reward)} 元${parts.length > 1 ? `（拆分为 ${parts.length} 个订单）` : ''}`);
       }
-      // 清理历史复制遗留的重复奖励记录
-      rewardRecs.slice(1).forEach(r => DB.deleteRecord(r.id));
     } else {
       rewardRecs.forEach(r => DB.deleteRecord(r.id));
       UI.toast('工序合计未达奖励条件，已移除当日超产奖励');
@@ -2197,10 +2193,10 @@ function getOvertimeRewardRecords(employee, date) {
   return DB.records.filter(r => r.employee === employee && r.date === date && r.process === '超产奖励');
 }
 
-// 当日超产奖励基数：排除“超产奖励”与“试用计时工资”，奖励字段不计入基数
+// 当日超产奖励基数：排除“超产奖励”本身，奖励字段不计入基数
 function calcDailyRewardBase(employee, date) {
   return DB.records
-    .filter(r => r.employee === employee && r.date === date && r.process !== '超产奖励' && String(r.process || '').trim() !== '试用计时工资')
+    .filter(r => r.employee === employee && r.date === date && r.process !== '超产奖励')
     .reduce((s, r) => s + (parseFloat(r.totalAmount) || 0) - (parseFloat(r.reward) || 0), 0);
 }
 
@@ -2208,20 +2204,57 @@ function calcOvertimeReward(base) {
   return Math.round((base - 90) * 0.4 * 100) / 100;
 }
 
-// 同步某员工某天已有的“超产奖励”记录：只保留一条，金额不足时全部移除
+// 当天超产奖励按“订单信息”比例拆分：同一员工同一天做了多个订单号的工序时，
+// 奖励按各订单的工序金额占比分成多条记录，使“订单工序统计”能按订单还原真实奖励。
+// 无订单号的工序合并为一条 orderNo='' 的记录（不进订单统计），保证奖励总额不变。
+function splitOvertimeRewardByOrder(employee, date) {
+  const recs = DB.records.filter(r => r.employee === employee && r.date === date && r.process !== '超产奖励');
+  const groups = {};
+  recs.forEach(r => {
+    const orderNo = String(r.orderNo || '').trim();
+    if (!groups[orderNo]) groups[orderNo] = { orderNo: orderNo, customer: '', base: 0 };
+    const g = groups[orderNo];
+    g.base += (parseFloat(r.totalAmount) || 0) - (parseFloat(r.reward) || 0);
+    if (!g.customer && r.customer) g.customer = r.customer;
+  });
+  const total = calcOvertimeReward(calcDailyRewardBase(employee, date));
+  if (total <= 0) return [];
+  const keys = Object.keys(groups).filter(k => groups[k].base > 0);
+  const sumBase = keys.reduce((s, k) => s + groups[k].base, 0);
+  if (!keys.length || sumBase <= 0) return [];
+  const parts = [];
+  let acc = 0;
+  keys.forEach((k, i) => {
+    // 最后一条用差额补齐，保证拆分后合计与奖励总额完全一致
+    const amt = i === keys.length - 1
+      ? Math.round((total - acc) * 100) / 100
+      : Math.round(total * groups[k].base / sumBase * 100) / 100;
+    acc = Math.round((acc + amt) * 100) / 100;
+    if (amt > 0) parts.push({ orderNo: groups[k].orderNo, customer: groups[k].customer, amount: amt });
+  });
+  return parts;
+}
+
+// 重建某员工某天的超产奖励：先移除旧记录，再按订单拆分生成；金额不足时不生成
+function rebuildOvertimeRewards(employee, date) {
+  DB.records = DB.records.filter(r => !(r.employee === employee && r.date === date && r.process === '超产奖励'));
+  const parts = splitOvertimeRewardByOrder(employee, date);
+  const now = new Date().toISOString();
+  parts.forEach(p => {
+    DB.records.push({
+      id: DB.uid(), createdAt: now, date: date, employee: employee, process: '超产奖励',
+      unitPrice: p.amount, quantity: 1, totalAmount: p.amount,
+      customer: p.customer, orderNo: p.orderNo, notes: '', overtime: '未加班'
+    });
+  });
+  DB.save('records');
+  return parts;
+}
+
+// 同步某员工某天的“超产奖励”记录：按最新工序和订单拆分重建
 function syncOvertimeReward(employee, date) {
-  const rewardRecs = getOvertimeRewardRecords(employee, date);
-  if (!rewardRecs.length) return;
-  const reward = calcOvertimeReward(calcDailyRewardBase(employee, date));
-  if (reward <= 0) {
-    rewardRecs.forEach(r => DB.deleteRecord(r.id));
-    return;
-  }
-  const keep = rewardRecs[0];
-  if (Math.abs((parseFloat(keep.totalAmount) || 0) - reward) > 0.005) {
-    DB.updateRecord(keep.id, { unitPrice: reward, quantity: 1, totalAmount: reward });
-  }
-  rewardRecs.slice(1).forEach(r => DB.deleteRecord(r.id));
+  if (!getOvertimeRewardRecords(employee, date).length) return;
+  rebuildOvertimeRewards(employee, date);
 }
 
 let _pendingOvertimeReward = null;
@@ -2239,19 +2272,15 @@ function addOvertimeReward() {
   _pendingOvertimeReward = null;
   closeModal('overtimeRewardModal');
   if (!info) return;
-  // 同一员工同一天只允许一条“超产奖励”
+  // 按当天各订单工序金额比例拆分生成（同一员工同一天可有多条，每个订单一条）
   if (DB.records.some(r => r.employee === info.employee && r.date === info.date && r.process === '超产奖励')) {
     UI.toast('当日已有“超产奖励”记录，未重复添加');
     return;
   }
-  DB.addRecord({
-    date: info.date, employee: info.employee, process: '超产奖励',
-    unitPrice: info.reward, quantity: 1, totalAmount: info.reward,
-    customer: '', orderNo: '', notes: '', overtime: '未加班'
-  });
+  const parts = rebuildOvertimeRewards(info.employee, info.date);
   renderTodayRecords();
   executeQuery();
-  UI.toast('已添加超产奖励记录');
+  UI.toast(parts.length > 1 ? `已按 ${parts.length} 个订单拆分添加超产奖励` : '已添加超产奖励记录');
 }
 
 function ignoreOvertimeReward() {
