@@ -95,6 +95,49 @@ function opCellOf(o) {
   if (!nm) return '<span class="subtle">—</span>';
   return opBadgeHTML(nm, o.updatedByName && o.updatedByName !== nm ? '最后修改 ' + o.updatedByName : '');
 }
+/* 供方确认状态：空=待确认；供应商可在线确认接单或提出异议 */
+function confirmCellOf(o) {
+  const s = o.supplierConfirmStatus || '';
+  if (s === '已确认') return '<span class="badge b-green" title="' + esc((o.supplierConfirmedBy || '') + ' ' + (o.supplierConfirmedAt || '')) + '">已确认</span>';
+  if (s === '有异议') return '<span class="badge b-red" title="' + esc(o.supplierConfirmNote || '') + '">有异议</span>';
+  return '<span class="badge b-gray">待确认</span>';
+}
+function supplierConfirmForm(o) {
+  openModal('<h3>合同供方确认</h3>' +
+    '<div class="grid g2" style="margin-bottom:12px">' +
+      '<div><label>合同号</label><div class="mono" style="font-weight:600">' + esc(o.contractNumber) + '</div></div>' +
+      '<div><label>PO</label><div class="mono">' + esc(o.po || '—') + '</div></div>' +
+      '<div><label>供应商</label><div>' + esc(o.supplier) + '</div></div>' +
+      '<div><label>合同金额</label><div class="num">' + fmtMoney(o.totalAmount) + '</div></div>' +
+    '</div>' +
+    '<div><label>备注 / 异议说明（选填）</label><textarea id="scNote" rows="3" placeholder="确认接单可不填；有异议请说明原因"></textarea></div>' +
+    '<div class="modal-foot"><button type="button" class="btn btn-outline" onclick="closeModal()">取消</button>' +
+      '<button type="button" class="btn btn-danger" id="scDispute">有异议</button>' +
+      '<button type="button" class="btn btn-primary" id="scConfirm">确认接单</button></div>', 'narrow');
+  const save = status => {
+    const note = ($('#scNote') && $('#scNote').value || '').trim();
+    if (status === '有异议' && !note) { toast('请填写异议说明', 'err'); return; }
+    Data.update('orders', o.id, {
+      supplierConfirmStatus: status,
+      supplierConfirmedAt: new Date().toISOString(),
+      supplierConfirmedBy: Session.user.displayName || Session.user.username || '',
+      supplierConfirmNote: note
+    });
+    if (typeof NC !== 'undefined' && NC.push) {
+      NC.push({
+        kind: 'sys',
+        title: '供应商' + (status === '已确认' ? '已确认合同' : '对合同提出异议'),
+        body: o.contractNumber + ' · ' + o.supplier + (note ? ' · ' + note : ''),
+        toRoles: ['admin', 'purchaser']
+      });
+    }
+    closeModal();
+    toast(status === '已确认' ? '已确认接单' : '异议已提交给采购方', 'ok');
+    renderPage();
+  };
+  $('#scConfirm').addEventListener('click', () => save('已确认'));
+  $('#scDispute').addEventListener('click', () => save('有异议'));
+}
 function drawPurchaseTable(box, kw) {
   const all = Data.list('orders');
   let orders = all;
@@ -148,13 +191,15 @@ function drawPurchaseTable(box, kw) {
       '<td>' + ((p.category || o.category) ? '<span class="badge b-purple">' + esc(p.category || o.category) + '</span>' : '<span class="subtle">—</span>') + '</td>' +
       '<td class="subtle" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(p.remark || '') + '">' + esc(p.remark || '') + '</td>' +
       '<td class="subtle" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(o.remark || '') + '">' + esc(o.remark || '') + '</td>' +
+      '<td>' + (first ? confirmCellOf(o) : '') + '</td>' +
       '<td style="white-space:nowrap">' + (first ? '<button class="link-op" data-act="detail" data-id="' + o.id + '">明细</button><button class="link-op" data-act="print" data-id="' + o.id + '">打印</button>' +
+        (Session.isSupplier() && o.supplierConfirmStatus !== '已确认' ? '<button class="link-op" data-act="sc" data-id="' + o.id + '">确认</button>' : '') +
         (Session.canWrite('purchase') && Session.canTouchRec(o) ? '<button class="link-op" data-act="edit" data-id="' + o.id + '">编辑</button><button class="link-op danger" data-act="del" data-id="' + o.id + '">删除</button>' : '') : '') + '</td></tr>';
   }).join('');
-  const foot = '<tr><td colspan="10" style="text-align:right">本页合计</td><td class="num">' + fmtNum(pageLines.reduce((s, l) => s + (+l.p.quantity || 0), 0)) + '</td><td></td><td class="num">' + fmtMoney(pageLines.reduce((s, l) => s + poAmtOf(l.p), 0)) + '</td><td colspan="4"></td></tr>';
+  const foot = '<tr><td colspan="10" style="text-align:right">本页合计</td><td class="num">' + fmtNum(pageLines.reduce((s, l) => s + (+l.p.quantity || 0), 0)) + '</td><td></td><td class="num">' + fmtMoney(pageLines.reduce((s, l) => s + poAmtOf(l.p), 0)) + '</td><td colspan="5"></td></tr>';
   box.innerHTML = '<div class="tbl-wrap" style="max-height:60vh"><table class="po-tb"><thead><tr>' +
     '<th style="width:34px;text-align:center"><input type="checkbox" id="poSelAll" title="全选 / 取消本页合同"></th>' +
-    '<th>合同号</th><th>PO</th><th>供应商</th><th>经办人</th><th>合同日期</th><th>交货期</th><th>产品名称</th><th>规格型号</th><th class="num">单价</th><th class="num">数量</th><th>单位</th><th class="num">总金额(含税)</th><th>成本类别</th><th>说明</th><th>备注</th><th style="width:158px">操作</th></tr></thead><tbody>' +
+    '<th>合同号</th><th>PO</th><th>供应商</th><th>经办人</th><th>合同日期</th><th>交货期</th><th>产品名称</th><th>规格型号</th><th class="num">单价</th><th class="num">数量</th><th>单位</th><th class="num">总金额(含税)</th><th>成本类别</th><th>说明</th><th>备注</th><th>供方确认</th><th style="width:190px">操作</th></tr></thead><tbody>' +
     body + '</tbody><tfoot>' + foot + '</tfoot></table></div>';
   box.querySelectorAll('.po-chk').forEach(chk => chk.addEventListener('change', () => {
     if (chk.checked) poSel.add(chk.dataset.id); else poSel.delete(chk.dataset.id);
@@ -173,6 +218,7 @@ function drawPurchaseTable(box, kw) {
     const o = Data.list('orders').find(x => x.id === b.dataset.id); if (!o) return;
     if (b.dataset.act === 'detail') orderDetail(o);
     else if (b.dataset.act === 'print') contractPrint(o);
+    else if (b.dataset.act === 'sc') supplierConfirmForm(o);
     else if (b.dataset.act === 'edit') { if (Session.guardTouch(o, '合同')) orderForm(o); }
     else if (b.dataset.act === 'del') {
       if (!Session.guardTouch(o, '合同')) return;
@@ -465,7 +511,7 @@ function orderDetail(o) {
     '</tbody></table></div>' : '<div class="hint" style="margin-top:10px">暂无付款记录</div>';
   openModal('<h3>合同明细 · ' + esc(cno) + '</h3>' +
     '<div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">' +
-    '<div class="stat-card"><div class="l">供应商</div><div class="v" style="font-size:14px">' + esc(o.supplier) + '</div><div class="s">' + esc(o.orderDate || '') + ' 签订 · PO ' + esc(o.po || '—') + ' · 交期 ' + esc(o.deliveryDate || '—') + ' · 经办 ' + esc(o.createdByName || o.createdBy || '—') + '</div></div>' +
+    '<div class="stat-card"><div class="l">供应商</div><div class="v" style="font-size:14px">' + esc(o.supplier) + '</div><div class="s">' + esc(o.orderDate || '') + ' 签订 · PO ' + esc(o.po || '—') + ' · 交期 ' + esc(o.deliveryDate || '—') + ' · 供方 ' + confirmCellOf(o) + ' · 经办 ' + esc(o.createdByName || o.createdBy || '—') + '</div></div>' +
     '<div class="stat-card hl"><div class="l">合同金额(含税)</div><div class="v">' + fmtMoney(o.totalAmount) + '</div><div class="s">' + moneyCn(o.totalAmount) + '</div></div>' +
     '<div class="stat-card"><div class="l">已开票</div><div class="v">' + fmtMoney(inv) + '</div><div class="s">未开票 ' + fmtMoney(Math.max(0, o.totalAmount - inv)) + '</div></div>' +
     '<div class="stat-card ' + (paid >= o.totalAmount - 0.005 ? 'good' : 'warn') + '"><div class="l">已付款</div><div class="v">' + fmtMoney(paid) + '</div><div class="s">待付 ' + fmtMoney(Math.max(0, o.totalAmount - paid)) + '</div></div></div>' +

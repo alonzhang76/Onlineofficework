@@ -65,9 +65,37 @@ function pageDashboard(root) {
   // 付款动态取自报销侧付款流水（一张票的付款进度对应一条）
   pays.slice(0, 5).forEach(p => recents.push({ t: p.paymentDate || '', tag: '付款', no: p.paymentNumber || p.invoiceNumbers || '', txt: '付款 · ' + (p.supplier || '') + (p.method ? ' · ' + p.method : '') }));
   recents.sort((a, b) => (b.t || '').localeCompare(a.t || ''));
+  /* 待办：按角色给出可直接处理的入口，避免只看到统计数字 */
+  const todos = [];
+  if (Session.isSupplier()) {
+    const my = orders.filter(o => o.supplier === Session.mySupplier());
+    const unconfirmed = my.filter(o => o.supplierConfirmStatus !== '已确认');
+    if (unconfirmed.length) todos.push({ t: '合同待确认', s: '请核对合同号 / PO / 金额后确认接单', n: unconfirmed.length, goto: 'purchase', cls: 'b-amber' });
+    const unread = unreadShipMsgs();
+    if (unread.length) todos.push({ t: '需方收货消息', s: '收货结果 / 反馈待查看', n: unread.length, goto: 'ship', cls: 'b-blue' });
+    const needShip = my.filter(o => orderProductTotals(o).some(g => g.ordered - g.received + g.returned > 0.0001));
+    if (needShip.length) todos.push({ t: '待发货合同', s: '合同仍有未发货数量', n: needShip.length, goto: 'ship', cls: 'b-purple' });
+    const needInv = my.filter(o => invoicedOfContract(o.contractNumber) < (+o.totalAmount || 0) - 0.005);
+    if (needInv.length) todos.push({ t: '待开票合同', s: '合同金额尚未开票完成', n: needInv.length, goto: 'invoice', cls: 'b-red' });
+    if (invoiced - paid > 0.005) todos.push({ t: '待收款', s: '已开票 − 已付款 = ' + fmtMoney(invoiced - paid), n: 1, goto: 'payment', cls: 'b-green' });
+  } else {
+    const pending = Data.list('shipments').filter(r => confirmedQtyOfShip(r) < (+r.quantity || 0) - 0.0001);
+    if (pending.length) todos.push({ t: '待确认到货', s: '发货单等待收货确认', n: pending.length, goto: 'receive', cls: 'b-amber' });
+    const unconfirmed = orders.filter(o => o.supplier && o.supplierConfirmStatus !== '已确认');
+    if (unconfirmed.length) todos.push({ t: '合同待供方确认', s: '供应商尚未在线确认接单', n: unconfirmed.length, goto: 'purchase', cls: 'b-blue' });
+    const today = todayStr();
+    const overdue = orders.filter(o => o.deliveryDate && o.deliveryDate < today && ['未收货', '部分收货'].indexOf(orderStatus(o).t) >= 0);
+    if (overdue.length) todos.push({ t: '交货期逾期', s: '已过交货期仍未收齐', n: overdue.length, goto: 'purchase', cls: 'b-red' });
+  }
+  const todoHtml = todos.length
+    ? '<div class="tbl-wrap"><table><thead><tr><th>待办</th><th>说明</th><th class="num">数量</th><th style="width:90px">操作</th></tr></thead><tbody>' +
+      todos.map(t => '<tr data-goto="' + t.goto + '" style="cursor:pointer"><td><span class="badge ' + t.cls + '">' + esc(t.t) + '</span></td><td>' + esc(t.s) + '</td><td class="num"><b>' + t.n + '</b></td><td><span class="link-op">去处理 →</span></td></tr>').join('') +
+      '</tbody></table></div>'
+    : '<div class="empty">暂无待办</div>';
   const quick = PAGES.filter(p => !['dashboard', 'admin'].includes(p.key) && Session.can(p.key) && !(Session.isSupplier() && p.key === 'suppliers'));
   root.innerHTML =
     '<div class="page-head"><h2>工作台</h2><span class="desc">' + (Session.isSupplier() ? '供应商门户 · ' + esc(Session.mySupplier()) : esc(curCoName())) + '</span></div>' +
+    '<div class="card"><h3>待办</h3>' + todoHtml + '</div>' +
     '<div class="stat-grid">' + cards.map(c => '<div class="stat-card ' + c.c + '"><div class="l">' + c.l + '</div><div class="v">' + c.v + '</div><div class="s">' + c.s + '</div></div>').join('') + '</div>' +
     '<div class="card"><h3>快捷入口</h3><div class="quick-grid">' +
       quick.map(p => '<div class="quick-item" data-goto="' + p.key + '"><div class="qi">' + p.ico + '</div><div class="qn">' + esc(p.name) + '</div><div class="qd">' + esc(p.group) + '</div></div>').join('') +
@@ -78,6 +106,7 @@ function pageDashboard(root) {
         '</tbody></table></div>' : '<div class="empty">暂无动态，从上方快捷入口开始录入业务数据</div>') +
     '</div>';
   $$('#page-dashboard .quick-item').forEach(el => el.addEventListener('click', () => goto(el.dataset.goto)));
+  $$('#page-dashboard tr[data-goto]').forEach(tr => tr.addEventListener('click', () => goto(tr.dataset.goto)));
 }
 
 initPage('dashboard', pageDashboard);

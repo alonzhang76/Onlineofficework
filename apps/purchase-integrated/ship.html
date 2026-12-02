@@ -64,27 +64,34 @@ function pageShip(root) {
       '<div class="stat-card hl"><div class="l">待确认到货</div><div class="v">' + st.pending + '</div><div class="s">' + (isSup ? '等待需方核对实收' : '需在收货管理确认') + '</div></div>' +
       '<div class="stat-card good"><div class="l">已确认</div><div class="v">' + st.done + '</div><div class="s">收货已回写</div></div>' +
     '</div>' +
-    '<div class="card"><div class="row-flex" style="margin-bottom:12px"><div style="flex:1;max-width:320px"><label>搜索</label><input id="shipSearch" placeholder="发货单号 / 合同号 / 物流单号 / 产品"></div>' +
+    '<div class="card"><div class="row-flex" style="margin-bottom:12px"><div style="flex:1;max-width:320px"><label>搜索</label><input id="shipSearch" placeholder="发货单号 / 合同号 / PO / 供应商 / 产品 / 规格 / 备注"></div>' +
     '<div><label>状态</label><select id="shipStatus"><option value="">全部</option><option>' + SHIP_PENDING + '</option><option>' + SHIP_PARTIAL + '</option><option>' + SHIP_CONFIRMED + '</option></select></div></div><div id="shipTableBox"></div></div>';
   const draw = () => {
     const kw = ($('#shipSearch').value || '').trim().toLowerCase();
     const stf = $('#shipStatus').value;
     let list = Data.list('shipments');
-    if (kw) list = list.filter(r => [r.shipNumber, r.contractNumber, r.trackingNo, r.carrier, r.supplier, r.product].join(' ').toLowerCase().includes(kw));
+    if (kw) list = list.filter(r => {
+      const o = contractByNo(r.contractNumber);
+      const hay = [r.shipNumber, r.contractNumber, r.trackingNo, r.carrier, r.supplier, r.product, r.lineId, r.remark, r.receiveRemark, r.shipDate,
+        o && o.po, o && o.supplier, o && o.orderDate, o && o.deliveryDate, o && o.category, o && o.remark, o && (o.createdByName || o.createdBy),
+        (o && o.products || []).map(p => [p.name, p.spec, p.category, p.remark, p.quantity, p.unit, p.unitPrice, p.amount].join(' ')).join(' ')].join(' ');
+      return hay.toLowerCase().includes(kw);
+    });
     if (stf) list = list.filter(r => deriveShipStatus(r) === stf);
     list.sort((a, b) => (b.shipDate || '').localeCompare(a.shipDate || '') || (b.shipNumber || '').localeCompare(a.shipNumber || ''));
     if (!list.length) { $('#shipTableBox').innerHTML = '<div class="empty">暂无发货记录</div>'; return; }
     $('#shipTableBox').innerHTML = '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr>' +
-      '<th>发货单号</th><th>合同号</th><th>供应商</th><th>产品</th><th class="num">发货数量</th><th class="num">已确认收货</th><th>状态</th><th>发货日期</th><th>物流</th>' +
+      '<th>发货单号</th><th>合同号</th><th>PO</th><th>供应商</th><th>产品</th><th class="num">发货数量</th><th class="num">已确认收货</th><th>状态</th><th>发货日期</th><th>物流</th>' +
       (isSup ? '<th>需方消息</th>' : '<th>备注</th>') + '<th style="width:170px">操作</th></tr></thead><tbody>' +
       list.map(r => {
         const dst = deriveShipStatus(r);
         const done = confirmedQtyOfShip(r);
         const diff = (+r.quantity || 0) - done;
+        const ord = contractByNo(r.contractNumber);
         const tail = isSup
           ? '<td class="subtle">' + (r.supplierReadAt ? '<span class="badge b-blue">已读</span>' : dst !== SHIP_PENDING || r.receiveRemark ? '<span class="badge b-red">新消息</span>' : '—') + '</td>'
           : '<td class="subtle">' + esc(r.remark || '') + '</td>';
-        return '<tr><td class="mono">' + esc(r.shipNumber) + '</td><td class="mono">' + esc(r.contractNumber) + '</td><td>' + esc(r.supplier) + '</td><td>' + esc(r.product) + '</td>' +
+        return '<tr><td class="mono">' + esc(r.shipNumber) + '</td><td class="mono">' + esc(r.contractNumber) + '</td><td class="subtle mono">' + esc((ord && ord.po) || '—') + '</td><td>' + esc(r.supplier) + '</td><td>' + esc(r.product) + '</td>' +
           '<td class="num">' + fmtNum(r.quantity) + '</td><td class="num"><b>' + fmtNum(done) + '</b></td><td>' + shipBadge({ status: dst }) + '</td>' +
           '<td>' + esc(r.shipDate || '') + '</td><td class="subtle">' + esc(r.carrier || '') + (r.trackingNo ? '<br><span class="mono" style="font-size:11px">' + esc(r.trackingNo) + '</span>' : '') + '</td>' + tail +
           '<td style="white-space:nowrap"><button class="link-op" data-id="' + r.id + '" data-a="d">明细</button>' +
@@ -171,8 +178,8 @@ async function exportShipExcel() {
   const list = Data.list('shipments');
   list.sort((a, b) => (b.shipDate || '').localeCompare(a.shipDate || '') || (b.shipNumber || '').localeCompare(a.shipNumber || ''));
   await exportCollExcel('发货记录', '发货记录_' + curCoName() + '_' + todayFileTag() + '.xlsx',
-    ['发货单号', '合同号', '供应商', '产品', '发货数量', '已确认收货', '状态', '发货日期', '物流公司', '物流单号', '需方反馈', '发货备注'],
-    list.map(r => [r.shipNumber, r.contractNumber, r.supplier, r.product, +r.quantity || 0, confirmedQtyOfShip(r), deriveShipStatus(r),
+    ['发货单号', '合同号', 'PO', '供应商', '产品', '发货数量', '已确认收货', '状态', '发货日期', '物流公司', '物流单号', '需方反馈', '发货备注'],
+    list.map(r => [r.shipNumber, r.contractNumber, (contractByNo(r.contractNumber) || {}).po || '', r.supplier, r.product, +r.quantity || 0, confirmedQtyOfShip(r), deriveShipStatus(r),
       r.shipDate || '', r.carrier || '', r.trackingNo || '', r.receiveRemark || '', r.remark || '']));
 }
 /* ---------- 发货 · 清空（仅采购员） ---------- */

@@ -108,7 +108,7 @@ function pageReceive(root) {
     [['pending', '待确认到货'], ['receipt', '收货记录'], ['diff', '数量差异'], ['return', '退货记录'], ['inventory', '库存统计']]
       .map(t => '<button class="tab' + ((State.receiveTab || 'pending') === t[0] ? ' active' : '') + '" data-tab="' + t[0] + '">' + t[1] +
         (t[0] === 'pending' && pendingCnt ? ' <span class="msg-dot">' + pendingCnt + '</span>' : '') + '</button>').join('') +
-    '</div><div style="margin-bottom:10px"><div style="display:flex;gap:8px;align-items:center"><input id="rcvSearch" class="form-input" style="flex:1;max-width:340px" placeholder="合同号 / 供应商 / 产品 / 单号"></div></div><div id="rcvBox"></div></div>';
+    '</div><div style="margin-bottom:10px"><div style="display:flex;gap:8px;align-items:center"><input id="rcvSearch" class="form-input" style="flex:1;max-width:340px" placeholder="单号 / 合同号 / PO / 供应商 / 产品 / 规格 / 备注"></div></div><div id="rcvBox"></div></div>';
   root.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { State.receiveTab = t.dataset.tab; renderPage(); }));
   $('#rcvSearch').addEventListener('input', () => drawReceive());
   $('#rcvSearch').value = State.rcvKw || '';
@@ -129,19 +129,20 @@ function pageReceive(root) {
 async function exportReceiveExcel() {
   const tab = State.receiveTab || 'pending';
   if (tab === 'pending') return exportCollExcel('待确认到货', '待确认到货导出_' + todayFileTag() + '.xlsx',
-    ['发货单号', '合同号', '供应商', '产品', '发货数量', '已确认收货', '待收数量', '状态', '发货日期', '物流公司', '物流单号'],
-    pendingShipRows().map(r => [r.shipNumber, r.contractNumber, r.supplier, r.product, r.quantity, r.done, r.remain, r.status, r.shipDate, r.carrier, r.trackingNo]));
+    ['发货单号', '合同号', 'PO', '供应商', '产品', '发货数量', '已确认收货', '待收数量', '状态', '发货日期', '物流公司', '物流单号'],
+    pendingShipRows().map(r => [r.shipNumber, r.contractNumber, r.po || '', r.supplier, r.product, r.quantity, r.done, r.remain, r.status, r.shipDate, r.carrier, r.trackingNo]));
   if (tab === 'receipt') return exportCollExcel('收货记录', '收货记录导出_' + todayFileTag() + '.xlsx',
-    ['收货单号', '合同号', '供应商', '产品', '实收数量', '收货日期', '收货人', '来源', '发货单号', '备注'],
-    Data.list('receipts').map(r => [r.receiptNumber, r.contractNumber, r.supplier, r.product, r.quantity, r.receiptDate, r.person, ({ 'ship-confirm': '确认到货', 'manual-import': '导入登记' })[r.source] || '手工登记', r.shipNumber || '', r.remark]));
+    ['收货单号', '合同号', 'PO', '供应商', '产品', '实收数量', '收货日期', '收货人', '来源', '发货单号', '备注'],
+    Data.list('receipts').map(r => [r.receiptNumber, r.contractNumber, (contractByNo(r.contractNumber) || {}).po || '', r.supplier, r.product, r.quantity, r.receiptDate, r.person, ({ 'ship-confirm': '确认到货', 'manual-import': '导入登记' })[r.source] || '手工登记', r.shipNumber || '', r.remark]));
   if (tab === 'diff') return exportCollExcel('数量差异', '数量差异导出_' + todayFileTag() + '.xlsx',
-    ['合同号', '供应商', '产品', '单位', '合同数量', '实收合计', '差异', '差异类型'],
-    diffRows().map(r => [r.cno, r.sup, r.name, r.unit, r.ordered, r.recv, r.diff, r.type]));
+    ['合同号', 'PO', '供应商', '产品', '单位', '合同数量', '实收合计', '差异', '差异类型'],
+    diffRows().map(r => [r.cno, r.po || '', r.sup, r.name, r.unit, r.ordered, r.recv, r.diff, r.type]));
   if (tab === 'return') return exportCollExcel('退货记录', '退货记录导出_' + todayFileTag() + '.xlsx',
-    ['退货单号', '合同号', '供应商', '产品', '数量', '退货日期', '原因'],
-    Data.list('returns').map(r => [r.returnNumber, r.contractNumber, r.supplier, r.product, r.quantity, r.returnDate, r.reason]));
+    ['退货单号', '合同号', 'PO', '供应商', '产品', '数量', '退货日期', '原因'],
+    Data.list('returns').map(r => [r.returnNumber, r.contractNumber, (contractByNo(r.contractNumber) || {}).po || '', r.supplier, r.product, r.quantity, r.returnDate, r.reason]));
   return exportCollExcel('库存统计', '库存统计导出_' + todayFileTag() + '.xlsx',
-    ['合同号', '供应商', '产品', '合同数量', '已收货', '已退货', '结存'], inventoryRows());
+    ['合同号', 'PO', '供应商', '产品', '合同数量', '已收货', '已退货', '结存'],
+    inventoryRows().map(r => [r.cno, r.po || '', r.sup, r.name, r.ordered, r.rec, r.ret, r.stock]));
 }
 /* ---------- 收货 · 导入EXCEL（手工收货登记，来源标记"导入登记"） ---------- */
 async function handleReceiptImport(f) {
@@ -166,13 +167,21 @@ async function handleReceiptImport(f) {
     }
   });
 }
+/* 合同全文检索串：PO / 供应商 / 产品规格 / 备注等，供发货、收货各页签搜索 */
+function contractHay(cno) {
+  const o = contractByNo(cno);
+  if (!o) return '';
+  return [o.po, o.supplier, o.contractNumber, o.orderDate, o.deliveryDate, o.category, o.remark,
+    o.createdByName || o.createdBy || '',
+    (o.products || []).map(p => [p.name, p.spec, p.category, p.remark, p.quantity, p.unit, p.unitPrice, p.amount].join(' ')).join(' ')].join(' ');
+}
 function inventoryRows() {
   const rows = [];
   Data.list('orders').forEach(o => {
     const totals = orderProductTotals(o);
     totals.forEach(t => {
       const stock = Math.max(0, t.received - t.returned);
-      rows.push({ oid: o.id, cno: o.contractNumber, sup: o.supplier, name: t.name, unit: t.unit, ordered: t.ordered, rec: t.received, ret: t.returned, stock });
+      rows.push({ oid: o.id, cno: o.contractNumber, po: o.po || '', sup: o.supplier, name: t.name, unit: t.unit, ordered: t.ordered, rec: t.received, ret: t.returned, stock });
     });
   });
   rows.sort((a, b) => a.cno.localeCompare(b.cno) || a.name.localeCompare(b.name));
@@ -189,7 +198,7 @@ function pendingShipRows() {
     const pt = o ? orderProductTotals(o) : [];
     const group = pt.find(g => g.name === s.product);
     const prodLine = o ? (o.products || []).find(p => p.lineId === s.lineId) : null;
-    rows.push({ rec: s, shipNumber: s.shipNumber, contractNumber: s.contractNumber, supplier: s.supplier, product: s.product,
+    rows.push({ rec: s, shipNumber: s.shipNumber, contractNumber: s.contractNumber, po: o ? (o.po || '') : '', supplier: s.supplier, product: s.product,
       unit: (prodLine || group || {}).unit || '', quantity: +s.quantity || 0, done, remain,
       ordered: group ? group.ordered : (prodLine ? (+prodLine.quantity || 0) : 0),
       status: deriveShipStatus(s), shipDate: s.shipDate || '', carrier: s.carrier || '', trackingNo: s.trackingNo || '',
@@ -213,7 +222,7 @@ function diffRows() {
       if (Math.abs(diff) < 0.0001) return;        // 无差异不列示
       // 取第一条产品的 unit 作为展示；diffExpandRow 按 cno+name 聚合流水
       const firstLine = (o.products || []).find(p => p.name === g.name) || {};
-      rows.push({ oid: o.id, cno: o.contractNumber, sup: o.supplier, name: g.name, unit: g.unit || firstLine.unit || '',
+      rows.push({ oid: o.id, cno: o.contractNumber, po: o.po || '', sup: o.supplier, name: g.name, unit: g.unit || firstLine.unit || '',
         ordered: g.ordered, recv: g.received, diff, type: diff > 0 ? '实收超出' : '实收不足' });
     });
   });
@@ -249,7 +258,7 @@ function drawReceive() {
   const kw = ((State.rcvKw = ($('#rcvSearch') || { value: '' }).value || '').trim().toLowerCase());
   const match = (...fields) => !kw || fields.some(f => String(f || '').toLowerCase().includes(kw));
   if (State.receiveTab === 'pending') {
-    const rows = pendingShipRows().filter(r => match(r.shipNumber, r.contractNumber, r.supplier, r.product));
+    const rows = pendingShipRows().filter(r => match(r.shipNumber, r.contractNumber, r.po, r.supplier, r.product, contractHay(r.contractNumber)));
     const newCnt = rows.filter(r => r.isNew).length;
     // 批量收货：仅采购员与管理员可见（仓管员仍可逐条确认）
     const canBatch = canW && (Session.isAdmin() || (Session.user && Session.user.role === 'purchaser'));
@@ -261,11 +270,11 @@ function drawReceive() {
       '</div>' +
       (rows.length ? '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr>' +
         (canBatch ? '<th style="width:34px;text-align:center"><input type="checkbox" id="rcvSelAll" title="全选 / 取消本页"></th>' : '') +
-        '<th>发货单号</th><th>合同号</th><th>供应商</th><th>产品</th><th class="num">发货数量</th><th class="num">已确认</th><th class="num">待收</th><th>状态</th><th>发货日期</th>' + (canW ? '<th style="width:150px">操作</th>' : '') + '</tr></thead><tbody>' +
+        '<th>发货单号</th><th>合同号</th><th>PO</th><th>供应商</th><th>产品</th><th class="num">发货数量</th><th class="num">已确认</th><th class="num">待收</th><th>状态</th><th>发货日期</th>' + (canW ? '<th style="width:150px">操作</th>' : '') + '</tr></thead><tbody>' +
         rows.map((r, i) => '<tr>' +
           (canBatch ? '<td style="text-align:center"><input type="checkbox" class="rcv-chk" data-id="' + esc(r.rec.id) + '"' + (rcvSel.has(r.rec.id) ? ' checked' : '') + '></td>' : '') +
           '<td class="mono">' + esc(r.shipNumber) + (r.isNew ? ' <span class="badge b-red">新</span>' : '') + '</td>' +
-          '<td class="mono">' + esc(r.contractNumber) + '</td><td>' + esc(r.supplier) + '</td><td>' + esc(r.product) + '</td>' +
+          '<td class="mono">' + esc(r.contractNumber) + '</td><td class="subtle mono">' + esc(r.po || '—') + '</td><td>' + esc(r.supplier) + '</td><td>' + esc(r.product) + '</td>' +
           '<td class="num">' + fmtNum(r.quantity) + '</td><td class="num"><b>' + fmtNum(r.done) + '</b></td><td class="num">' + fmtNum(r.remain) + '</td>' +
           '<td>' + shipBadge({ status: r.status }) + '</td><td>' + esc(r.shipDate) + '</td>' +
           (canW ? '<td style="white-space:nowrap"><button class="link-op" data-i="' + i + '" data-a="c">确认到货</button><button class="link-op" data-i="' + i + '" data-a="d">明细</button></td>' : '') + '</tr>').join('') +
@@ -298,10 +307,10 @@ function drawReceive() {
       btn.addEventListener('click', () => batchShipReceive(rows.filter(r => rcvSel.has(r.rec.id))));
     }
   } else if (State.receiveTab === 'receipt') {
-    const list = Data.list('receipts').filter(r => match(r.receiptNumber, r.contractNumber, r.supplier, r.product));
+    const list = Data.list('receipts').filter(r => match(r.receiptNumber, r.contractNumber, r.supplier, r.product, r.person, r.remark, contractHay(r.contractNumber)));
     list.sort((a, b) => (b.receiptDate || '').localeCompare(a.receiptDate || ''));
-    box.innerHTML = list.length ? '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>收货单号</th><th>合同号</th><th>供应商</th><th>产品</th><th class="num">实收数量</th><th>收货日期</th><th>收货人</th><th>来源</th><th>备注</th>' + (canW ? '<th>操作</th>' : '') + '</tr></thead><tbody>' +
-      list.map(r => '<tr><td class="mono">' + esc(r.receiptNumber) + '</td><td class="mono">' + esc(r.contractNumber) + '</td><td>' + esc(r.supplier) + '</td><td>' + esc(r.product) + '</td><td class="num"><b>' + fmtNum(r.quantity) + '</b></td><td>' + esc(r.receiptDate || '') + '</td><td>' + esc(r.person || '') + '</td>' +
+    box.innerHTML = list.length ? '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>收货单号</th><th>合同号</th><th>PO</th><th>供应商</th><th>产品</th><th class="num">实收数量</th><th>收货日期</th><th>收货人</th><th>来源</th><th>备注</th>' + (canW ? '<th>操作</th>' : '') + '</tr></thead><tbody>' +
+      list.map(r => '<tr><td class="mono">' + esc(r.receiptNumber) + '</td><td class="mono">' + esc(r.contractNumber) + '</td><td class="subtle mono">' + esc((contractByNo(r.contractNumber) || {}).po || '—') + '</td><td>' + esc(r.supplier) + '</td><td>' + esc(r.product) + '</td><td class="num"><b>' + fmtNum(r.quantity) + '</b></td><td>' + esc(r.receiptDate || '') + '</td><td>' + esc(r.person || '') + '</td>' +
         '<td>' + (r.source === 'ship-confirm' ? '<span class="badge b-blue">确认到货</span>' + (r.shipNumber ? '<br><span class="subtle mono" style="font-size:11px">' + esc(r.shipNumber) + '</span>' : '') : (r.source === 'manual-import' ? '<span class="badge b-purple">导入登记</span>' : '<span class="badge b-gray">手工登记</span>')) + '</td>' +
         '<td class="subtle">' + esc(r.remark || '') + '</td>' +
         (canW ? '<td>' + (Session.canTouchRec(r) ? '<button class="link-op" data-id="' + r.id + '" data-a="e">编辑</button><button class="link-op danger" data-id="' + r.id + '" data-a="d">删除</button>' : '<span class="subtle" title="仅创建人或管理员可修改">他人创建</span>') + '</td>' : '') + '</tr>').join('') + '</tbody></table></div>'
@@ -313,14 +322,14 @@ function drawReceive() {
       else if (confirm('删除该收货记录？' + (rec.source === 'ship-confirm' ? '\n（该记录由「' + (rec.shipNumber || '') + '」确认到货生成，删除后发货单会回到「待确认到货」列表）' : ''))) { Data.remove('receipts', rec.id); toast('已删除', 'ok'); renderPage(); }
     }));
   } else if (State.receiveTab === 'diff') {
-    const rows = diffRows().filter(r => match(r.cno, r.sup, r.name));
-    const cols = canW ? 9 : 8;
+    const rows = diffRows().filter(r => match(r.cno, r.po, r.sup, r.name, contractHay(r.cno)));
+    const cols = canW ? 10 : 9;
     box.innerHTML = rows.length ? '<div class="hint" style="margin-bottom:10px">按 <b>实收合计</b> 与 <b>合同数量</b> 比对（不含退货）。差异行可直接「按实收调整合同数量」，使合同数量 = 实收合计，避免多付或少付。点行尾 <b>明细</b> 可展开 / 折叠该合同项下每一次收货与退货记录。</div>' +
-      '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>合同号</th><th>供应商</th><th>产品</th><th class="num">合同数量</th><th class="num">实收合计</th><th class="num">差异</th><th>差异类型</th>' + (canW ? '<th style="width:180px">操作</th>' : '') + '<th style="width:84px">明细</th></tr></thead><tbody>' +
+      '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>合同号</th><th>PO</th><th>供应商</th><th>产品</th><th class="num">合同数量</th><th class="num">实收合计</th><th class="num">差异</th><th>差异类型</th>' + (canW ? '<th style="width:180px">操作</th>' : '') + '<th style="width:84px">明细</th></tr></thead><tbody>' +
       rows.map((r, i) => {
         const key = r.cno + '|' + r.name;
         const open = !!rcvDiffOpen[key];
-        const parent = '<tr' + (open ? ' style="background:rgba(0,0,0,0.03)"' : '') + '><td class="mono">' + esc(r.cno) + '</td><td>' + esc(r.sup) + '</td><td>' + esc(r.name) + '</td>' +
+        const parent = '<tr' + (open ? ' style="background:rgba(0,0,0,0.03)"' : '') + '><td class="mono">' + esc(r.cno) + '</td><td class="subtle mono">' + esc(r.po || '—') + '</td><td>' + esc(r.sup) + '</td><td>' + esc(r.name) + '</td>' +
           '<td class="num">' + fmtNum(r.ordered) + '</td><td class="num"><b>' + fmtNum(r.recv) + '</b></td>' +
           '<td class="num" style="color:' + (r.diff > 0 ? 'var(--red)' : 'var(--amber)') + ';font-weight:700">' + (r.diff > 0 ? '+' : '') + fmtNum(r.diff) + '</td>' +
           '<td>' + (r.diff > 0 ? '<span class="badge b-red">实收超出</span>' : '<span class="badge b-amber">实收不足</span>') + '</td>' +
@@ -338,10 +347,10 @@ function drawReceive() {
       drawReceive();
     }));
   } else if (State.receiveTab === 'return') {
-    const list = Data.list('returns').filter(r => match(r.returnNumber, r.contractNumber, r.supplier, r.product));
+    const list = Data.list('returns').filter(r => match(r.returnNumber, r.contractNumber, r.supplier, r.product, r.reason, contractHay(r.contractNumber)));
     list.sort((a, b) => (b.returnDate || '').localeCompare(a.returnDate || '') || (b.returnNumber || '').localeCompare(a.returnNumber || ''));
-    box.innerHTML = list.length ? '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>退货单号</th><th>合同号</th><th>供应商</th><th>产品</th><th class="num">数量</th><th>退货日期</th><th>退货原因</th>' + (canW ? '<th>操作</th>' : '') + '</tr></thead><tbody>' +
-      list.map(r => '<tr><td class="mono">' + esc(r.returnNumber) + '</td><td class="mono">' + esc(r.contractNumber) + '</td><td>' + esc(r.supplier) + '</td><td>' + esc(r.product) + '</td><td class="num"><b>' + fmtNum(r.quantity) + '</b></td><td>' + esc(r.returnDate || '') + '</td><td>' + esc(r.reason || '') + '</td>' +
+    box.innerHTML = list.length ? '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>退货单号</th><th>合同号</th><th>PO</th><th>供应商</th><th>产品</th><th class="num">数量</th><th>退货日期</th><th>退货原因</th>' + (canW ? '<th>操作</th>' : '') + '</tr></thead><tbody>' +
+      list.map(r => '<tr><td class="mono">' + esc(r.returnNumber) + '</td><td class="mono">' + esc(r.contractNumber) + '</td><td class="subtle mono">' + esc((contractByNo(r.contractNumber) || {}).po || '—') + '</td><td>' + esc(r.supplier) + '</td><td>' + esc(r.product) + '</td><td class="num"><b>' + fmtNum(r.quantity) + '</b></td><td>' + esc(r.returnDate || '') + '</td><td>' + esc(r.reason || '') + '</td>' +
         (canW ? '<td>' + (Session.canTouchRec(r) ? '<button class="link-op" data-id="' + r.id + '" data-a="e">编辑</button><button class="link-op danger" data-id="' + r.id + '" data-a="d">删除</button>' : '<span class="subtle" title="仅创建人或管理员可修改">他人创建</span>') + '</td>' : '') + '</tr>').join('') + '</tbody></table></div>'
       : '<div class="empty">暂无退货记录</div>';
     if (canW) box.querySelectorAll('button[data-a]').forEach(b => b.addEventListener('click', () => {
@@ -351,11 +360,11 @@ function drawReceive() {
       else if (confirm('删除该退货记录？')) { Data.remove('returns', rec.id); toast('已删除', 'ok'); renderPage(); }
     }));
   } else {
-    const rows = inventoryRows().filter(r => (r.ordered > 0 || r.rec > 0) && match(r.cno, r.sup, r.name));
-    box.innerHTML = rows.length ? '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>合同号</th><th>供应商</th><th>产品</th><th class="num">合同数量</th><th class="num">已收货</th><th class="num">已退货</th><th class="num">结存</th><th>收货进度</th></tr></thead><tbody>' +
+    const rows = inventoryRows().filter(r => (r.ordered > 0 || r.rec > 0) && match(r.cno, r.po, r.sup, r.name, contractHay(r.cno)));
+    box.innerHTML = rows.length ? '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>合同号</th><th>PO</th><th>供应商</th><th>产品</th><th class="num">合同数量</th><th class="num">已收货</th><th class="num">已退货</th><th class="num">结存</th><th>收货进度</th></tr></thead><tbody>' +
       rows.map(r => {
         const pct = r.ordered > 0 ? Math.min(100, Math.round(r.stock / r.ordered * 100)) : 0;
-        return '<tr><td class="mono">' + esc(r.cno) + '</td><td>' + esc(r.sup) + '</td><td>' + esc(r.name) + '</td>' +
+        return '<tr><td class="mono">' + esc(r.cno) + '</td><td class="subtle mono">' + esc(r.po || '—') + '</td><td>' + esc(r.sup) + '</td><td>' + esc(r.name) + '</td>' +
           '<td class="num">' + fmtNum(r.ordered) + '</td><td class="num">' + fmtNum(r.rec) + '</td><td class="num">' + fmtNum(r.ret) + '</td>' +
           '<td class="num"><b>' + fmtNum(r.stock) + '</b></td>' +
           '<td><div style="display:flex;align-items:center;gap:6px"><div class="prog" style="flex:1"><i style="width:' + Math.max(0, pct) + '%"></i></div><span style="font-size:11.5px;color:var(--muted)">' + pct + '%</span></div></td></tr>';
