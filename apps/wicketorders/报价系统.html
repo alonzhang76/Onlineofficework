@@ -5,7 +5,7 @@
     <script src="../auto-scale.js?v=20260926a"></script>
 	<script>window.SUPABASE_APP_ID='wicketorders';</script>
 	<script src="../cloudbase-sync.js?v=20260924c"></script>
-	<script src="drawing-attachments.js?v=20261202a"></script>
+	<script src="drawing-attachments.js?v=20261202c"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>报价系统 | Quotation System</title>
@@ -4571,7 +4571,7 @@
         let drawingResult = { entries: [], missing: [] };
         if (window.DrawAttach) {
           try {
-            drawingResult = await DrawAttach.resolve(products.map(p => p.drawingNumber));
+            drawingResult = await DrawAttach.resolve(products.map(p => p.drawingNumber), { chooserWindow: docWindow });
             DrawAttach.store('quotation', productsKey, drawingResult);
           } catch (e) {
             console.error('图纸检索失败:', e);
@@ -4598,6 +4598,10 @@
         };
         sessionStorage.setItem('quotation_products_' + productsKey, JSON.stringify(products));
         sessionStorage.setItem('quotation_header_' + productsKey, JSON.stringify(quoteHeader));
+        // 预开的 about:blank 标签页在创建时已复制 sessionStorage，之后再写入的键不会同步过去；
+        // 同步写一份 localStorage（跨标签页共享），供模板页兜底读取，避免整页 N/A / 明细空白。
+        localStorage.setItem('quotation_products_' + productsKey, JSON.stringify(products));
+        localStorage.setItem('quotation_header_' + productsKey, JSON.stringify(quoteHeader));
 
         // 构建URL参数（仅携带 sessionStorage 的 key）
         const params = new URLSearchParams();
@@ -4632,7 +4636,7 @@
           window.open(`正式报价单模板.html?${params.toString()}`, '_blank');
         }
         if (drawingResult.missing && drawingResult.missing.length) {
-          alert('以下图号未找到云端图纸，已跳过：' + drawingResult.missing.join('、'));
+          alert('以下图号未找到图纸或未选择，已跳过：' + drawingResult.missing.join('、'));
         }
       } catch (error) {
         console.error('生成报价单时发生错误:', error);
@@ -4746,7 +4750,7 @@
         let drawingResult = { entries: [], missing: [] };
         if (window.DrawAttach) {
           try {
-            drawingResult = await DrawAttach.resolve(products.map(p => p.drawingNumber));
+            drawingResult = await DrawAttach.resolve(products.map(p => p.drawingNumber), { chooserWindow: docWindow });
             DrawAttach.store('invoice', productsKey, drawingResult);
           } catch (e) {
             console.error('图纸检索失败:', e);
@@ -4773,6 +4777,9 @@
         };
         sessionStorage.setItem('invoice_products_' + productsKey, JSON.stringify(products));
         sessionStorage.setItem('invoice_header_' + productsKey, JSON.stringify(invoiceHeader));
+        // 预开的 about:blank 标签页不会收到创建之后的 sessionStorage 写入，同步写 localStorage 兜底
+        localStorage.setItem('invoice_products_' + productsKey, JSON.stringify(products));
+        localStorage.setItem('invoice_header_' + productsKey, JSON.stringify(invoiceHeader));
 
         // 构建URL参数（仅携带 sessionStorage 的 key）
         const params = new URLSearchParams();
@@ -4785,7 +4792,7 @@
           window.open(`发票.html?${params.toString()}`, '_blank');
         }
         if (drawingResult.missing && drawingResult.missing.length) {
-          alert('以下图号未找到云端图纸，已跳过：' + drawingResult.missing.join('、'));
+          alert('以下图号未找到图纸或未选择，已跳过：' + drawingResult.missing.join('、'));
         }
       } catch (error) {
         console.error('生成发票时发生错误:', error);
@@ -4897,7 +4904,7 @@
         let drawingResult = { entries: [], missing: [] };
         if (window.DrawAttach) {
           try {
-            drawingResult = await DrawAttach.resolve(products.map(p => p.drawingNumber));
+            drawingResult = await DrawAttach.resolve(products.map(p => p.drawingNumber), { chooserWindow: docWindow });
             DrawAttach.store('contract', productsKey, drawingResult);
           } catch (e) {
             console.error('图纸检索失败:', e);
@@ -4925,6 +4932,9 @@
         };
         sessionStorage.setItem('contract_products_' + productsKey, JSON.stringify(products));
         sessionStorage.setItem('contract_header_' + productsKey, JSON.stringify(contractHeader));
+        // 预开的 about:blank 标签页不会收到创建之后的 sessionStorage 写入，同步写 localStorage 兜底
+        localStorage.setItem('contract_products_' + productsKey, JSON.stringify(products));
+        localStorage.setItem('contract_header_' + productsKey, JSON.stringify(contractHeader));
 
         // 构建URL参数（仅携带 sessionStorage 的 key）
         const params = new URLSearchParams();
@@ -4937,7 +4947,7 @@
           window.open(`销售合同.html?${params.toString()}`, '_blank');
         }
         if (drawingResult.missing && drawingResult.missing.length) {
-          alert('以下图号未找到云端图纸，已跳过：' + drawingResult.missing.join('、'));
+          alert('以下图号未找到图纸或未选择，已跳过：' + drawingResult.missing.join('、'));
         }
       } catch (error) {
         console.error('生成销售合同时发生错误:', error);

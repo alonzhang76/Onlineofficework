@@ -5,7 +5,7 @@
     <script src="../auto-scale.js?v=20260926a"></script>
 	<script>window.SUPABASE_APP_ID='wicketorders';</script>
 	<script src="../cloudbase-sync.js?v=20260924c"></script>
-	<script src="drawing-attachments.js?v=20261202a"></script>
+	<script src="drawing-attachments.js?v=20261202c"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Formal Quotation</title>
@@ -591,7 +591,11 @@
             let header = null;
             if (productsKey) {
                 try {
-                    const headerJson = sessionStorage.getItem('quotation_header_' + productsKey);
+                    let headerJson = sessionStorage.getItem('quotation_header_' + productsKey);
+                    // 新标签页未克隆 sessionStorage 时，回退到 localStorage
+                    if (!headerJson) {
+                        headerJson = localStorage.getItem('quotation_header_' + productsKey);
+                    }
                     if (headerJson) {
                         header = JSON.parse(headerJson);
                     }
@@ -634,11 +638,17 @@
             // 获取产品明细（优先从sessionStorage读取，避免URL长度限制）
             try {
                 if (productsKey) {
-                    const productsJson = sessionStorage.getItem('quotation_products_' + productsKey);
+                    let productsJson = sessionStorage.getItem('quotation_products_' + productsKey);
+                    // 新标签页未克隆 sessionStorage 时，回退到 localStorage
+                    if (!productsJson) {
+                        productsJson = localStorage.getItem('quotation_products_' + productsKey);
+                    }
                     if (productsJson) {
                         data.products = JSON.parse(productsJson);
                         sessionStorage.removeItem('quotation_products_' + productsKey);
                         sessionStorage.removeItem('quotation_header_' + productsKey);
+                        localStorage.removeItem('quotation_products_' + productsKey);
+                        localStorage.removeItem('quotation_header_' + productsKey);
                     } else {
                         data.products = [];
                     }

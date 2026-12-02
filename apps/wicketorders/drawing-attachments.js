@@ -24,6 +24,29 @@
     return String(s == null ? '' : s).toLowerCase().replace(/[\s_\-]+/g, '');
   }
 
+  /** 给可能长时间不返回的 Promise 加超时，避免右下角加载提示永久停留 */
+  function withTimeout(promise, ms, label) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(new Error((label || '操作') + '超时'));
+      }, ms);
+      Promise.resolve(promise).then(function (v) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(v);
+      }, function (e) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        reject(e);
+      });
+    });
+  }
+
   function match(fileNames, drawing) {
     var q = norm(drawing);
     if (!q) return [];
@@ -104,7 +127,109 @@
     try { return JSON.parse(text); } catch (e) { return null; }
   }
 
-  function resolve(drawings) {
+  /* ---------- 一个图号匹配到多个图纸时，提示用户选择 ---------- */
+  function ensureChooseStyle(doc) {
+    try {
+      if (!doc || doc.getElementById('dwChooseStyle')) return;
+      var style = doc.createElement('style');
+      style.id = 'dwChooseStyle';
+      style.textContent =
+        '.dw-choose-mask{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:999999;display:flex;align-items:center;justify-content:center;}' +
+        '.dw-choose-page{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f1f5f9;padding:24px;box-sizing:border-box;}' +
+        '.dw-choose-card{background:#fff;border-radius:12px;padding:22px 24px;width:min(520px,92vw);box-shadow:0 18px 50px rgba(15,23,42,.25);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:#111;}' +
+        '.dw-choose-card h3{font-size:16px;margin:0 0 6px;}' +
+        '.dw-choose-tip{font-size:12px;color:#666;margin-bottom:12px;}' +
+        '.dw-choose-item{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:8px;cursor:pointer;}' +
+        '.dw-choose-item:hover{background:#f8fafc;}' +
+        '.dw-choose-item input{width:16px;height:16px;margin:0;}' +
+        '.dw-choose-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px;}' +
+        '.dw-choose-actions button{border:none;border-radius:8px;padding:8px 18px;font-size:14px;cursor:pointer;}' +
+        '.dw-choose-skip{background:#f1f5f9;color:#334155;}' +
+        '.dw-choose-ok{background:#165DFF;color:#fff;}';
+      (doc.head || doc.documentElement).appendChild(style);
+    } catch (e) { /* 样式失败不影响选择 */ }
+  }
+
+  /**
+   * 弹出候选图纸选择框（可多选）。
+   * @param {string} drawing 产品明细里的图号
+   * @param {Array<string>} candidates 匹配到的文件名
+   * @param {Window} [win] 预开的空白窗口，存在则直接在该窗口内显示选择界面
+   * @returns {Promise<Array<string>|null>} 选中的文件名；跳过返回 null
+   */
+  function choose(drawing, candidates, win) {
+    return new Promise(function (resolvePromise) {
+      var useWin = !!(win && !win.closed && win.document);
+      var doc = useWin ? win.document : document;
+      if (useWin) {
+        try { doc.title = '选择图纸'; doc.body.innerHTML = ''; } catch (e) {}
+        try { win.focus(); } catch (e) {}
+      }
+      ensureChooseStyle(doc);
+
+      var wrap = doc.createElement('div');
+      wrap.className = useWin ? 'dw-choose-page' : 'dw-choose-mask';
+      var card = doc.createElement('div');
+      card.className = 'dw-choose-card';
+      var title = doc.createElement('h3');
+      title.textContent = '图号 ' + drawing + ' 匹配到 ' + candidates.length + ' 个图纸';
+      var tip = doc.createElement('div');
+      tip.className = 'dw-choose-tip';
+      tip.textContent = '请选择要附加到单据的图纸（可多选）：';
+      card.appendChild(title);
+      card.appendChild(tip);
+
+      var boxes = [];
+      candidates.forEach(function (name, i) {
+        var label = doc.createElement('label');
+        label.className = 'dw-choose-item';
+        var cb = doc.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = i === 0;
+        var span = doc.createElement('span');
+        span.textContent = String(name).replace(/\.pdf$/i, '');
+        label.appendChild(cb);
+        label.appendChild(span);
+        card.appendChild(label);
+        boxes.push(cb);
+      });
+
+      var actions = doc.createElement('div');
+      actions.className = 'dw-choose-actions';
+      var skip = doc.createElement('button');
+      skip.type = 'button';
+      skip.className = 'dw-choose-skip';
+      skip.textContent = '跳过';
+      var ok = doc.createElement('button');
+      ok.type = 'button';
+      ok.className = 'dw-choose-ok';
+      ok.textContent = '确定';
+      actions.appendChild(skip);
+      actions.appendChild(ok);
+      card.appendChild(actions);
+      wrap.appendChild(card);
+      (doc.body || doc.documentElement).appendChild(wrap);
+
+      var timer = useWin ? setInterval(function () {
+        if (win.closed) finish(null);
+      }, 500) : null;
+      function finish(value) {
+        if (timer) clearInterval(timer);
+        try { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); } catch (e) {}
+        resolvePromise(value);
+      }
+      skip.onclick = function () { finish(null); };
+      ok.onclick = function () {
+        var picked = [];
+        boxes.forEach(function (cb, i) { if (cb.checked) picked.push(candidates[i]); });
+        finish(picked);
+      };
+    });
+  }
+
+  function resolve(drawings, options) {
+    options = options || {};
+    var chooserWindow = options.chooserWindow || null;
     var out = { entries: [], missing: [] };
     var uniq = [];
     var seen = {};
@@ -127,15 +252,39 @@
         var names = ((r && r.data) || []).filter(function (it) {
           return it.type !== 'folder' && /\.pdf$/i.test(it.name);
         }).map(function (it) { return it.name; });
+        // 逐个图号匹配；一个图号命中多个图纸时提示用户选择（可多选）
+        var chain = Promise.resolve();
         uniq.forEach(function (d) {
-          var matches = match(names, d);
-          if (!matches.length) {
-            out.missing.push(d);
-          } else {
-            out.entries.push({ drawingNumber: d, fileName: matches[0] });
-          }
+          chain = chain.then(function () {
+            var matches = match(names, d);
+            if (!matches.length) {
+              out.missing.push(d);
+              return;
+            }
+            // 有完全同名图纸时直接使用，只有前缀/包含匹配到多个时才提示选择
+            var exact = matches.filter(function (n) {
+              return norm(String(n).replace(/\.pdf$/i, '')) === norm(d);
+            });
+            if (exact.length === 1) {
+              out.entries.push({ drawingNumber: d, fileName: exact[0] });
+              return;
+            }
+            if (matches.length === 1) {
+              out.entries.push({ drawingNumber: d, fileName: matches[0] });
+              return;
+            }
+            return choose(d, matches, chooserWindow).then(function (picked) {
+              if (!picked || !picked.length) {
+                out.missing.push(d);
+                return;
+              }
+              picked.forEach(function (fileName) {
+                out.entries.push({ drawingNumber: d, fileName: fileName });
+              });
+            });
+          });
         });
-        return out;
+        return chain.then(function () { return out; });
       }).catch(function (e) {
         console.error('[DrawAttach] 图纸检索失败:', e);
         out.missing = uniq.slice();
@@ -165,7 +314,7 @@
       return Promise.resolve(window.pdfjsLib);
     }
     if (pdfjsPromise) return pdfjsPromise;
-    pdfjsPromise = new Promise(function (resolvePromise, rejectPromise) {
+    pdfjsPromise = withTimeout(new Promise(function (resolvePromise, rejectPromise) {
       var script = document.createElement('script');
       script.src = PDFJS_BASE + 'pdf.min.js';
       script.onload = function () {
@@ -179,21 +328,21 @@
       };
       script.onerror = function () { rejectPromise(new Error('pdf.js 加载失败')); };
       document.head.appendChild(script);
-    });
+    }), 15000, 'pdf.js 加载');
     return pdfjsPromise;
   }
 
   function downloadBlob(fileName) {
     var path = ROOT + '/' + DIR + '/' + fileName;
     var st = storage();
-    return st.download(path).then(function (r) {
+    return withTimeout(st.download(path), 20000, '图纸下载').then(function (r) {
       if (r && r.error) throw new Error((r.error && (r.error.message || r.error)) || '下载失败');
       var data = r && r.data;
       if (data instanceof Blob) return data;
       if (data && data.fileContent instanceof Blob) return data.fileContent;
-      return st.createSignedUrl(path, 3600).then(function (sr) {
+      return withTimeout(st.createSignedUrl(path, 3600), 15000, '获取图纸地址').then(function (sr) {
         if (sr && !sr.error && sr.data && sr.data.signedUrl) {
-          return fetch(sr.data.signedUrl).then(function (resp) {
+          return withTimeout(fetch(sr.data.signedUrl), 20000, '下载图纸').then(function (resp) {
             if (!resp.ok) throw new Error('下载失败 HTTP ' + resp.status);
             return resp.blob();
           });
@@ -206,19 +355,19 @@
   function renderPdf(blob, entry, root) {
     return loadPdfJs().then(function (pdfjsLib) {
       return blob.arrayBuffer().then(function (buffer) {
-        return pdfjsLib.getDocument({ data: buffer }).promise;
+        return withTimeout(pdfjsLib.getDocument({ data: buffer }).promise, 25000, '图纸解析');
       }).then(function (pdf) {
         var chain = Promise.resolve();
         for (var p = 1; p <= pdf.numPages; p++) {
           (function (pageNo) {
             chain = chain.then(function () {
-              return pdf.getPage(pageNo).then(function (page) {
+              return withTimeout(pdf.getPage(pageNo), 15000, '读取图纸页').then(function (page) {
                 var viewport = page.getViewport({ scale: 2 });
                 var canvas = document.createElement('canvas');
                 canvas.width = Math.ceil(viewport.width);
                 canvas.height = Math.ceil(viewport.height);
                 var ctx = canvas.getContext('2d');
-                return page.render({ canvasContext: ctx, viewport: viewport }).promise.then(function () {
+                return withTimeout(page.render({ canvasContext: ctx, viewport: viewport }).promise, 25000, '图纸渲染').then(function () {
                   var dataUrl = canvas.toDataURL('image/jpeg', 0.92);
                   renderedImages.push({ dataUrl: dataUrl, width: canvas.width, height: canvas.height });
 
