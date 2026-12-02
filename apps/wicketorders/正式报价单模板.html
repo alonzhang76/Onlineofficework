@@ -5,6 +5,7 @@
     <script src="../auto-scale.js?v=20260926a"></script>
 	<script>window.SUPABASE_APP_ID='wicketorders';</script>
 	<script src="../cloudbase-sync.js?v=20260924c"></script>
+	<script src="drawing-attachments.js?v=20261202a"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Formal Quotation</title>
@@ -765,6 +766,12 @@
                 `;
                 tbody.appendChild(row);
             });
+
+            // 追加云端图纸附图（按图号匹配，随打印/PDF 一并输出）
+            const attachKey = new URLSearchParams(window.location.search).get('productsKey');
+            if (window.DrawAttach && attachKey) {
+                DrawAttach.appendStored('quotation', attachKey, { container: document.body });
+            }
         }
         
         // 更新总计信息
@@ -799,7 +806,10 @@
         }
 
         // 打印按钮事件
-        document.getElementById('printBtn').addEventListener('click', () => {
+        document.getElementById('printBtn').addEventListener('click', async () => {
+            if (window.__attachReady) {
+                try { await window.__attachReady; } catch (e) {}
+            }
             window.print();
         });
 
@@ -811,6 +821,10 @@
             btn.disabled = true;
             icon.className = 'fa fa-spinner fa-spin';
             try {
+                // 等图纸附图加载完成，确保 PDF 中包含图纸页
+                if (window.__attachReady) {
+                    try { await window.__attachReady; } catch (e) {}
+                }
                 const source = document.getElementById('quotationContent');
 
                 // html2canvas 不渲染 input 的实时 value，克隆时把输入框替换为静态 span
@@ -871,6 +885,19 @@
                     if (pageIndex > 0) pdf.addPage();
                     pdf.addImage(imgData, 'JPEG', marginX, marginTop, contentW, chunkH / pxPerMm);
                     rendered += chunkH;
+                }
+
+                // 图纸附图：每张从新页开始，按 A4 可打印区域等比缩放
+                if (window.DrawAttach && typeof DrawAttach.getImages === 'function') {
+                    DrawAttach.getImages().forEach((item) => {
+                        pdf.addPage();
+                        const ratio = Math.min(contentW / item.width, contentH / item.height);
+                        const drawW = item.width * ratio;
+                        const drawH = item.height * ratio;
+                        const x = marginX + (contentW - drawW) / 2;
+                        const y = marginTop + (contentH - drawH) / 2;
+                        pdf.addImage(item.dataUrl, 'JPEG', x, y, drawW, drawH);
+                    });
                 }
 
                 const quoteNo = (document.getElementById('quoteNo') || {}).textContent || 'quotation';

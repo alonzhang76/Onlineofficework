@@ -5,6 +5,7 @@
     <script src="../auto-scale.js?v=20260926a"></script>
 	<script>window.SUPABASE_APP_ID='wicketorders';</script>
 	<script src="../cloudbase-sync.js?v=20260924c"></script>
+	<script src="drawing-attachments.js?v=20261202a"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>报价系统 | Quotation System</title>
@@ -299,7 +300,6 @@
             <thead>
               <tr class="bg-gray-50">
                 <th class="px-3 py-2 text-left text-sm font-medium text-gray-600">序号<br>No.</th>
-                <th class="px-3 py-2 text-left text-sm font-medium text-gray-600">产品编号<br>Product No.</th>
                 <th class="px-3 py-2 text-left text-sm font-medium text-gray-600">产品名称<br>Product Name</th>
                 <th class="px-3 py-2 text-left text-sm font-medium text-gray-600">图号<br>Drawing No.</th>
                 <th class="px-3 py-2 text-left text-sm font-medium text-gray-600">规格型号<br>Spec.</th>
@@ -380,30 +380,27 @@
                   付款方式 <i class="fa fa-sort sort-icon"></i>
                 </th>
                 <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="7">
-                  产品编号 <i class="fa fa-sort sort-icon"></i>
-                </th>
-                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="8">
                   产品名称 <i class="fa fa-sort sort-icon"></i>
                 </th>
-                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="9">
+                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="8">
                   图号 <i class="fa fa-sort sort-icon"></i>
                 </th>
-                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="10">
+                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="9">
                   规格型号 <i class="fa fa-sort sort-icon"></i>
                 </th>
-                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="11">
+                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="10">
                   单位 <i class="fa fa-sort sort-icon"></i>
                 </th>
-                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="12">
+                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="11">
                   数量 <i class="fa fa-sort sort-icon"></i>
                 </th>
-                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="13">
+                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="12">
                   单价 <i class="fa fa-sort sort-icon"></i>
                 </th>
-                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="14">
+                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="13">
                   金额 <i class="fa fa-sort sort-icon"></i>
                 </th>
-                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="15">
+                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 cursor-pointer hover:bg-gray-100 sortable" data-column="14">
                   币种 <i class="fa fa-sort sort-icon"></i>
                 </th>
               </tr>
@@ -447,10 +444,6 @@
             <div>
               <label for="editPaymentMethod" class="block text-sm font-medium text-gray-700 mb-1">付款方式</label>
               <input type="text" id="editPaymentMethod" class="w-full px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none">
-            </div>
-            <div>
-              <label for="editProductNo" class="block text-sm font-medium text-gray-700 mb-1">产品编号</label>
-              <input type="text" id="editProductNo" class="w-full px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none">
             </div>
             <div>
               <label for="editProductName" class="block text-sm font-medium text-gray-700 mb-1">产品名称</label>
@@ -542,9 +535,6 @@
             <thead>
               <tr class="bg-gray-50">
                 <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 whitespace-nowrap">操作 | Action</th>
-                <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 whitespace-nowrap cursor-pointer hover:bg-gray-100 sortable" data-sort-field="no">
-                  编号 | Number <i class="fa fa-sort ml-1"></i>
-                </th>
                 <th class="px-4 py-2 text-left text-sm font-medium text-gray-600 whitespace-nowrap cursor-pointer hover:bg-gray-100 sortable" data-sort-field="category">
                   类别 | Category <i class="fa fa-sort ml-1"></i>
                 </th>
@@ -600,10 +590,6 @@
         <div class="mb-6">
           <h4 class="text-lg font-semibold mb-4 text-gray-700">基本信息 | Basic Info</h4>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label for="productNo" class="block text-sm font-medium text-gray-600 mb-1">产品编号 | Product No.</label>
-              <input type="text" id="productNo" name="productNo" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent" required>
-            </div>
             <div>
               <label for="productName" class="block text-sm font-medium text-gray-600 mb-1">产品名称 | Product Name</label>
               <input type="text" id="productName" name="productName" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent" placeholder="输入产品名称进行筛选" required>
@@ -686,10 +672,6 @@
         <div class="mb-6">
           <h4 class="text-lg font-semibold mb-4 text-gray-700">基本信息 | Basic Info</h4>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label for="libraryProductNo" class="block text-sm font-medium text-gray-600 mb-1">编号 | Number</label>
-              <input type="text" id="libraryProductNo" name="libraryProductNo" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent bg-gray-50" required disabled>
-            </div>
             <div>
               <label for="libraryProductCategory" class="block text-sm font-medium text-gray-600 mb-1">类别 | Category</label>
               <select id="libraryProductCategory" name="libraryProductCategory" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent" required>
@@ -2586,7 +2568,7 @@
       };
       
       // 产品字段独立下拉（产品名称/图号/规格/单价 互不关联，选中只填本字段）
-      // onSelect(value)：选中下拉项后的可选回调（用于产品名称→产品编号的单字段联动）
+      // onSelect(value)：选中下拉项后的可选回调（选中只填本字段）
       const bindIndependentDropdown = (inputId, optKey, onSelect) => {
         const input = document.getElementById(inputId);
         let listEl = null;
@@ -2633,25 +2615,10 @@
         });
       };
 
-      // 产品名称 → 产品编号：根据产品库中该名称对应的编号自动填充（仅填编号，不联动其他字段）
-      const fillProductNoByName = (name) => {
-        if (!name) return;
-        const matched = getLibraryProducts().find(p => p.name === name);
-        if (matched && matched.no) {
-          document.getElementById('productNo').value = matched.no;
-        }
-      };
-
-      bindIndependentDropdown('productName', 'names', fillProductNoByName);
+      bindIndependentDropdown('productName', 'names');
       bindIndependentDropdown('drawingNumber', 'drawings');
       bindIndependentDropdown('specification', 'specs');
       bindIndependentDropdown('unitPrice', 'prices');
-
-      // 手工输入完整产品名称后失焦，且产品编号为空时，也尝试按产品库补填编号（不覆盖已填值）
-      document.getElementById('productName').addEventListener('blur', (e) => {
-        const productNoInput = document.getElementById('productNo');
-        if (!productNoInput.value.trim()) fillProductNoByName(e.target.value.trim());
-      });
       
       // 隐藏模态框
       const hideModal = () => {
@@ -2673,7 +2640,7 @@
         let subtotal = 0;
         
         rows.forEach(row => {
-          const amountText = row.cells[8].textContent.replace('¥', '').replace(/,/g, '');
+          const amountText = row.cells[7].textContent.replace('¥', '').replace(/,/g, '');
           const amount = parseFloat(amountText) || 0;
           subtotal += amount;
         });
@@ -2709,21 +2676,19 @@
         rows.forEach(row => {
           // 从表格行中提取数据
           const serialNo = parseInt(row.cells[0].textContent);
-          const productNo = row.cells[1].textContent;
-          const productName = row.cells[2].textContent;
-          const drawingNumber = row.cells[3].textContent;
-          const specification = row.cells[4].textContent;
-          const unit = row.cells[5].textContent;
-          const quantityText = row.cells[6].textContent.replace(/,/g, '');
+          const productName = row.cells[1].textContent;
+          const drawingNumber = row.cells[2].textContent;
+          const specification = row.cells[3].textContent;
+          const unit = row.cells[4].textContent;
+          const quantityText = row.cells[5].textContent.replace(/,/g, '');
           const quantity = parseInt(quantityText);
-          const unitPriceText = row.cells[7].textContent.replace('¥', '').replace(/,/g, '');
+          const unitPriceText = row.cells[6].textContent.replace('¥', '').replace(/,/g, '');
           const unitPrice = parseFloat(unitPriceText);
-          const currency = row.cells[9].textContent;
+          const currency = row.cells[8].textContent;
           const remark = row.querySelector('.remark-data') ? row.querySelector('.remark-data').textContent : '';
           
           products.push({
             serialNo,
-            productNo,
             productName,
             drawingNumber,
             specification,
@@ -2755,7 +2720,6 @@
           const remark = product.remark || '';
           newRow.innerHTML = `
             <td class="px-3 py-2 text-left">${product.serialNo}</td>
-            <td class="px-3 py-2 text-left">${product.productNo}</td>
             <td class="px-3 py-2 text-left">${product.productName}</td>
             <td class="px-3 py-2 text-left">${product.drawingNumber}</td>
             <td class="px-3 py-2 text-left">${product.specification}</td>
@@ -2803,7 +2767,6 @@
             const rowIndex = rows.indexOf(newRow);
             
             // 填充表单数据
-            document.getElementById('productNo').value = product.productNo;
             document.getElementById('productName').value = product.productName;
             document.getElementById('drawingNumber').value = product.drawingNumber;
             document.getElementById('specification').value = product.specification;
@@ -2833,7 +2796,6 @@
         event.preventDefault();
         
         // 获取表单数据
-        const productNo = document.getElementById('productNo').value;
         const productName = document.getElementById('productName').value;
         const drawingNumber = document.getElementById('drawingNumber').value;
         const specification = document.getElementById('specification').value;
@@ -2857,20 +2819,19 @@
           const rowIndex = parseInt(editingRow.dataset.editIndex);
           
           // 更新行内容
-          editingRow.cells[1].textContent = productNo;
-          editingRow.cells[2].textContent = productName;
-          editingRow.cells[3].textContent = drawingNumber;
-          editingRow.cells[4].textContent = specification;
-          editingRow.cells[5].textContent = unit;
-          editingRow.cells[6].textContent = quantity.toLocaleString('zh-CN');
-          editingRow.cells[7].textContent = `${unitPrice.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-          editingRow.cells[8].textContent = `${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-          editingRow.cells[9].textContent = currency;
+          editingRow.cells[1].textContent = productName;
+          editingRow.cells[2].textContent = drawingNumber;
+          editingRow.cells[3].textContent = specification;
+          editingRow.cells[4].textContent = unit;
+          editingRow.cells[5].textContent = quantity.toLocaleString('zh-CN');
+          editingRow.cells[6].textContent = `${unitPrice.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          editingRow.cells[7].textContent = `${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          editingRow.cells[8].textContent = currency;
           
-          // 更新备注列显示（cells[10]是备注显示，cells[11]是操作）
+          // 更新备注列显示（cells[9]是备注显示，cells[10]是操作）
           const remarkDisplay = remark ? (remark.length > 15 ? remark.substring(0, 15) + '...' : remark) : '-';
-          editingRow.cells[10].textContent = remarkDisplay;
-          editingRow.cells[10].title = remark;
+          editingRow.cells[9].textContent = remarkDisplay;
+          editingRow.cells[9].title = remark;
           
           // 更新隐藏的remark数据
           let remarkSpan = editingRow.querySelector('.remark-data');
@@ -2896,7 +2857,6 @@
           const newRow = document.createElement('tr');
           newRow.innerHTML = `
             <td class="px-3 py-2 text-left">${serialNo}</td>
-            <td class="px-3 py-2 text-left">${productNo}</td>
             <td class="px-3 py-2 text-left">${productName}</td>
             <td class="px-3 py-2 text-left">${drawingNumber}</td>
             <td class="px-3 py-2 text-left">${specification}</td>
@@ -2944,18 +2904,17 @@
             const rowIndex = rows.indexOf(newRow);
             
             // 填充表单数据
-            document.getElementById('productNo').value = newRow.cells[1].textContent;
-            document.getElementById('productName').value = newRow.cells[2].textContent;
-            document.getElementById('drawingNumber').value = newRow.cells[3].textContent;
-            document.getElementById('specification').value = newRow.cells[4].textContent;
-            document.getElementById('unit').value = newRow.cells[5].textContent;
-            document.getElementById('quantity').value = newRow.cells[6].textContent;
+            document.getElementById('productName').value = newRow.cells[1].textContent;
+            document.getElementById('drawingNumber').value = newRow.cells[2].textContent;
+            document.getElementById('specification').value = newRow.cells[3].textContent;
+            document.getElementById('unit').value = newRow.cells[4].textContent;
+            document.getElementById('quantity').value = newRow.cells[5].textContent;
             
             // 提取单价（移除¥符号和千分位逗号）
-            const unitPriceText = newRow.cells[7].textContent.replace('¥', '').replace(/,/g, '');
+            const unitPriceText = newRow.cells[6].textContent.replace('¥', '').replace(/,/g, '');
             document.getElementById('unitPrice').value = parseFloat(unitPriceText);
             
-            document.getElementById('currency').value = newRow.cells[9].textContent;
+            document.getElementById('currency').value = newRow.cells[8].textContent;
             document.getElementById('remark').value = newRow.querySelector('.remark-data') ? newRow.querySelector('.remark-data').textContent : '';
             
             // 存储当前编辑的行索引
@@ -2991,7 +2950,6 @@
       const nextBtn = document.getElementById('nextBtn');
       nextBtn.addEventListener('click', () => {
         // 获取表单数据
-        const productNo = document.getElementById('productNo').value;
         const productName = document.getElementById('productName').value;
         const drawingNumber = document.getElementById('drawingNumber').value;
         const specification = document.getElementById('specification').value;
@@ -3021,7 +2979,6 @@
           const newRow = document.createElement('tr');
           newRow.innerHTML = `
             <td class="px-3 py-2 text-left">${serialNo}</td>
-            <td class="px-3 py-2 text-left">${productNo}</td>
             <td class="px-3 py-2 text-left">${productName}</td>
             <td class="px-3 py-2 text-left">${drawingNumber}</td>
             <td class="px-3 py-2 text-left">${specification}</td>
@@ -3071,7 +3028,6 @@
         
         // 清空所有表单字段
         document.getElementById('productName').value = '';
-        document.getElementById('productNo').value = '';
         document.getElementById('drawingNumber').value = '';
         document.getElementById('specification').value = '';
         document.getElementById('unit').value = '';
@@ -3143,50 +3099,10 @@
     let cancelLibraryBtn = null;
     let addLibraryProductForm = null;
     
-    // 生成自动编号
-    const generateAutoProductNumber = (category) => {
-      const products = getLibraryProducts();
-      let prefix = '';
-      
-      // 根据类别设置前缀
-      switch(category) {
-        case '炉架':
-          prefix = 'WCT';
-          break;
-        case '炉架配件':
-          prefix = 'WACC';
-          break;
-        case '烘房配件':
-          prefix = 'OACC';
-          break;
-        case '加工费':
-          prefix = 'MCOST';
-          break;
-        default:
-          return '';
-      }
-      
-      // 筛选同类别产品
-      const sameCategoryProducts = products.filter(product => product.category === category);
-      
-      // 提取现有编号的数字部分并找到最大值
-      let maxNumber = 0;
-      sameCategoryProducts.forEach(product => {
-        const numberPart = parseInt(product.no.replace(prefix, ''));
-        if (!isNaN(numberPart) && numberPart > maxNumber) {
-          maxNumber = numberPart;
-        }
-      });
-      
-      // 生成新编号（前缀 + 三位数字，从1开始）
-      const newNumber = maxNumber + 1;
-      return prefix + newNumber.toString().padStart(3, '0');
-    };
-    
     // 显示产品库模态框（新增模式）
     const showLibraryModal = () => {
       // 重置编辑状态
-      currentEditingProductNo = null;
+      currentEditingProductId = null;
       
       // 修改模态框标题为新增产品
       document.querySelector('#addLibraryProductModal h3').textContent = '新增产品 | Add Product';
@@ -3195,26 +3111,17 @@
       document.body.classList.add('overflow-hidden');
       // 重置类别选择
       document.getElementById('libraryProductCategory').value = '';
-      // 清空编号
-      document.getElementById('libraryProductNo').value = '';
     };
     
-    // 类别选择变化时生成自动编号和筛选产品数据
+    // 类别选择变化时筛选产品数据
     const libraryProductCategory = document.getElementById('libraryProductCategory');
     libraryProductCategory.addEventListener('change', () => {
       const selectedCategory = libraryProductCategory.value;
       if (selectedCategory) {
-        // 编辑模式下不生成新的自动编号
-        if (!currentEditingProductNo) {
-          const autoNumber = generateAutoProductNumber(selectedCategory);
-          document.getElementById('libraryProductNo').value = autoNumber;
-        }
-        
         // 筛选该类别下的所有产品
         const allProducts = getLibraryProducts();
         filteredProductsByCategory = allProducts.filter(product => product.category === selectedCategory);
       } else {
-        document.getElementById('libraryProductNo').value = '';
         filteredProductsByCategory = [];
       }
       
@@ -3342,7 +3249,7 @@
     };
     
     // 检查图号是否存在
-    const checkDrawingNumberExists = (drawingNumber, excludeNo = null) => {
+    const checkDrawingNumberExists = (drawingNumber, excludeId = null) => {
       const products = getLibraryProducts();
       // 将图号转换为字符串进行比较，避免类型不匹配问题
       const targetDrawingNumber = String(drawingNumber).trim();
@@ -3352,20 +3259,12 @@
         return false;
       }
       
-      // 简单直接的检查逻辑：遍历所有产品，找到图号相同且不是当前编辑的产品
+      // 遍历所有产品，找到图号相同且不是当前编辑的产品
       for (const product of products) {
-        // 确保产品对象和图号存在
         if (product && product.drawingNumber) {
           const productDrawingNumber = String(product.drawingNumber).trim();
-          const productNo = String(product.no);
-          
-          // 如果图号相同，并且：
-          // 1. 如果有排除编号，产品编号不等于排除编号
-          // 2. 如果没有排除编号，直接返回true
           if (productDrawingNumber === targetDrawingNumber) {
-            if (excludeNo === null) {
-              return true;
-            } else if (productNo !== String(excludeNo)) {
+            if (excludeId === null || String(product.id) !== String(excludeId)) {
               return true;
             }
           }
@@ -3387,7 +3286,7 @@
     libraryDrawingNumber.addEventListener('input', () => {
       const drawingNumber = libraryDrawingNumber.value.trim();
       if (drawingNumber) {
-        const exists = checkDrawingNumberExists(drawingNumber, currentEditingProductNo);
+        const exists = checkDrawingNumberExists(drawingNumber, currentEditingProductId);
         if (exists) {
           drawingNumberError.classList.remove('hidden');
           libraryDrawingNumber.classList.add('border-red-500');
@@ -3432,14 +3331,13 @@
       document.body.classList.remove('overflow-hidden');
       
       // 重置编辑状态
-      currentEditingProductNo = null;
+      currentEditingProductId = null;
       
       // 清空表单
       document.getElementById('addLibraryProductForm').reset();
       
-      // 重置编号和类别
+      // 重置类别
       document.getElementById('libraryProductCategory').value = '';
-      document.getElementById('libraryProductNo').value = '';
     };
     
     // 保存产品库数据到localStorage
@@ -3447,26 +3345,44 @@
       localStorage.setItem('libraryProducts', JSON.stringify(products));
     };
     
-    // 从localStorage获取产品库数据
+    // 从localStorage获取产品库数据（兼容旧数据：把 no 迁移为内部 id 后删除 no）
     const getLibraryProducts = () => {
       const products = localStorage.getItem('libraryProducts');
       if (products) {
-        return JSON.parse(products);
+        let parsed = [];
+        try { parsed = JSON.parse(products); } catch (e) { parsed = []; }
+        let changed = false;
+        const normalized = (Array.isArray(parsed) ? parsed : []).map((p, index) => {
+          const item = Object.assign({}, p);
+          if (!item.id) {
+            item.id = item.no ? ('lib_' + item.no) : ('lib_legacy_' + index);
+            changed = true;
+          }
+          if (Object.prototype.hasOwnProperty.call(item, 'no')) {
+            delete item.no;
+            changed = true;
+          }
+          return item;
+        });
+        if (changed) {
+          localStorage.setItem('libraryProducts', JSON.stringify(normalized));
+        }
+        return normalized;
       } else {
         // 添加默认测试数据
         const defaultProducts = [
-          { no: '001', category: '控制器', name: 'PLC控制器', drawingNumber: 'DRW-001', specification: '16点输入/16点输出', unit: '台', unitPrice: 2500, currency: 'CNY', remarks: '标准配置' },
-          { no: '002', category: '控制器', name: 'HMI触摸屏', drawingNumber: 'DRW-002', specification: '7英寸彩色', unit: '台', unitPrice: 1800, currency: 'CNY', remarks: '带以太网口' },
-          { no: '003', category: '传感器', name: '温度传感器', drawingNumber: 'DRW-003', specification: '-40~120℃', unit: '个', unitPrice: 350, currency: 'CNY', remarks: 'PT100类型' },
-          { no: '004', category: '传感器', name: '压力传感器', drawingNumber: 'DRW-004', specification: '0~10bar', unit: '个', unitPrice: 420, currency: 'CNY', remarks: '4-20mA输出' },
-          { no: '005', category: '传感器', name: '液位传感器', drawingNumber: 'DRW-005', specification: '0~3m', unit: '个', unitPrice: 580, currency: 'CNY', remarks: '超声波类型' },
-          { no: '006', category: '模块', name: '数字输入模块', drawingNumber: 'DRW-006', specification: '32点', unit: '个', unitPrice: 850, currency: 'CNY', remarks: '24V DC' },
-          { no: '007', category: '模块', name: '数字输出模块', drawingNumber: 'DRW-007', specification: '32点', unit: '个', unitPrice: 920, currency: 'CNY', remarks: '继电器输出' },
-          { no: '008', category: '模块', name: '模拟输入模块', drawingNumber: 'DRW-008', specification: '8通道', unit: '个', unitPrice: 1200, currency: 'CNY', remarks: '16位精度' },
-          { no: '009', category: '模块', name: '模拟输出模块', drawingNumber: 'DRW-009', specification: '4通道', unit: '个', unitPrice: 1350, currency: 'CNY', remarks: '16位精度' },
-          { no: '010', category: '配件', name: '编程电缆', drawingNumber: 'DRW-010', specification: 'USB-RS232', unit: '根', unitPrice: 150, currency: 'CNY', remarks: '3米长' },
-          { no: '011', category: '配件', name: '电源模块', drawingNumber: 'DRW-011', specification: '24V/5A', unit: '个', unitPrice: 450, currency: 'CNY', remarks: '开关电源' },
-          { no: '012', category: '配件', name: '安装导轨', drawingNumber: 'DRW-012', specification: '2米', unit: '根', unitPrice: 80, currency: 'CNY', remarks: 'DIN标准' }
+          { id: 'lib_default_001', category: '控制器', name: 'PLC控制器', drawingNumber: 'DRW-001', specification: '16点输入/16点输出', unit: '台', unitPrice: 2500, currency: 'CNY', remarks: '标准配置' },
+          { id: 'lib_default_002', category: '控制器', name: 'HMI触摸屏', drawingNumber: 'DRW-002', specification: '7英寸彩色', unit: '台', unitPrice: 1800, currency: 'CNY', remarks: '带以太网口' },
+          { id: 'lib_default_003', category: '传感器', name: '温度传感器', drawingNumber: 'DRW-003', specification: '-40~120℃', unit: '个', unitPrice: 350, currency: 'CNY', remarks: 'PT100类型' },
+          { id: 'lib_default_004', category: '传感器', name: '压力传感器', drawingNumber: 'DRW-004', specification: '0~10bar', unit: '个', unitPrice: 420, currency: 'CNY', remarks: '4-20mA输出' },
+          { id: 'lib_default_005', category: '传感器', name: '液位传感器', drawingNumber: 'DRW-005', specification: '0~3m', unit: '个', unitPrice: 580, currency: 'CNY', remarks: '超声波类型' },
+          { id: 'lib_default_006', category: '模块', name: '数字输入模块', drawingNumber: 'DRW-006', specification: '32点', unit: '个', unitPrice: 850, currency: 'CNY', remarks: '24V DC' },
+          { id: 'lib_default_007', category: '模块', name: '数字输出模块', drawingNumber: 'DRW-007', specification: '32点', unit: '个', unitPrice: 920, currency: 'CNY', remarks: '继电器输出' },
+          { id: 'lib_default_008', category: '模块', name: '模拟输入模块', drawingNumber: 'DRW-008', specification: '8通道', unit: '个', unitPrice: 1200, currency: 'CNY', remarks: '16位精度' },
+          { id: 'lib_default_009', category: '模块', name: '模拟输出模块', drawingNumber: 'DRW-009', specification: '4通道', unit: '个', unitPrice: 1350, currency: 'CNY', remarks: '16位精度' },
+          { id: 'lib_default_010', category: '配件', name: '编程电缆', drawingNumber: 'DRW-010', specification: 'USB-RS232', unit: '根', unitPrice: 150, currency: 'CNY', remarks: '3米长' },
+          { id: 'lib_default_011', category: '配件', name: '电源模块', drawingNumber: 'DRW-011', specification: '24V/5A', unit: '个', unitPrice: 450, currency: 'CNY', remarks: '开关电源' },
+          { id: 'lib_default_012', category: '配件', name: '安装导轨', drawingNumber: 'DRW-012', specification: '2米', unit: '根', unitPrice: 80, currency: 'CNY', remarks: 'DIN标准' }
         ];
         localStorage.setItem('libraryProducts', JSON.stringify(defaultProducts));
         return defaultProducts;
@@ -3529,9 +3445,6 @@
       if (changed) localStorage.setItem(FIELD_OPTIONS_KEY, JSON.stringify(store));
     }
 
-    // 排序状态变量
-    let numberSortAscending = true;
-    
     // 更新产品类别下拉框选项
     const updateProductCategoryOptions = () => {
       const products = getLibraryProducts();
@@ -3625,7 +3538,6 @@
               <i class="fa fa-trash"></i>
             </button>
           </td>
-          <td class="px-4 py-2 text-left whitespace-nowrap">${product.no}</td>
             <td class="px-4 py-2 text-left whitespace-nowrap">${product.category}</td>
             <td class="px-4 py-2 text-left whitespace-nowrap">${product.name}</td>
             <td class="px-4 py-2 text-left whitespace-nowrap">${product.drawingNumber}</td>
@@ -3638,7 +3550,7 @@
         
         // 添加删除事件
         newRow.querySelector('.delete-library-btn').addEventListener('click', () => {
-          deleteLibraryProduct(product.no);
+          deleteLibraryProduct(product.id);
         });
         
         // 添加编辑事件
@@ -3708,11 +3620,11 @@
     };
     
     // 删除产品
-    const deleteLibraryProduct = (productNo) => {
+    const deleteLibraryProduct = (productId) => {
       // 添加确认提示
       if (confirm('确定要删除该产品吗？删除后将无法恢复。')) {
         const products = getLibraryProducts();
-        const updatedProducts = products.filter(product => product.no !== productNo);
+        const updatedProducts = products.filter(product => String(product.id) !== String(productId));
         saveLibraryProducts(updatedProducts);
         loadLibraryProducts();
         
@@ -3751,7 +3663,7 @@
       // 如果没有记录，显示提示信息
       if (pagedRecords.length === 0) {
         const emptyRow = document.createElement('tr');
-        emptyRow.innerHTML = '<td colspan="16" class="px-4 py-8 text-center text-gray-500">暂无报价记录</td>';
+        emptyRow.innerHTML = '<td colspan="15" class="px-4 py-8 text-center text-gray-500">暂无报价记录</td>';
         quotationTableBody.appendChild(emptyRow);
       } else {
         pagedRecords.forEach((record, index) => {
@@ -3773,7 +3685,6 @@
             <td class="px-4 py-2 text-left">${record.customerCompany}</td>
             <td class="px-4 py-2 text-left">${record.terms}</td>
             <td class="px-4 py-2 text-left">${record.paymentMethod}</td>
-            <td class="px-4 py-2 text-left">${record.productNo}</td>
             <td class="px-4 py-2 text-left">${record.productName}</td>
             <td class="px-4 py-2 text-left">${record.drawingNumber}</td>
             <td class="px-4 py-2 text-left">${record.specification}</td>
@@ -3857,7 +3768,6 @@
       document.getElementById('editCustomerCompany').value = record.customerCompany;
       document.getElementById('editTerms').value = record.terms;
       document.getElementById('editPaymentMethod').value = record.paymentMethod;
-      document.getElementById('editProductNo').value = record.productNo;
       document.getElementById('editProductName').value = record.productName;
       document.getElementById('editDrawingNumber').value = record.drawingNumber;
       document.getElementById('editSpecification').value = record.specification;
@@ -3872,25 +3782,18 @@
       document.getElementById('editQuotationModal').classList.add('flex');
     };
     
-    // 全局变量，用于存储当前编辑的产品编号
-    let currentEditingProductNo = null;
+    // 全局变量，用于存储当前编辑的产品 id
+    let currentEditingProductId = null;
     
     // 编辑产品函数
     const editLibraryProduct = (product) => {
-      // 设置当前编辑的产品编号
-      currentEditingProductNo = product.no;
-      
-      // 调试信息
-      console.log('编辑产品：', {
-        product,
-        currentEditingProductNo
-      });
+      // 设置当前编辑的产品 id
+      currentEditingProductId = product.id;
       
       // 修改模态框标题为编辑产品
       document.querySelector('#addLibraryProductModal h3').textContent = '编辑产品 | Edit Product';
       
       // 填充表单数据
-      document.getElementById('libraryProductNo').value = product.no;
       document.getElementById('libraryProductCategory').value = product.category;
       document.getElementById('libraryProductName').value = product.name;
       document.getElementById('libraryDrawingNumber').value = product.drawingNumber;
@@ -3910,7 +3813,6 @@
       event.preventDefault();
       
       // 获取表单数据
-      const productNo = document.getElementById('libraryProductNo').value;
       const category = document.getElementById('libraryProductCategory').value;
       const name = document.getElementById('libraryProductName').value;
       const drawingNumber = document.getElementById('libraryDrawingNumber').value;
@@ -3924,12 +3826,12 @@
       // 如果是编辑模式，跳过检查（因为用户可能只是想修改其他信息）
       // 或者如果修改了图号，才需要检查新图号是否已存在于其他产品中
       if (drawingNumber) {
-        if (currentEditingProductNo) {
+        if (currentEditingProductId) {
           // 编辑模式：获取原始产品信息
-          const originalProduct = getLibraryProducts().find(p => p.no === currentEditingProductNo);
+          const originalProduct = getLibraryProducts().find(p => String(p.id) === String(currentEditingProductId));
           if (originalProduct && drawingNumber !== originalProduct.drawingNumber) {
             // 如果用户修改了图号，检查新图号是否已存在于其他产品中
-            if (checkDrawingNumberExists(drawingNumber, currentEditingProductNo)) {
+            if (checkDrawingNumberExists(drawingNumber, currentEditingProductId)) {
               alert('错误：该图号已存在，请输入新的图号！');
               libraryDrawingNumber.focus();
               return;
@@ -3947,7 +3849,7 @@
       
       // 创建产品对象
       const product = {
-        no: productNo,
+        id: currentEditingProductId || ('lib_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8)),
         category: category,
         name: name,
         drawingNumber: drawingNumber,
@@ -3961,14 +3863,16 @@
       // 获取现有产品数据
       const products = getLibraryProducts();
       
-      if (currentEditingProductNo) {
+      if (currentEditingProductId) {
         // 编辑模式：替换现有产品
-        const index = products.findIndex(p => p.no === currentEditingProductNo);
+        const index = products.findIndex(p => String(p.id) === String(currentEditingProductId));
         if (index !== -1) {
           products[index] = product;
+        } else {
+          products.push(product);
         }
         // 重置编辑状态
-        currentEditingProductNo = null;
+        currentEditingProductId = null;
       } else {
         // 添加模式：添加新产品
         products.push(product);
@@ -4078,7 +3982,6 @@
         const remark = record.remark || '';
         newRow.innerHTML = `
           <td class="px-3 py-2 text-left">${serialNo}</td>
-          <td class="px-3 py-2 text-left">${record.productNo}</td>
           <td class="px-3 py-2 text-left">${record.productName}</td>
           <td class="px-3 py-2 text-left">${record.drawingNumber}</td>
           <td class="px-3 py-2 text-left">${record.specification}</td>
@@ -4126,18 +4029,17 @@
           const rowIndex = rows.indexOf(newRow);
 
           // 填充表单数据
-          document.getElementById('productNo').value = newRow.cells[1].textContent;
-          document.getElementById('productName').value = newRow.cells[2].textContent;
-          document.getElementById('drawingNumber').value = newRow.cells[3].textContent;
-          document.getElementById('specification').value = newRow.cells[4].textContent;
-          document.getElementById('unit').value = newRow.cells[5].textContent;
-          document.getElementById('quantity').value = newRow.cells[6].textContent.replace(/,/g, '');
+          document.getElementById('productName').value = newRow.cells[1].textContent;
+          document.getElementById('drawingNumber').value = newRow.cells[2].textContent;
+          document.getElementById('specification').value = newRow.cells[3].textContent;
+          document.getElementById('unit').value = newRow.cells[4].textContent;
+          document.getElementById('quantity').value = newRow.cells[5].textContent.replace(/,/g, '');
 
           // 提取单价（移除¥符号和千分位逗号）
-          const unitPriceText = newRow.cells[7].textContent.replace('¥', '').replace(/,/g, '');
+          const unitPriceText = newRow.cells[6].textContent.replace('¥', '').replace(/,/g, '');
           document.getElementById('unitPrice').value = parseFloat(unitPriceText);
 
-          document.getElementById('currency').value = newRow.cells[9].textContent;
+          document.getElementById('currency').value = newRow.cells[8].textContent;
           document.getElementById('remark').value = newRow.querySelector('.remark-data') ? newRow.querySelector('.remark-data').textContent : '';
 
           // 存储当前编辑的行索引
@@ -4167,21 +4069,19 @@
       rows.forEach(row => {
         // 从表格行中提取数据
         const serialNo = parseInt(row.cells[0].textContent);
-        const productNo = row.cells[1].textContent;
-        const productName = row.cells[2].textContent;
-        const drawingNumber = row.cells[3].textContent;
-        const specification = row.cells[4].textContent;
-        const unit = row.cells[5].textContent;
-        const quantityText = row.cells[6].textContent.replace(/,/g, '');
+        const productName = row.cells[1].textContent;
+        const drawingNumber = row.cells[2].textContent;
+        const specification = row.cells[3].textContent;
+        const unit = row.cells[4].textContent;
+        const quantityText = row.cells[5].textContent.replace(/,/g, '');
         const quantity = parseInt(quantityText);
-        const unitPriceText = row.cells[7].textContent.replace('¥', '').replace(/,/g, '');
+        const unitPriceText = row.cells[6].textContent.replace('¥', '').replace(/,/g, '');
         const unitPrice = parseFloat(unitPriceText);
-        const currency = row.cells[9].textContent;
+        const currency = row.cells[8].textContent;
         const remark = row.querySelector('.remark-data') ? row.querySelector('.remark-data').textContent : '';
         
         products.push({
           serialNo,
-          productNo,
           productName,
           drawingNumber,
           specification,
@@ -4245,7 +4145,6 @@
           document.getElementById('editCustomerCompany').value = record.customerCompany;
           document.getElementById('editTerms').value = record.terms;
           document.getElementById('editPaymentMethod').value = record.paymentMethod;
-          document.getElementById('editProductNo').value = record.productNo;
           document.getElementById('editProductName').value = record.productName;
           document.getElementById('editDrawingNumber').value = record.drawingNumber;
           document.getElementById('editSpecification').value = record.specification;
@@ -4282,7 +4181,6 @@
         const customerCompany = document.getElementById('editCustomerCompany').value;
         const terms = document.getElementById('editTerms').value;
         const paymentMethod = document.getElementById('editPaymentMethod').value;
-        const productNo = document.getElementById('editProductNo').value;
         const productName = document.getElementById('editProductName').value;
         const drawingNumber = document.getElementById('editDrawingNumber').value;
         const specification = document.getElementById('editSpecification').value;
@@ -4308,7 +4206,6 @@
             customerCompany,
             terms,
             paymentMethod,
-            productNo,
             productName,
             drawingNumber,
             specification,
@@ -4551,7 +4448,6 @@
             customerCompany: quoteData.customerCompany,
             terms: quoteData.terms,
             paymentMethod: quoteData.paymentMethod,
-            productNo: product.productNo,
             productName: product.productName,
             drawingNumber: product.drawingNumber,
             specification: product.specification,
@@ -4581,7 +4477,7 @@
     };
     
     // 生成报价单功能
-    const generateQuotation = () => {
+    const generateQuotation = async () => {
       try {
         // 验证客户信息
         const customerCompany = document.getElementById('customerCompany').value;
@@ -4619,31 +4515,29 @@
         const products = [];
         
         rows.forEach((row, index) => {
-          // 检查单元格数量是否足够（现在有12列，包括备注和操作）
-          if (row.cells.length >= 11) {
+          // 检查单元格数量是否足够（现在有11列，包括备注和操作）
+          if (row.cells.length >= 10) {
             const serialNo = parseInt(row.cells[0].textContent);
-            const productNo = row.cells[1].textContent;
-            const productName = row.cells[2].textContent;
-            const drawingNumber = row.cells[3].textContent;
-            const specification = row.cells[4].textContent;
-            const unit = row.cells[5].textContent;
+            const productName = row.cells[1].textContent;
+            const drawingNumber = row.cells[2].textContent;
+            const specification = row.cells[3].textContent;
+            const unit = row.cells[4].textContent;
             // 解析数量时移除千分位逗号
-            const quantityText = row.cells[6].textContent.replace(/,/g, '');
+            const quantityText = row.cells[5].textContent.replace(/,/g, '');
             const quantity = parseInt(quantityText);
             
-            // 获取单价 - 第8个单元格（索引7）
-            let unitPriceText = row.cells[7].textContent;
+            // 获取单价 - 第7个单元格（索引6）
+            let unitPriceText = row.cells[6].textContent;
             unitPriceText = unitPriceText.replace('¥', '').replace(/,/g, '');
             const unitPrice = parseFloat(unitPriceText);
             
-            // 获取币种 - 第10个单元格（索引9）
-            const currency = row.cells[9].textContent;
+            // 获取币种 - 第9个单元格（索引8）
+            const currency = row.cells[8].textContent;
             // 从隐藏的span中获取完整备注
             const remark = row.querySelector('.remark-data') ? row.querySelector('.remark-data').textContent : '';
             
             products.push({
               serialNo,
-              productNo,
               productName,
               drawingNumber,
               specification,
@@ -4670,7 +4564,19 @@
         // 1) 避免多行文本（deliveryRemarks/bankAccountInfo）中的换行符被编码为
         //    %0A/%0D，导致静态服务器（OSS）返回 400 InvalidURI；
         // 2) 避免 URL 长度限制导致字段内容丢失
+        // 先同步打开空白窗口，避免图纸检索 await 后触发浏览器弹窗拦截
+        const docWindow = window.open('about:blank', '_blank');
         const productsKey = 'qt_' + Date.now();
+        // 按图号检索云端图纸，附图随单据一并打印/导出
+        let drawingResult = { entries: [], missing: [] };
+        if (window.DrawAttach) {
+          try {
+            drawingResult = await DrawAttach.resolve(products.map(p => p.drawingNumber));
+            DrawAttach.store('quotation', productsKey, drawingResult);
+          } catch (e) {
+            console.error('图纸检索失败:', e);
+          }
+        }
         const quoteHeader = {
           quoteNo,
           quoteDate,
@@ -4720,7 +4626,14 @@
         saveQuotationRecord(quoteData, products);
         
         // 打开新窗口显示报价单
-        window.open(`正式报价单模板.html?${params.toString()}`, '_blank');
+        if (docWindow) {
+          docWindow.location.href = new URL(`正式报价单模板.html?${params.toString()}`, window.location.href).href;
+        } else {
+          window.open(`正式报价单模板.html?${params.toString()}`, '_blank');
+        }
+        if (drawingResult.missing && drawingResult.missing.length) {
+          alert('以下图号未找到云端图纸，已跳过：' + drawingResult.missing.join('、'));
+        }
       } catch (error) {
         console.error('生成报价单时发生错误:', error);
         alert('生成报价单时发生错误，请检查控制台获取详细信息。');
@@ -4736,7 +4649,7 @@
     }
     
     // 生成发票功能
-    const generateInvoice = () => {
+    const generateInvoice = async () => {
       try {
         // 验证客户信息
         const customerCompany = document.getElementById('customerCompany').value;
@@ -4778,31 +4691,29 @@
         const products = [];
         
         rows.forEach((row, index) => {
-          // 检查单元格数量是否足够（现在有12列，包括备注和操作）
-          if (row.cells.length >= 11) {
+          // 检查单元格数量是否足够（现在有11列，包括备注和操作）
+          if (row.cells.length >= 10) {
             const serialNo = parseInt(row.cells[0].textContent);
-            const productNo = row.cells[1].textContent;
-            const productName = row.cells[2].textContent;
-            const drawingNumber = row.cells[3].textContent;
-            const specification = row.cells[4].textContent;
-            const unit = row.cells[5].textContent;
+            const productName = row.cells[1].textContent;
+            const drawingNumber = row.cells[2].textContent;
+            const specification = row.cells[3].textContent;
+            const unit = row.cells[4].textContent;
             // 解析数量时移除千分位逗号
-            const quantityText = row.cells[6].textContent.replace(/,/g, '');
+            const quantityText = row.cells[5].textContent.replace(/,/g, '');
             const quantity = parseInt(quantityText);
             
-            // 获取单价 - 第8个单元格（索引7）
-            let unitPriceText = row.cells[7].textContent;
+            // 获取单价 - 第7个单元格（索引6）
+            let unitPriceText = row.cells[6].textContent;
             unitPriceText = unitPriceText.replace('¥', '').replace(/,/g, '');
             const unitPrice = parseFloat(unitPriceText);
             
-            // 获取币种 - 第10个单元格（索引9）
-            const currency = row.cells[9].textContent;
+            // 获取币种 - 第9个单元格（索引8）
+            const currency = row.cells[8].textContent;
             // 从隐藏的span中获取完整备注
             const remark = row.querySelector('.remark-data') ? row.querySelector('.remark-data').textContent : '';
             
             products.push({
               serialNo,
-              productNo,
               productName,
               drawingNumber,
               specification,
@@ -4828,7 +4739,19 @@
         // 头部数据与产品数据均通过 sessionStorage 传递，URL 中只保留一个短 key：
         // 避免多行文本（remarks/bankAccountInfo）中的换行符被编码为 %0A/%0D，
         // 导致静态服务器（OSS）返回 400 InvalidURI
+        // 先同步打开空白窗口，避免图纸检索 await 后触发浏览器弹窗拦截
+        const docWindow = window.open('about:blank', '_blank');
         const productsKey = 'inv_' + Date.now();
+        // 按图号检索云端图纸，附图随单据一并打印
+        let drawingResult = { entries: [], missing: [] };
+        if (window.DrawAttach) {
+          try {
+            drawingResult = await DrawAttach.resolve(products.map(p => p.drawingNumber));
+            DrawAttach.store('invoice', productsKey, drawingResult);
+          } catch (e) {
+            console.error('图纸检索失败:', e);
+          }
+        }
         const invoiceHeader = {
           invoiceNo,
           invoiceDate,
@@ -4856,7 +4779,14 @@
         params.append('productsKey', productsKey);
         
         // 打开新窗口显示发票
-        window.open(`发票.html?${params.toString()}`, '_blank');
+        if (docWindow) {
+          docWindow.location.href = new URL(`发票.html?${params.toString()}`, window.location.href).href;
+        } else {
+          window.open(`发票.html?${params.toString()}`, '_blank');
+        }
+        if (drawingResult.missing && drawingResult.missing.length) {
+          alert('以下图号未找到云端图纸，已跳过：' + drawingResult.missing.join('、'));
+        }
       } catch (error) {
         console.error('生成发票时发生错误:', error);
         alert('生成发票时发生错误，请检查控制台获取详细信息。');
@@ -4872,7 +4802,7 @@
     }
 
     // 生成合同功能
-    const generateContract = () => {
+    const generateContract = async () => {
       try {
         // 验证客户信息
         const customerCompany = document.getElementById('customerCompany').value;
@@ -4912,31 +4842,29 @@
         const products = [];
         
         rows.forEach((row, index) => {
-          // 检查单元格数量是否足够（现在有12列，包括备注和操作）
-          if (row.cells.length >= 11) {
+          // 检查单元格数量是否足够（现在有11列，包括备注和操作）
+          if (row.cells.length >= 10) {
             const serialNo = parseInt(row.cells[0].textContent);
-            const productNo = row.cells[1].textContent;
-            const productName = row.cells[2].textContent;
-            const drawingNumber = row.cells[3].textContent;
-            const specification = row.cells[4].textContent;
-            const unit = row.cells[5].textContent;
+            const productName = row.cells[1].textContent;
+            const drawingNumber = row.cells[2].textContent;
+            const specification = row.cells[3].textContent;
+            const unit = row.cells[4].textContent;
             // 解析数量时移除千分位逗号
-            const quantityText = row.cells[6].textContent.replace(/,/g, '');
+            const quantityText = row.cells[5].textContent.replace(/,/g, '');
             const quantity = parseInt(quantityText);
             
-            // 获取单价 - 第8个单元格（索引7）
-            let unitPriceText = row.cells[7].textContent;
+            // 获取单价 - 第7个单元格（索引6）
+            let unitPriceText = row.cells[6].textContent;
             unitPriceText = unitPriceText.replace('¥', '').replace(/,/g, '');
             const unitPrice = parseFloat(unitPriceText);
             
-            // 获取币种 - 第10个单元格（索引9）
-            const currency = row.cells[9].textContent;
+            // 获取币种 - 第9个单元格（索引8）
+            const currency = row.cells[8].textContent;
             // 从隐藏的span中获取完整备注
             const remark = row.querySelector('.remark-data') ? row.querySelector('.remark-data').textContent : '';
             
             products.push({
               serialNo,
-              productNo,
               productName,
               drawingNumber,
               specification,
@@ -4962,7 +4890,19 @@
         // 头部数据与产品数据均通过 sessionStorage 传递，URL 中只保留一个短 key：
         // 避免多行文本（deliveryRemarks/bankAccountInfo）中的换行符被编码为 %0A/%0D，
         // 导致静态服务器（OSS）返回 400 InvalidURI
+        // 先同步打开空白窗口，避免图纸检索 await 后触发浏览器弹窗拦截
+        const docWindow = window.open('about:blank', '_blank');
         const productsKey = 'contract_' + Date.now();
+        // 按图号检索云端图纸，附图随单据一并打印
+        let drawingResult = { entries: [], missing: [] };
+        if (window.DrawAttach) {
+          try {
+            drawingResult = await DrawAttach.resolve(products.map(p => p.drawingNumber));
+            DrawAttach.store('contract', productsKey, drawingResult);
+          } catch (e) {
+            console.error('图纸检索失败:', e);
+          }
+        }
         const contractHeader = {
           contractNo,
           contractDate,
@@ -4991,7 +4931,14 @@
         params.append('productsKey', productsKey);
         
         // 打开新窗口显示销售合同
-        window.open(`销售合同.html?${params.toString()}`, '_blank');
+        if (docWindow) {
+          docWindow.location.href = new URL(`销售合同.html?${params.toString()}`, window.location.href).href;
+        } else {
+          window.open(`销售合同.html?${params.toString()}`, '_blank');
+        }
+        if (drawingResult.missing && drawingResult.missing.length) {
+          alert('以下图号未找到云端图纸，已跳过：' + drawingResult.missing.join('、'));
+        }
       } catch (error) {
         console.error('生成销售合同时发生错误:', error);
         alert('生成销售合同时发生错误，请检查控制台获取详细信息。');
@@ -5091,28 +5038,6 @@
       const searchInput = document.getElementById('quotationSearch');
       if (searchInput) {
         searchInput.addEventListener('input', searchQuotationRecords);
-      }
-      
-      // 添加产品库编号排序事件监听器（保留原有功能，与新的多字段排序功能兼容）
-      const sortByNumberTh = document.getElementById('sortByNumber');
-      if (sortByNumberTh) {
-        sortByNumberTh.addEventListener('click', function() {
-          // 切换排序方向
-          numberSortAscending = !numberSortAscending;
-          
-          // 更新排序图标
-          const icon = this.querySelector('i');
-          if (icon) {
-            if (numberSortAscending) {
-              icon.className = 'fa fa-sort-asc ml-1';
-            } else {
-              icon.className = 'fa fa-sort-desc ml-1';
-            }
-          }
-          
-          // 重新加载产品数据并排序（使用正确的参数顺序）
-          loadLibraryProducts('', 'no', numberSortAscending);
-        });
       }
       
       // 添加成交条款变更事件监听器，自动更新交货港口/地点

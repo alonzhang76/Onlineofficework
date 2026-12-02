@@ -225,7 +225,9 @@ init_db()
 
 # ---------------- 公司抬头匹配（进项/销项方向） ----------------
 def _norm_name(s):
-    return re.sub(r"\s+", "", s or "")
+    import unicodedata
+    # NFKC 归一：全角括号（）→半角()、全角英数→半角，再去空白（与前端 store.js 一致）
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s or ""))
 
 
 def _match_company(comps, buyer, seller):

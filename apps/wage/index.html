@@ -702,6 +702,7 @@ table.data-table .del-btn:hover { background: var(--danger); color: #fff; }
             </div>
             <div class="form-group" style="flex-direction:row;gap:8px;">
               <button class="btn btn-primary" onclick="executeQuery()">查询</button>
+              <button class="btn btn-outline" onclick="resetQueryFilters()">重置</button>
               <button class="btn-success btn btn" onclick="exportQueryResult()">导出Excel</button>
               <button class="btn btn-primary" onclick="document.getElementById('importExcelInput').click()">导入Excel</button>
               <button class="btn btn-danger" onclick="clearAllRecords()">清空</button>
@@ -2367,6 +2368,16 @@ function executeQuery() {
   DB.queryResult = DB.queryRecords(filters);
   DB.currentPage = 1;
   renderQueryResults();
+}
+
+/** 重置工资汇总表筛选条件 */
+function resetQueryFilters() {
+  ['queryStartDate', 'queryEndDate', 'queryEmployee', 'queryProcess', 'queryCustomer', 'queryOrderNo']
+    .forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+  executeQuery();
 }
 
 function changePageSize() {
