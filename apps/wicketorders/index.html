@@ -1299,6 +1299,10 @@
                     <span class="mr-2">☁️</span>
                     云存储
                 </button>
+                <button class="nav-tab" data-tab="tradecode">
+                    <span class="mr-2">📚</span>
+                    外贸速查
+                </button>
                 <button class="nav-tab" data-tab="memo">
                     <span class="mr-2">📝</span>
                     备忘录
@@ -1878,6 +1882,13 @@
             <div id="memoTab" class="tab-content hidden">
                 <iframe id="memoFrame" title="备忘录"
                         data-src="../memo/memo.html?app=wicketorders"
+                        style="width:100%;height:calc(100vh - 72px);min-height:560px;border:0;border-radius:12px;background:#fff;"></iframe>
+            </div>
+
+            <!-- 外贸速查模块（术语 / 付款 / 单证 / 流程 / 运费 / 报价 / 缩写 / 风控） -->
+            <div id="tradecodeTab" class="tab-content hidden">
+                <iframe id="tradecodeFrame" title="外贸知识速查"
+                        data-src="tradecode.html?v=20261202a"
                         style="width:100%;height:calc(100vh - 72px);min-height:560px;border:0;border-radius:12px;background:#fff;"></iframe>
             </div>
 
@@ -5355,7 +5366,7 @@
     </div>
 
     <!-- JavaScript文件 -->
-    <script src="app.js?v=20261119a"></script>
+    <script src="app.js?v=20261202a"></script>
     <!-- 日历记事功能（交货日期同步） -->
     <script src="calendar-notes.js?v=20260923a"></script>
     <!-- enhanced-payment.js 已并入 app.js：移除 cloneNode 破坏性替换和重复监听器注册 -->
@@ -5859,7 +5870,7 @@
     <script>
         // ===== 手机端：在内容区左右滑动切换标签页 =====
         (function initMobileTabSwipe() {
-            var order = ['memo', 'calendar', 'business', 'payment', 'invoice', 'export', 'receipt', 'order', 'customer', 'report'];
+            var order = ['memo', 'tradecode', 'calendar', 'business', 'payment', 'invoice', 'export', 'receipt', 'order', 'customer', 'report'];
             var startX = 0, startY = 0, tracking = false;
 
             // 触点位于横向滚动容器（表格等）内时不触发切换手势，避免与表格横滑冲突

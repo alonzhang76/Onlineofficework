@@ -486,6 +486,10 @@ class PageController {
             // 备忘录三栏页（独立共享页），首次切换时懒加载，避免每次进应用都起一套云同步
             const memoFrame = document.getElementById('memoFrame');
             if (memoFrame && !memoFrame.src) memoFrame.src = memoFrame.dataset.src;
+        } else if (tabName === 'tradecode') {
+            // 外贸知识速查（独立页面），首次切换时懒加载
+            const tradecodeFrame = document.getElementById('tradecodeFrame');
+            if (tradecodeFrame && !tradecodeFrame.src) tradecodeFrame.src = tradecodeFrame.dataset.src;
         } else if (tabName === 'calendar') {
             // 渲染日历记事
             if (window.CalendarNotes) CalendarNotes.render();

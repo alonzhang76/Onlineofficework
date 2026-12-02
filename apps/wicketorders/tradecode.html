@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>外贸知识速查 · Incoterms® 2020</title>
+<style>
+  :root {
+    --navy: #1e3a5f;
+    --navy-2: #16304f;
+    --teal: #0f766e;
+    --gold: #f59e0b;
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --bg: #eef1f5;
+    --card: #ffffff;
+  }
+  @page { size: A4 portrait; margin: 9mm; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 16px 14px 48px; }
+
+  /* ---------- 头部 ---------- */
+  .hero {
+    position: relative;
+    overflow: hidden;
+    border-radius: 16px;
+    padding: 26px 28px;
+    color: #fff;
+    background: linear-gradient(125deg, #1e3a5f 0%, #16304f 52%, #0f766e 130%);
+    box-shadow: 0 10px 26px rgba(30, 58, 95, .22);
+  }
+  .hero::after {
+    content: "";
+    position: absolute;
+    right: -80px; top: -110px;
+    width: 300px; height: 300px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(245, 158, 11, .28), transparent 65%);
+  }
+  .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; position: relative; z-index: 1; }
+  .hero h1 { margin: 0; font-size: 24px; letter-spacing: .5px; font-weight: 700; }
+  .hero .sub { margin-top: 6px; font-size: 12px; color: rgba(255, 255, 255, .78); letter-spacing: .4px; }
+  .hero-badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; position: relative; z-index: 1; }
+  .hero-badge {
+    font-size: 11.5px; padding: 4px 10px; border-radius: 999px;
+    background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .22);
+    white-space: nowrap;
+  }
+  .hero-badge.gold { background: rgba(245, 158, 11, .22); border-color: rgba(245, 158, 11, .45); color: #ffe6b3; }
+  .print-btn {
+    position: relative; z-index: 1;
+    border: 1px solid rgba(255, 255, 255, .35);
+    background: rgba(255, 255, 255, .12);
+    color: #fff; border-radius: 9px;
+    padding: 7px 14px; font-size: 12.5px; cursor: pointer;
+    transition: background .18s ease;
+  }
+  .print-btn:hover { background: rgba(255, 255, 255, .24); }
+
+  /* ---------- 吸顶工具条 ---------- */
+  .toolbar {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin: 14px 0 20px;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, .94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, .07);
+  }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+  .chip {
+    display: inline-block;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--navy);
+    background: #eef3f9;
+    text-decoration: none;
+    border: 1px solid transparent;
+    transition: all .16s ease;
+    white-space: nowrap;
+  }
+  .chip:hover { background: #dfeaf7; border-color: #cfdff1; }
+  .chip.active { background: var(--navy); color: #fff; }
+  .search-box { position: relative; flex: 0 0 230px; }
+  .search-box input {
+    width: 100%; padding: 7px 30px 7px 30px;
+    border: 1px solid var(--line); border-radius: 9px;
+    font-size: 12.5px; outline: none; background: #f8fafc;
+    color: var(--ink);
+    transition: border-color .16s ease, background .16s ease;
+  }
+  .search-box input:focus { border-color: var(--navy); background: #fff; }
+  .search-box .ico { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: #9ca3af; font-size: 12px; }
+  .search-box .clear {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    border: 0; background: transparent; color: #9ca3af; cursor: pointer;
+    font-size: 14px; padding: 2px 4px; display: none;
+  }
+  .search-box .clear.show { display: block; }
+  .search-hint { flex-basis: 100%; font-size: 11.5px; color: var(--muted); display: none; }
+  .search-hint.show { display: block; }
+
+  /* ---------- 卡片与章节 ---------- */
+  section.card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px 20px 20px;
+    margin-bottom: 18px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, .04);
+  }
+  .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .num {
+    flex: 0 0 auto;
+    width: 26px; height: 26px; border-radius: 8px;
+    background: linear-gradient(145deg, #26476f, #1e3a5f);
+    color: #fff; font-size: 12.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .card-head h2 { margin: 0; font-size: 16px; color: var(--navy); letter-spacing: .3px; }
+  .card-head .en { font-size: 11.5px; color: var(--muted); letter-spacing: .3px; }
+  .card-head .line { flex: 1; height: 1px; background: var(--line); }
+
+  .note {
+    background: #fff8e1; border-left: 3px solid var(--gold);
+    padding: 8px 12px; font-size: 12px; line-height: 1.7;
+    margin-bottom: 12px; border-radius: 0 6px 6px 0; color: #52421c;
+  }
+  .note b { color: #b45309; }
+  .note.blue { background: #eef5ff; border-left-color: #3b82f6; color: #1e3a5f; }
+  .note.blue b { color: #1d4ed8; }
+
+  /* ---------- 表格 ---------- */
+  .table-scroll { overflow-x: auto; border-radius: 10px; border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 640px; }
+  thead th {
+    background: var(--navy); color: #fff; padding: 8px 9px;
+    text-align: left; font-weight: 600; font-size: 11.5px;
+    white-space: nowrap; position: sticky; top: 0;
+  }
+  thead th.teal { background: var(--teal); }
+  td { padding: 7px 9px; border-bottom: 1px solid var(--line); vertical-align: top; line-height: 1.5; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:nth-child(even) { background: #f8fafc; }
+  tbody tr:hover { background: #eef5ff; }
+  tr.grp td { background: #e8eef5; color: var(--navy); font-weight: 600; font-size: 12px; }
+  tr.grp.sea td { background: #e6f2f1; color: var(--teal); }
+  .code { font-weight: 700; color: var(--navy); font-size: 12.5px; white-space: nowrap; }
+  .full { color: #374151; }
+  .cn { color: var(--muted); }
+  .mark { background: #fde68a; color: #78350f; border-radius: 3px; padding: 0 3px; }
+  .tag {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    font-size: 10.5px; background: #eef3f9; color: var(--navy); white-space: nowrap;
+  }
+  .tag.red { background: #fee2e2; color: #b91c1c; }
+  .tag.green { background: #dcfce7; color: #15803d; }
+  .tag.gray { background: #f1f3f5; color: #6b7280; }
+
+  /* ---------- 流程时间线 ---------- */
+  .flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .flow-step {
+    position: relative;
+    background: #f8fafc; border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 12px 11px;
+  }
+  .flow-step .idx {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--navy); color: #fff; font-size: 11px; font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .flow-step h4 { margin: 0 0 3px; font-size: 12.5px; color: var(--navy); }
+  .flow-step p { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.55; }
+
+  /* ---------- 卡片网格 ---------- */
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .mini-card {
+    background: #f8fafc; border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 14px;
+  }
+  .mini-card h4 { margin: 0 0 6px; font-size: 13px; color: var(--navy); display: flex; align-items: center; gap: 6px; }
+  .mini-card ul { margin: 0; padding-left: 16px; font-size: 12px; color: #374151; line-height: 1.7; }
+  .mini-card li { margin: 2px 0; }
+  .formula {
+    display: block; margin-top: 6px; padding: 7px 10px;
+    background: #fff; border: 1px dashed #cbd5e1; border-radius: 7px;
+    font-family: Consolas, "Courier New", monospace; font-size: 12px; color: #1d4ed8;
+    overflow-x: auto; white-space: nowrap;
+  }
+
+  /* ---------- 缩写速查 ---------- */
+  .glossary { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .gitem {
+    border: 1px solid var(--line); border-radius: 9px;
+    padding: 8px 10px; background: #fff;
+    display: flex; gap: 8px; align-items: baseline;
+  }
+  .gitem .abbr { font-weight: 700; color: var(--navy); font-size: 12.5px; min-width: 58px; }
+  .gitem .desc { font-size: 11.5px; color: #4b5563; line-height: 1.45; }
+
+  /* ---------- 提示清单 ---------- */
+  .tips-list { margin: 0; padding-left: 20px; font-size: 12.5px; line-height: 1.85; }
+  .tips-list li { margin: 3px 0; }
+  .tips-list b { color: var(--navy); }
+  .risk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+  .risk-item { border-left: 3px solid #ef4444; background: #fef6f6; border-radius: 0 8px 8px 0; padding: 9px 12px; font-size: 12px; }
+  .risk-item h4 { margin: 0 0 3px; font-size: 12.5px; color: #b91c1c; }
+  .risk-item p { margin: 0; color: #4b5563; line-height: 1.6; }
+
+  .legend { font-size: 11px; color: #9ca3af; text-align: right; margin-top: 8px; }
+  .empty-tip { display: none; padding: 18px; text-align: center; color: var(--muted); font-size: 12.5px; }
+  .empty-tip.show { display: block; }
+
+  .to-top {
+    position: fixed; right: 18px; bottom: 22px; z-index: 50;
+    width: 38px; height: 38px; border-radius: 50%;
+    border: 1px solid rgba(30, 58, 95, .18);
+    background: #fff; color: var(--navy);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, .16);
+    cursor: pointer; display: none; font-size: 16px;
+  }
+  .to-top.show { display: block; }
+  .foot { text-align: center; color: #9ca3af; font-size: 11.5px; padding: 8px 0 0; }
+
+  @media (max-width: 900px) {
+    .flow { grid-template-columns: repeat(2, 1fr); }
+    .search-box { flex: 1 1 100%; }
+    .hero { padding: 20px; }
+    .hero h1 { font-size: 20px; }
+  }
+  @media (max-width: 560px) {
+    .wrap { padding: 10px 8px 36px; }
+    section.card { padding: 14px 12px 16px; border-radius: 12px; }
+    .flow { grid-template-columns: 1fr; }
+    .glossary { grid-template-columns: 1fr; }
+    .card-head { flex-wrap: wrap; }
+    .card-head .line { display: none; }
+  }
+  @media print {
+    body { background: #fff; }
+    .wrap { padding: 0; max-width: none; }
+    .toolbar, .print-btn, .to-top { display: none !important; }
+    .hero { box-shadow: none; border-radius: 0; }
+    section.card { break-inside: avoid; box-shadow: none; border-color: #d1d5db; }
+    table { min-width: 0; font-size: 8.8px; }
+    thead th { font-size: 8.5px; padding: 4px 5px; }
+    td { padding: 3.2px 5px; }
+    .table-scroll { overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="hero-top">
+      <div>
+        <h1>外贸知识速查 · Incoterms® 2020</h1>
+        <div class="sub">International Trade Quick Reference &nbsp;|&nbsp; 贸易术语 · 付款方式 · 单证 · 流程 · 运费 · 报价 · 风控</div>
+      </div>
+      <button class="print-btn" onclick="window.print()">🖨️ 打印 / 存 PDF</button>
+    </div>
+    <div class="hero-badges">
+      <span class="hero-badge">Incoterms® 2020</span>
+      <span class="hero-badge">11 个贸易术语</span>
+      <span class="hero-badge">6 种付款方式</span>
+      <span class="hero-badge">17 类出口单证</span>
+      <span class="hero-badge gold">依据 ICC 国际商会整理</span>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="chips">
+      <a class="chip active" href="#sec-terms">贸易术语</a>
+      <a class="chip" href="#sec-payment">付款方式</a>
+      <a class="chip" href="#sec-docs">出口单证</a>
+      <a class="chip" href="#sec-flow">出口流程</a>
+      <a class="chip" href="#sec-freight">运费箱型</a>
+      <a class="chip" href="#sec-quote">报价换算</a>
+      <a class="chip" href="#sec-glossary">缩写速查</a>
+      <a class="chip" href="#sec-risk">风险合规</a>
+    </div>
+    <div class="search-box">
+      <span class="ico">🔍</span>
+      <input id="q" type="text" placeholder="搜索术语 / 单证 / 缩写…" autocomplete="off">
+      <button class="clear" id="qClear" type="button" title="清空">✕</button>
+    </div>
+    <div class="search-hint" id="searchHint"></div>
+  </div>
+
+  <div class="note">
+    <b>先分清两类：</b>① <b>贸易术语（Incoterms）</b>约定“货怎么交、风险与费用谁承担”，如 FCA / CPT / CFR / DAP；② <b>付款方式</b>约定“货款怎么付”，如 T/T / L/C / CAD。<b>两者是不同维度，一份合同各写一项、可同时出现</b>；再配合单证、运输与合规要求，才构成完整的出口交易条件。
+  </div>
+
+  <!-- 一、贸易术语 -->
+  <section class="card" id="sec-terms">
+    <div class="card-head">
+      <span class="num">01</span>
+      <h2>Incoterms® 2020 十一个贸易术语</h2>
+      <span class="en">Trade Terms</span>
+      <span class="line"></span>
+    </div>
+    <div class="table-scroll">
+      <table id="termsTable">
+        <thead>
+          <tr>
+            <th style="width:7%">缩写</th>
+            <th style="width:21%">英文全称</th>
+            <th style="width:12%">中文</th>
+            <th style="width:25%">风险转移点（关键）</th>
+            <th style="width:19%">运费 / 保险</th>
+            <th style="width:10%">出口清关</th>
+            <th style="width:6%">适用</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="grp"><td colspan="7">适用任何 / 多种运输方式（7 个）· Any mode / multimodal</td></tr>
+          <tr class="srow" data-search="EXW Ex Works 工厂交货 买方 提货">
+            <td class="code">EXW</td><td class="full">Ex Works</td><td class="cn">工厂交货</td>
+            <td>在卖方所在地（工厂/仓库）将货交买方处置时</td>
+            <td>买方承担全程运费与保险</td><td><span class="tag red">买方</span></td><td>任何</td>
+          </tr>
+          <tr class="srow" data-search="FCA Free Carrier 货交承运人 集装箱 推荐">
+            <td class="code"><span class="mark">FCA</span></td><td class="full">Free Carrier</td><td class="cn">货交承运人</td>
+            <td>在约定地点将货交给买方指定的承运人时</td>
+            <td>买方付主运费、自行投保</td><td><span class="tag green">卖方</span></td><td>任何</td>
+          </tr>
+          <tr class="srow" data-search="CPT Carriage Paid To 运费付至 第一承运人">
+            <td class="code"><span class="mark">CPT</span></td><td class="full">Carriage Paid To</td><td class="cn">运费付至</td>
+            <td>货交第一承运人时（运费付至目的地，风险提前转移）</td>
+            <td>卖方付至目的地运费；买方投保</td><td><span class="tag green">卖方</span></td><td>任何</td>
+          </tr>
+          <tr class="srow" data-search="CIP Carriage and Insurance Paid To 运费保险费付至 A条款">
+            <td class="code">CIP</td><td class="full">Carriage and Insurance Paid To</td><td class="cn">运费保险费付至</td>
+            <td>货交第一承运人时</td>
+            <td>卖方付至目的地运费 + 保险（2020 版要求 A 条款险别）</td><td><span class="tag green">卖方</span></td><td>任何</td>
+          </tr>
+          <tr class="srow" data-search="DAP Delivered at Place 目的地交货 未卸货">
+            <td class="code"><span class="mark">DAP</span></td><td class="full">Delivered at Place</td><td class="cn">目的地交货</td>
+            <td>货物运至目的地、在运输工具上待卸交买方处置时</td>
+            <td>卖方付至目的地运费 + 保险（按约定）</td><td><span class="tag green">卖方</span></td><td>任何</td>
+          </tr>
+          <tr class="srow" data-search="DPU Delivered at Place Unloaded 卸货地交货 卸货">
+            <td class="code">DPU</td><td class="full">Delivered at Place Unloaded</td><td class="cn">卸货地交货</td>
+            <td>在目的地卸货完成、交买方处置时（唯一要求卖方卸货的术语）</td>
+            <td>卖方付至目的地运费 + 卸货费</td><td><span class="tag green">卖方</span></td><td>任何</td>
+          </tr>
+          <tr class="srow" data-search="DDP Delivered Duty Paid 完税后交货 进口关税">
+            <td class="code">DDP</td><td class="full">Delivered Duty Paid</td><td class="cn">完税后交货</td>
+            <td>目的地完成进口清关与完税后、待卸交买方时</td>
+            <td>卖方承担全程运费、保险及进口税费</td><td><span class="tag green">卖方</span></td><td>任何</td>
+          </tr>
+
+          <tr class="grp sea"><td colspan="7">仅海运 / 内河水运（4 个）· Sea &amp; inland waterway only</td></tr>
+          <tr class="srow" data-search="FAS Free Alongside Ship 船边交货 装运港">
+            <td class="code">FAS</td><td class="full">Free Alongside Ship</td><td class="cn">船边交货</td>
+            <td>装运港将货放置于买方指定船边时</td>
+            <td>买方付主运费、自行投保</td><td><span class="tag green">卖方</span></td><td>海运</td>
+          </tr>
+          <tr class="srow" data-search="FOB Free On Board 船上交货 装运港 常见">
+            <td class="code">FOB</td><td class="full">Free On Board</td><td class="cn">船上交货</td>
+            <td>装运港货物装上买方指定船舶时</td>
+            <td>买方付主运费、自行投保</td><td><span class="tag green">卖方</span></td><td>海运</td>
+          </tr>
+          <tr class="srow" data-search="CFR Cost and Freight 成本加运费 装运港 目的港">
+            <td class="code"><span class="mark">CFR</span></td><td class="full">Cost and Freight</td><td class="cn">成本加运费</td>
+            <td>装运港货物装上船时（运费终点≠风险终点）</td>
+            <td>卖方付至目的港运费；买方投保</td><td><span class="tag green">卖方</span></td><td>海运</td>
+          </tr>
+          <tr class="srow" data-search="CIF Cost Insurance and Freight 成本保险费加运费 到岸价 最低C条款">
+            <td class="code">CIF</td><td class="full">Cost, Insurance and Freight</td><td class="cn">成本保险费加运费</td>
+            <td>装运港货物装上船时</td>
+            <td>卖方付至目的港运费 + 保险（最低 C 条款险别）</td><td><span class="tag green">卖方</span></td><td>海运</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="empty-tip" data-empty>没有匹配的贸易术语</div>
+    <div class="legend"><span class="mark">黄色高亮</span> = 常用重点术语 &nbsp;·&nbsp; 出口清关均为卖方负责，进口清关除 DDP 外均为买方负责</div>
+  </section>
+
+  <!-- 二、付款方式 -->
+  <section class="card" id="sec-payment">
+    <div class="card-head">
+      <span class="num">02</span>
+      <h2>常见付款方式与卖方风险</h2>
+      <span class="en">Payment Terms</span>
+      <span class="line"></span>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:8%">缩写</th>
+            <th style="width:24%">英文全称</th>
+            <th style="width:13%">中文</th>
+            <th style="width:43%">要点</th>
+            <th style="width:12%">卖方风险</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="srow" data-search="T/T Telegraphic Transfer 电汇 预付 尾款">
+            <td class="code">T/T</td><td class="full">Telegraphic Transfer</td><td class="cn">电汇</td>
+            <td>最常见；30% 订金 + 70% 见提单副本/发货前付清。预付款对卖方最安全，货到付款则完全依赖买方信用</td>
+            <td><span class="tag green">低（预付）</span></td>
+          </tr>
+          <tr class="srow" data-search="L/C Letter of Credit 信用证 银行信用 UCP600 即期 远期">
+            <td class="code">L/C</td><td class="full">Letter of Credit</td><td class="cn">信用证</td>
+            <td>银行信用、风险低；费用高、单据要求极严（单证一致、单单一致）。分即期/远期、保兑/可转让/循环信用证；警惕“软条款”</td>
+            <td><span class="tag green">低</span></td>
+          </tr>
+          <tr class="srow" data-search="D/P Documents against Payment 付款交单 托收 商业信用">
+            <td class="code">D/P</td><td class="full">Documents against Payment</td><td class="cn">付款交单</td>
+            <td>买方付款后银行才放单，货权相对可控；属商业信用（托收），银行不承担付款责任</td>
+            <td><span class="tag gray">中</span></td>
+          </tr>
+          <tr class="srow" data-search="D/A Documents against Acceptance 承兑交单 远期 高风险">
+            <td class="code">D/A</td><td class="full">Documents against Acceptance</td><td class="cn">承兑交单</td>
+            <td>买方承兑远期汇票即放单、到期才付款；货权先失、收款靠信用</td>
+            <td><span class="tag red">高</span></td>
+          </tr>
+          <tr class="srow" data-search="CAD Cash against Documents 凭单付现 寄单">
+            <td class="code"><span class="mark">CAD</span></td><td class="full">Cash against Documents</td><td class="cn">凭单付现</td>
+            <td>付款换单据；若直接寄单风险大，宜走银行托收并注明“付款后放单”</td>
+            <td><span class="tag gray">中高</span></td>
+          </tr>
+          <tr class="srow" data-search="O/A Open Account 赊销 记账 账期 信保">
+            <td class="code">O/A</td><td class="full">Open Account</td><td class="cn">赊销 / 记账</td>
+            <td>先发货后收款（如 30/60/90 天账期）；建议配合中国信保或出口信用保险</td>
+            <td><span class="tag red">最高</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="empty-tip" data-empty>没有匹配的付款方式</div>
+    <div class="legend">风险由低到高：L/C ≈ T/T 预付 → D/P / CAD → D/A → O/A</div>
+  </section>
+
+  <!-- 三、出口单证 -->
+  <section class="card" id="sec-docs">
+    <div class="card-head">
+      <span class="num">03</span>
+      <h2>出口单证清单与要点</h2>
+      <span class="en">Export Documents</span>
+      <span class="line"></span>
+    </div>
+    <div class="note blue"><b>核心原则：</b>单证一致、单单一致、单货一致。信用证项下任何单据不符点都可能构成拒付；报关与收汇单据的品名、数量、金额、币种必须能相互对应。</div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:16%">单据</th>
+            <th style="width:16%">英文 / 缩写</th>
+            <th style="width:38%">用途与要点</th>
+            <th style="width:30%">常见注意点</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="srow" data-search="PI Proforma Invoice 形式发票 报价 订金">
+            <td class="code">形式发票</td><td class="full">PI / Proforma Invoice</td>
+            <td>报价与预付款依据，列明品名、规格、数量、单价、贸易术语、付款方式、交期、有效期</td>
+            <td>注明“Proforma Invoice”，不等于正式商业发票；有效期与汇率条款要写清</td>
+          </tr>
+          <tr class="srow" data-search="S/C Sales Contract 销售合同 合同条款">
+            <td class="code">销售合同</td><td class="full">S/C / Sales Contract</td>
+            <td>约定品质、数量、包装、价格、交货、付款、检验、索赔、不可抗力、仲裁</td>
+            <td>贸易术语须写“术语 + 地点 + Incoterms® 2020”；争议解决条款别漏</td>
+          </tr>
+          <tr class="srow" data-search="CI Commercial Invoice 商业发票 报关 收汇">
+            <td class="code">商业发票</td><td class="full">CI / Commercial Invoice</td>
+            <td>报关、收汇、退税的核心单据；含发票号、日期、买卖双方、品名、HS 编码、数量、单价、总额、贸易术语</td>
+            <td>金额与合同/信用证一致；币种、唛头、原产地声明按客户要求</td>
+          </tr>
+          <tr class="srow" data-search="PL Packing List 装箱单 毛重 净重 体积">
+            <td class="code">装箱单</td><td class="full">PL / Packing List</td>
+            <td>列明箱数、每箱数量、毛重 G.W.、净重 N.W.、体积 CBM、包装方式与唛头</td>
+            <td>与提单、报关单数据一致；托盘/木箱需注明材质</td>
+          </tr>
+          <tr class="srow" data-search="B/L Bill of Lading 海运提单 物权凭证 电放 正本">
+            <td class="code">海运提单</td><td class="full">B/L / Bill of Lading</td>
+            <td>运输合同与物权凭证；分正本（Original）、电放（Telex Release）、海运单（Sea Waybill）</td>
+            <td>收货人、通知方、品名、箱数、运费预付/到付要与合同一致；电放需收货人保函</td>
+          </tr>
+          <tr class="srow" data-search="AWB Air Waybill 空运单 非物权凭证">
+            <td class="code">空运单</td><td class="full">AWB / Air Waybill</td>
+            <td>空运运输凭证；不可转让、非物权凭证，收货人凭身份提货</td>
+            <td>空运风险控制弱，建议发货前收清货款</td>
+          </tr>
+          <tr class="srow" data-search="S/O Shipping Order 订舱委托书 订舱">
+            <td class="code">订舱委托</td><td class="full">S/O / Booking Note</td>
+            <td>向货代/船公司订舱，提供品名、箱型箱量、重量、起运港、目的港、ETD</td>
+            <td>截关/截港时间要留足；危险品需提前申报</td>
+          </tr>
+          <tr class="srow" data-search="Shipping Advice 装船通知 保险 及时">
+            <td class="code">装船通知</td><td class="full">Shipping Advice</td>
+            <td>CFR/CPT 等由买方投保时，卖方须及时发出装运信息便于买方投保</td>
+            <td>迟发通知导致买方漏保，风险可能倒回卖方</td>
+          </tr>
+          <tr class="srow" data-search="C/O Certificate of Origin 原产地证 一般原产地证">
+            <td class="code">原产地证</td><td class="full">C/O / Certificate of Origin</td>
+            <td>证明货物原产地，用于清关、关税优惠、反倾销应对</td>
+            <td>由贸促会/海关签发；内容须与发票一致</td>
+          </tr>
+          <tr class="srow" data-search="Form A 普惠制 RCEP FORM E 中国东盟 自贸协定 优惠原产地">
+            <td class="code">优惠原产地证</td><td class="full">Form A / RCEP / FORM E</td>
+            <td>凭自贸协定享受进口关税优惠；Form A 普惠制已多被 FTA 证书替代，东盟用 FORM E，RCEP 用 RCEP 原产地证</td>
+            <td>需满足原产地规则（区域价值成分、税则归类改变）；先确认目的国适用协定</td>
+          </tr>
+          <tr class="srow" data-search="Insurance Policy 保险单 一切险 平安险 水渍险 110%">
+            <td class="code">保险单</td><td class="full">Insurance Policy / Certificate</td>
+            <td>CIF/CIP 下由卖方投保；保险金额通常为发票金额 × 110%，险别按合同（如 Institute Cargo Clauses A/B/C）</td>
+            <td>保单币种、赔付地、被保险人背书要与信用证匹配</td>
+          </tr>
+          <tr class="srow" data-search="报关单 Customs Declaration 出口报关 HS编码">
+            <td class="code">报关单</td><td class="full">Customs Declaration</td>
+            <td>出口申报的核心单据：经营单位、HS 编码、品名、数量、总价、贸易方式、运抵国</td>
+            <td>HS 编码影响监管条件与退税率；申报要素须完整</td>
+          </tr>
+          <tr class="srow" data-search="Inspection Certificate CIQ SGS BV 检验证书 装运前检验">
+            <td class="code">检验证书</td><td class="full">Inspection Certificate (CIQ/SGS/BV)</td>
+            <td>按合同或目的国要求做质量、数量、卫生、装运前检验</td>
+            <td>证书出具时间须在装运前；检测标准写明年份/版本</td>
+          </tr>
+          <tr class="srow" data-search="Fumigation Certificate 熏蒸证 木质包装 ISPM15">
+            <td class="code">熏蒸/热处理证</td><td class="full">Fumigation Certificate / ISPM 15</td>
+            <td>木质包装出口需按 ISPM 15 做熏蒸或热处理并加施 IPPC 标识</td>
+            <td>美国、欧盟、澳洲等对木质包装查验严格，漏办可能退运</td>
+          </tr>
+          <tr class="srow" data-search="COA Certificate of Analysis 质量证明 成分">
+            <td class="code">质量证明</td><td class="full">COA / Certificate of Analysis</td>
+            <td>列明成分、规格、检测结果，常用于化工、金属、食品类产品</td>
+            <td>批次号与实物、装箱单对应</td>
+          </tr>
+          <tr class="srow" data-search="Beneficiary's Certificate 受益人证明 信用证">
+            <td class="code">受益人证明</td><td class="full">Beneficiary's Certificate</td>
+            <td>信用证常要求受益人声明已寄单、已发装船通知等</td>
+            <td>措辞须逐字符合信用证要求，避免不符点</td>
+          </tr>
+          <tr class="srow" data-search="Draft Bill of Exchange 汇票 即期 远期 承兑">
+            <td class="code">汇票</td><td class="full">Draft / Bill of Exchange</td>
+            <td>托收与信用证项下的付款指令；分即期（at sight）与远期（usance）</td>
+            <td>出票人、付款人、金额大小写、期限须规范</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="empty-tip" data-empty>没有匹配的单证</div>
+  </section>
+
+  <!-- 四、出口流程 -->
+  <section class="card" id="sec-flow">
+    <div class="card-head">
+      <span class="num">04</span>
+      <h2>出口业务标准流程</h2>
+      <span class="en">Export Workflow</span>
+      <span class="line"></span>
+    </div>
+    <div class="flow">
+      <div class="flow-step"><span class="idx">1</span><h4>询盘与报价</h4><p>确认品名、规格、数量、包装、目的港，核算成本后报 FOB/CIF 价。</p></div>
+      <div class="flow-step"><span class="idx">2</span><h4>合同与订金</h4><p>签 S/C 或 PI，明确贸易术语、付款方式、交期与验货标准，收取订金。</p></div>
+      <div class="flow-step"><span class="idx">3</span><h4>备货生产</h4><p>下生产通知单，跟进品质与交期，安排包装、唛头与木包装处理。</p></div>
+      <div class="flow-step"><span class="idx">4</span><h4>订舱与拖车</h4><p>向货代订舱拿 S/O，确认截关时间，安排拖车进港/进仓。</p></div>
+      <div class="flow-step"><span class="idx">5</span><h4>出口报关</h4><p>提交报关单、发票、装箱单、合同等，完成申报与查验放行。</p></div>
+      <div class="flow-step"><span class="idx">6</span><h4>装船出运</h4><p>凭放行条装船，取得提单 B/L，核对提单草本信息。</p></div>
+      <div class="flow-step"><span class="idx">7</span><h4>制单结汇</h4><p>按合同/信用证备齐单据寄单或电放，催收尾款。</p></div>
+      <div class="flow-step"><span class="idx">8</span><h4>收汇核销</h4><p>银行入账、申报涉外收入，登记收汇台账与客户欠款。</p></div>
+      <div class="flow-step"><span class="idx">9</span><h4>退税申报</h4><p>凭报关单、发票、收汇等资料申报出口退税，跟踪退税款到账。</p></div>
+      <div class="flow-step"><span class="idx">10</span><h4>售后与复购</h4><p>跟进到货、质量反馈与索赔，维护客户与信用记录。</p></div>
+    </div>
+  </section>
+
+  <!-- 五、运费与箱型 -->
+  <section class="card" id="sec-freight">
+    <div class="card-head">
+      <span class="num">05</span>
+      <h2>集装箱、计费重与常用公式</h2>
+      <span class="en">Freight &amp; Containers</span>
+      <span class="line"></span>
+    </div>
+    <div class="grid">
+      <div class="mini-card">
+        <h4>📦 常见柜型（参考值）</h4>
+        <ul>
+          <li>20GP：约 28 CBM，载重约 17.5 吨</li>
+          <li>40GP：约 58 CBM，载重约 22 吨</li>
+          <li>40HQ：约 68 CBM，载重约 22 吨</li>
+          <li>实际以船公司箱规与限重为准，重货先看限重</li>
+        </ul>
+      </div>
+      <div class="mini-card">
+        <h4>🧮 体积与计费重</h4>
+        <ul>
+          <li>体积 CBM = 长 × 宽 × 高（米）</li>
+          <li>拼箱 LCL 按 W/M 计费：体积吨与重量吨取大</li>
+          <li>空运体积重(kg) = 长×宽×高(cm) ÷ 6000</li>
+          <li>快递常按 ÷5000；1 CBM ≈ 35.3 cuft</li>
+        </ul>
+      </div>
+      <div class="mini-card">
+        <h4>💵 常见海运附加费</h4>
+        <ul>
+          <li>THC 码头操作费、ORC 起运港收货费</li>
+          <li>BAF 燃油附加费、CAF 货币贬值附加费</li>
+          <li>PSS 旺季附加费、GRI 综合费率上调</li>
+          <li>目的港 D/O、仓储、滞箱/滞港费通常由收货人承担</li>
+        </ul>
+      </div>
+      <div class="mini-card">
+        <h4>📐 装箱估算</h4>
+        <ul>
+          <li>先算单箱外箱体积，再加 5%~10% 装载损耗</li>
+          <li>纸箱承重与堆码层数影响实际装载量</li>
+          <li>超长/超重货需特种柜或散杂货船</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 六、报价换算 -->
+  <section class="card" id="sec-quote">
+    <div class="card-head">
+      <span class="num">06</span>
+      <h2>报价换算与成本核算</h2>
+      <span class="en">Pricing Formulas</span>
+      <span class="line"></span>
+    </div>
+    <div class="grid">
+      <div class="mini-card">
+        <h4>🚢 FOB / CFR / CIF</h4>
+        <ul><li>FOB = 出厂成本 + 国内费用 + 利润 − 退税</li></ul>
+        <code class="formula">CFR = FOB + 主运费 F</code>
+        <code class="formula">CIF = (FOB + F) ÷ (1 − 110% × 保险费率)</code>
+      </div>
+      <div class="mini-card">
+        <h4>🛡️ 保险金额</h4>
+        <ul><li>通常按发票金额加成 10% 投保</li></ul>
+        <code class="formula">保险金额 = CIF × 110%</code>
+        <code class="formula">保险费 = 保险金额 × 保险费率</code>
+      </div>
+      <div class="mini-card">
+        <h4>💸 出口退税</h4>
+        <ul><li>退税额取决于商品 HS 编码对应的退税率</li></ul>
+        <code class="formula">退税额 = 采购含税价 ÷ (1+13%) × 退税率</code>
+      </div>
+      <div class="mini-card">
+        <h4>💱 汇率与佣金</h4>
+        <ul>
+          <li>报价汇率建议留 2%~3% 波动缓冲</li>
+          <li>佣金 = 报价 × 佣金率（明佣/暗佣）</li>
+          <li>银行费用、电汇费按笔或按比例另计</li>
+        </ul>
+        <code class="formula">净收汇 = 收汇金额 − 银行费用 − 佣金</code>
+      </div>
+    </div>
+  </section>
+
+  <!-- 七、缩写速查 -->
+  <section class="card" id="sec-glossary">
+    <div class="card-head">
+      <span class="num">07</span>
+      <h2>常用外贸缩写速查</h2>
+      <span class="en">Glossary</span>
+      <span class="line"></span>
+    </div>
+    <div class="glossary" id="glossary">
+      <div class="gitem srow" data-search="PI Proforma Invoice 形式发票"><span class="abbr">PI</span><span class="desc">形式发票，报价与订金依据</span></div>
+      <div class="gitem srow" data-search="PO Purchase Order 采购订单"><span class="abbr">PO</span><span class="desc">采购订单，买方下单文件</span></div>
+      <div class="gitem srow" data-search="S/C Sales Contract 销售合同"><span class="abbr">S/C</span><span class="desc">销售合同</span></div>
+      <div class="gitem srow" data-search="CI Commercial Invoice 商业发票"><span class="abbr">CI</span><span class="desc">商业发票，报关收汇核心单据</span></div>
+      <div class="gitem srow" data-search="PL Packing List 装箱单"><span class="abbr">PL</span><span class="desc">装箱单</span></div>
+      <div class="gitem srow" data-search="B/L Bill of Lading 提单 物权凭证"><span class="abbr">B/L</span><span class="desc">海运提单，物权凭证</span></div>
+      <div class="gitem srow" data-search="AWB Air Waybill 空运单"><span class="abbr">AWB</span><span class="desc">空运单，非物权凭证</span></div>
+      <div class="gitem srow" data-search="C/O Certificate of Origin 原产地证"><span class="abbr">C/O</span><span class="desc">原产地证</span></div>
+      <div class="gitem srow" data-search="L/C Letter of Credit 信用证"><span class="abbr">L/C</span><span class="desc">信用证（银行信用）</span></div>
+      <div class="gitem srow" data-search="T/T Telegraphic Transfer 电汇"><span class="abbr">T/T</span><span class="desc">电汇</span></div>
+      <div class="gitem srow" data-search="D/P Documents against Payment 付款交单"><span class="abbr">D/P</span><span class="desc">付款交单</span></div>
+      <div class="gitem srow" data-search="D/A Documents against Acceptance 承兑交单"><span class="abbr">D/A</span><span class="desc">承兑交单</span></div>
+      <div class="gitem srow" data-search="O/A Open Account 赊销 账期"><span class="abbr">O/A</span><span class="desc">赊销 / 账期结算</span></div>
+      <div class="gitem srow" data-search="CAD Cash against Documents 凭单付现"><span class="abbr">CAD</span><span class="desc">凭单付现</span></div>
+      <div class="gitem srow" data-search="FCL Full Container Load 整箱"><span class="abbr">FCL</span><span class="desc">整箱货</span></div>
+      <div class="gitem srow" data-search="LCL Less than Container Load 拼箱"><span class="abbr">LCL</span><span class="desc">拼箱货</span></div>
+      <div class="gitem srow" data-search="CBM Cubic Meter 立方米 体积"><span class="abbr">CBM</span><span class="desc">立方米，体积计费单位</span></div>
+      <div class="gitem srow" data-search="G.W. Gross Weight 毛重"><span class="abbr">G.W.</span><span class="desc">毛重（含包装）</span></div>
+      <div class="gitem srow" data-search="N.W. Net Weight 净重"><span class="abbr">N.W.</span><span class="desc">净重（不含包装）</span></div>
+      <div class="gitem srow" data-search="MOQ Minimum Order Quantity 起订量"><span class="abbr">MOQ</span><span class="desc">最小起订量</span></div>
+      <div class="gitem srow" data-search="ETD Estimated Time of Departure 预计开船"><span class="abbr">ETD</span><span class="desc">预计开船/发货时间</span></div>
+      <div class="gitem srow" data-search="ETA Estimated Time of Arrival 预计到港"><span class="abbr">ETA</span><span class="desc">预计到港时间</span></div>
+      <div class="gitem srow" data-search="ATD Actual Time of Departure 实际开船"><span class="abbr">ATD</span><span class="desc">实际开船时间</span></div>
+      <div class="gitem srow" data-search="ATA Actual Time of Arrival 实际到港"><span class="abbr">ATA</span><span class="desc">实际到港时间</span></div>
+      <div class="gitem srow" data-search="HS Code Harmonized System 海关编码 税则号"><span class="abbr">HS Code</span><span class="desc">海关商品编码（税则号）</span></div>
+      <div class="gitem srow" data-search="THC Terminal Handling Charge 码头操作费"><span class="abbr">THC</span><span class="desc">码头操作费</span></div>
+      <div class="gitem srow" data-search="BAF Bunker Adjustment Factor 燃油附加费"><span class="abbr">BAF</span><span class="desc">燃油附加费</span></div>
+      <div class="gitem srow" data-search="PSS Peak Season Surcharge 旺季附加费"><span class="abbr">PSS</span><span class="desc">旺季附加费</span></div>
+      <div class="gitem srow" data-search="TEU Twenty-foot Equivalent Unit 标准箱"><span class="abbr">TEU</span><span class="desc">20 尺标准箱</span></div>
+      <div class="gitem srow" data-search="NVOCC 无船承运人 货代"><span class="abbr">NVOCC</span><span class="desc">无船承运人</span></div>
+      <div class="gitem srow" data-search="ISPM15 木质包装 熏蒸 IPPC"><span class="abbr">ISPM 15</span><span class="desc">木质包装国际检疫标准</span></div>
+      <div class="gitem srow" data-search="PSI Pre-shipment Inspection 装运前检验"><span class="abbr">PSI</span><span class="desc">装运前检验</span></div>
+    </div>
+    <div class="empty-tip" data-empty>没有匹配的缩写</div>
+  </section>
+
+  <!-- 八、风险与合规 -->
+  <section class="card" id="sec-risk">
+    <div class="card-head">
+      <span class="num">08</span>
+      <h2>风险控制与合规要点</h2>
+      <span class="en">Risk &amp; Compliance</span>
+      <span class="line"></span>
+    </div>
+    <div class="risk-grid">
+      <div class="risk-item"><h4>客户与收汇风险</h4><p>新客户先做资信调查，控制赊销额度；大额订单投保出口信用保险，关注目的国外汇管制与制裁名单。</p></div>
+      <div class="risk-item"><h4>信用证软条款</h4><p>警惕“买方指定检验证书”“开证申请人签样后生效”等条款；审证时逐条核对可执行性，单据措辞逐字匹配。</p></div>
+      <div class="risk-item"><h4>滞港与弃货</h4><p>DAP/DDP 下卖方担责至目的地；收货人拒收会产生滞箱、滞港与退运费用，合同应约定弃货处理与费用承担。</p></div>
+      <div class="risk-item"><h4>原产地与关税</h4><p>用好 RCEP、东盟等自贸协定优惠税率，但须满足原产地规则；反倾销/反补贴商品需提前核查目的国措施。</p></div>
+      <div class="risk-item"><h4>认证与准入</h4><p>欧盟 CE/REACH/RoHS、美国 FDA/UL/CPSC 等按产品类别前置办理；标识、说明书语言须符合当地法规。</p></div>
+      <div class="risk-item"><h4>知识产权与品牌</h4><p>出口前检索商标与外观专利，取得品牌授权；海关知识产权备案可防止被扣货。</p></div>
+      <div class="risk-item"><h4>汇率风险</h4><p>长交期订单可用远期结汇/期权锁定汇率；报价时设置汇率浮动条款或调整机制。</p></div>
+      <div class="risk-item"><h4>出口管制与危险品</h4><p>核查两用物项与技术出口管制清单；危险品需 MSDS、危包证并按 IMDG/IATA 规则订舱申报。</p></div>
+    </div>
+  </section>
+
+  <!-- 九、实操提醒 -->
+  <section class="card" id="sec-tips">
+    <div class="card-head">
+      <span class="num">09</span>
+      <h2>实操提醒</h2>
+      <span class="en">Practical Tips</span>
+      <span class="line"></span>
+    </div>
+    <ol class="tips-list">
+      <li><b>写法规范：</b>术语 + 具体地点 + Incoterms® 2020，如 <b>DAP Hamburg Container Terminal, Incoterms® 2020</b>；地点越具体越好。</li>
+      <li><b>集装箱运输</b>优先用 FCA / CPT / CIP，避免 FOB / CFR / CIF（交货点与“装上船”脱节，易产生装船前费用争议）。</li>
+      <li><b>装运合同 vs 到达合同：</b>EXW/FCA/CPT/CIP/FAS/FOB/CFR/CIF 风险在起运端转移；DAP/DPU/DDP 卖方担风险至目的地。CFR 里的“汉堡港”只是运费终点，不是风险终点。</li>
+      <li><b>CFR/CPT 下务必及时发装船通知</b>，否则买方漏保的风险可能倒回卖方。</li>
+      <li><b>单据时间线：</b>保险/检验证书须在装运前出具；提单日期即装船日期；信用证交单期通常为装运后 21 天内。</li>
+      <li><b>退税与收汇：</b>报关金额与收汇金额尽量匹配，差额过大可能影响退税审核；留存合同、发票、提单、水单全套资料。</li>
+    </ol>
+  </section>
+
+  <div class="foot">Designed By AlonZhang ｜ Contact 136 6511 9291 ｜ 依据 Incoterms® 2020（ICC）与外贸实务整理，仅供参考</div>
+</div>
+
+<button class="to-top" id="toTop" title="回到顶部">↑</button>
+
+<script>
+(function () {
+  // 章节导航高亮
+  var chips = Array.prototype.slice.call(document.querySelectorAll('.chip'));
+  var sections = chips.map(function (c) { return document.querySelector(c.getAttribute('href')); });
+
+  function setActive(id) {
+    chips.forEach(function (c) {
+      c.classList.toggle('active', c.getAttribute('href') === '#' + id);
+    });
+  }
+
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) setActive(en.target.id);
+      });
+    }, { rootMargin: '-90px 0px -65% 0px', threshold: 0 });
+    sections.forEach(function (s) { if (s) io.observe(s); });
+  }
+
+  chips.forEach(function (c) {
+    c.addEventListener('click', function () { setActive(c.getAttribute('href').slice(1)); });
+  });
+
+  // 关键字过滤（术语 / 付款 / 单证 / 缩写）
+  var input = document.getElementById('q');
+  var clearBtn = document.getElementById('qClear');
+  var hint = document.getElementById('searchHint');
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.srow'));
+
+  function applyFilter() {
+    var q = String(input.value || '').trim().toLowerCase();
+    clearBtn.classList.toggle('show', !!q);
+    var total = 0;
+    rows.forEach(function (el) {
+      var text = (el.getAttribute('data-search') || '') + ' ' + (el.textContent || '');
+      var hit = !q || text.toLowerCase().indexOf(q) !== -1;
+      el.style.display = hit ? '' : 'none';
+      if (hit) total++;
+    });
+    // 各章节无结果显示提示
+    document.querySelectorAll('section.card').forEach(function (sec) {
+      var items = sec.querySelectorAll('.srow');
+      if (!items.length) return;
+      var visible = 0;
+      items.forEach(function (el) { if (el.style.display !== 'none') visible++; });
+      var tip = sec.querySelector('[data-empty]');
+      if (tip) tip.classList.toggle('show', visible === 0);
+    });
+    if (q) {
+      hint.textContent = '匹配 ' + total + ' 条结果' + (total ? '' : '，换个关键词试试（支持中文/英文/缩写）');
+      hint.classList.add('show');
+    } else {
+      hint.classList.remove('show');
+    }
+  }
+
+  input.addEventListener('input', applyFilter);
+  clearBtn.addEventListener('click', function () {
+    input.value = '';
+    applyFilter();
+    input.focus();
+  });
+
+  // 回到顶部
+  var toTop = document.getElementById('toTop');
+  window.addEventListener('scroll', function () {
+    toTop.classList.toggle('show', window.scrollY > 480);
+  }, { passive: true });
+  toTop.addEventListener('click', function () {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+})();
+</script>
+</body>
+</html>
