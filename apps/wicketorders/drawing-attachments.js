@@ -227,6 +227,121 @@
     });
   }
 
+  function safeFileName(s) {
+    return String(s == null ? '' : s).replace(/[\\/:*?"<>|]/g, '_').trim() || 'drawing';
+  }
+
+  /** 上传时保留能识别图号的原文件名；若原名不含图号，则用「图号.pdf」命名，便于下次自动匹配 */
+  function pickUploadName(drawing, file) {
+    var original = String((file && file.name) || '');
+    var base = original.replace(/\.pdf$/i, '');
+    if (base && norm(base).indexOf(norm(drawing)) >= 0) return original;
+    return safeFileName(drawing) + '.pdf';
+  }
+
+  /**
+   * 图号不存在时提示是否添加：选择本地 PDF → 上传到云端图纸库 → 返回可附加的条目。
+   * @returns {Promise<{fileName:string, cloudPath:string}|null>}
+   */
+  function promptUpload(drawing, win, base) {
+    return new Promise(function (resolvePromise) {
+      var useWin = !!(win && !win.closed && win.document);
+      var doc = useWin ? win.document : document;
+      if (useWin) {
+        try { doc.title = '添加图纸'; doc.body.innerHTML = ''; } catch (e) {}
+        try { win.focus(); } catch (e) {}
+      }
+      ensureChooseStyle(doc);
+
+      var wrap = doc.createElement('div');
+      wrap.className = useWin ? 'dw-choose-page' : 'dw-choose-mask';
+      var card = doc.createElement('div');
+      card.className = 'dw-choose-card';
+      var title = doc.createElement('h3');
+      title.textContent = '图号 ' + drawing + ' 未找到云端图纸';
+      var tip = doc.createElement('div');
+      tip.className = 'dw-choose-tip';
+      tip.textContent = '是否添加该图号的 PDF 图纸？上传后将随本单据一并生成。';
+      var fileInput = doc.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = '.pdf,application/pdf';
+      fileInput.style.cssText = 'width:100%;margin:10px 0;padding:8px;border:1px dashed #cbd5e1;border-radius:8px;font-size:13px;background:#f8fafc;';
+      var err = doc.createElement('div');
+      err.className = 'dw-choose-tip';
+      err.style.cssText = 'color:#dc2626;min-height:16px;margin:0;';
+
+      var actions = doc.createElement('div');
+      actions.className = 'dw-choose-actions';
+      var cancel = doc.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'dw-choose-skip';
+      cancel.textContent = '取消';
+      var upload = doc.createElement('button');
+      upload.type = 'button';
+      upload.className = 'dw-choose-ok';
+      upload.textContent = '上传并生成';
+      actions.appendChild(cancel);
+      actions.appendChild(upload);
+
+      card.appendChild(title);
+      card.appendChild(tip);
+      card.appendChild(fileInput);
+      card.appendChild(err);
+      card.appendChild(actions);
+      wrap.appendChild(card);
+      (doc.body || doc.documentElement).appendChild(wrap);
+
+      var timer = useWin ? setInterval(function () {
+        if (win.closed) finish(null);
+      }, 500) : null;
+      function finish(value) {
+        if (timer) clearInterval(timer);
+        try { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); } catch (e) {}
+        resolvePromise(value);
+      }
+      cancel.onclick = function () { finish(null); };
+      fileInput.onchange = function () { err.textContent = ''; };
+      upload.onclick = function () {
+        var file = fileInput.files && fileInput.files[0];
+        if (!file) { err.textContent = '请选择一个 PDF 文件'; return; }
+        if (!/\.pdf$/i.test(file.name)) { err.textContent = '只能上传 PDF 文件'; return; }
+        var fileName = pickUploadName(drawing, file);
+        upload.disabled = true;
+        upload.textContent = '上传中…';
+        // 文件选择发生在空白弹窗里，先转成当前页面的 Blob/File，
+        // 避免跨 window 的 File 在 SDK 的 instanceof 判断中失效
+        var toLocal = new Promise(function (res) {
+          if (typeof file.arrayBuffer !== 'function') { res(file); return; }
+          file.arrayBuffer().then(function (ab) {
+            try {
+              res(typeof File !== 'undefined'
+                ? new File([ab], fileName, { type: 'application/pdf' })
+                : new Blob([ab], { type: 'application/pdf' }));
+            } catch (e) {
+              res(new Blob([ab], { type: 'application/pdf' }));
+            }
+          }, function () { res(file); });
+        });
+        ready(10000).then(function (ok) {
+          if (!ok) throw new Error('云端文件模块未就绪');
+          var st = storage();
+          return toLocal.then(function (local) {
+            return withTimeout(st.upload(base + '/' + fileName, local, {
+              contentType: 'application/pdf', upsert: true
+            }), 30000, '图纸上传');
+          });
+        }).then(function (r) {
+          if (r && r.error) throw new Error(r.error.message || r.error || '上传失败');
+          finish({ fileName: fileName, cloudPath: base + '/' + fileName });
+        }).catch(function (e) {
+          upload.disabled = false;
+          upload.textContent = '上传并生成';
+          err.textContent = '上传失败：' + ((e && e.message) || e);
+        });
+      };
+    });
+  }
+
   function resolve(drawings, options) {
     options = options || {};
     var chooserWindow = options.chooserWindow || null;
@@ -247,30 +362,55 @@
         out.missing = uniq.slice();
         return out;
       }
-      return storage().list(ROOT + '/' + DIR, { limit: 1000 }).then(function (r) {
-        if (r && r.error) throw new Error((r.error && (r.error.message || r.error)) || '列目录失败');
-        var names = ((r && r.data) || []).filter(function (it) {
-          return it.type !== 'folder' && /\.pdf$/i.test(it.name);
-        }).map(function (it) { return it.name; });
+      // 兼容两种目录：订单管理使用的「炉架业务/PDF 文件/PDF图纸」，以及桶内无根前缀的「PDF 文件/PDF图纸」
+      var bases = [ROOT + '/' + DIR, DIR];
+      var listAt = function (i) {
+        if (i >= bases.length) return Promise.resolve({ base: bases[0], names: [] });
+        var base = bases[i];
+        return storage().list(base, { limit: 1000 }).then(function (r) {
+          if (r && r.error) throw new Error((r.error && (r.error.message || r.error)) || '列目录失败');
+          var names = ((r && r.data) || []).filter(function (it) {
+            return it.type !== 'folder' && /\.pdf$/i.test(it.name);
+          }).map(function (it) { return it.name; });
+          if (names.length || i + 1 >= bases.length) return { base: base, names: names };
+          return listAt(i + 1);
+        }).catch(function () {
+          return i + 1 < bases.length ? listAt(i + 1) : { base: base, names: [] };
+        });
+      };
+      return listAt(0).then(function (found) {
+        var names = found.names;
+        var base = found.base;
+        var mk = function (d, fileName) {
+          return { drawingNumber: d, fileName: fileName, cloudPath: base + '/' + fileName };
+        };
         // 逐个图号匹配；一个图号命中多个图纸时提示用户选择（可多选）
         var chain = Promise.resolve();
         uniq.forEach(function (d) {
           chain = chain.then(function () {
             var matches = match(names, d);
             if (!matches.length) {
-              out.missing.push(d);
-              return;
+              // 图号不存在：询问是否上传该图号的 PDF 图纸，上传成功后直接附加
+              var upBase = names.length ? base : (ROOT + '/' + DIR);
+              return promptUpload(d, chooserWindow, upBase).then(function (up) {
+                if (up && up.fileName) {
+                  out.entries.push({ drawingNumber: d, fileName: up.fileName, cloudPath: up.cloudPath });
+                  names.push(up.fileName);
+                } else {
+                  out.missing.push(d);
+                }
+              });
             }
             // 有完全同名图纸时直接使用，只有前缀/包含匹配到多个时才提示选择
             var exact = matches.filter(function (n) {
               return norm(String(n).replace(/\.pdf$/i, '')) === norm(d);
             });
             if (exact.length === 1) {
-              out.entries.push({ drawingNumber: d, fileName: exact[0] });
+              out.entries.push(mk(d, exact[0]));
               return;
             }
             if (matches.length === 1) {
-              out.entries.push({ drawingNumber: d, fileName: matches[0] });
+              out.entries.push(mk(d, matches[0]));
               return;
             }
             return choose(d, matches, chooserWindow).then(function (picked) {
@@ -279,7 +419,7 @@
                 return;
               }
               picked.forEach(function (fileName) {
-                out.entries.push({ drawingNumber: d, fileName: fileName });
+                out.entries.push(mk(d, fileName));
               });
             });
           });
@@ -332,22 +472,24 @@
     return pdfjsPromise;
   }
 
-  function downloadBlob(fileName) {
-    var path = ROOT + '/' + DIR + '/' + fileName;
-    var st = storage();
-    return withTimeout(st.download(path), 20000, '图纸下载').then(function (r) {
-      if (r && r.error) throw new Error((r.error && (r.error.message || r.error)) || '下载失败');
-      var data = r && r.data;
-      if (data instanceof Blob) return data;
-      if (data && data.fileContent instanceof Blob) return data.fileContent;
+  function downloadBlob(entry) {
+    // 兼容旧缓存：entry 可能只是文件名
+    var fileName = typeof entry === 'string' ? entry : (entry && entry.fileName);
+    // 优先使用检索时命中的真实目录（有的环境桶内没有「炉架业务」根前缀）
+    var path = (entry && entry.cloudPath) || (ROOT + '/' + DIR + '/' + fileName);
+    // 与订单管理「查看/下载图纸」完全一致的取法：先取签名 URL，再 fetch，
+    // 不再走 storage.download（CloudBase 兼容层的 download 可能一直不返回）
+    return ready(10000).then(function (ok) {
+      if (!ok) throw new Error('云端文件模块未就绪');
+      var st = storage();
       return withTimeout(st.createSignedUrl(path, 3600), 15000, '获取图纸地址').then(function (sr) {
-        if (sr && !sr.error && sr.data && sr.data.signedUrl) {
-          return withTimeout(fetch(sr.data.signedUrl), 20000, '下载图纸').then(function (resp) {
-            if (!resp.ok) throw new Error('下载失败 HTTP ' + resp.status);
-            return resp.blob();
-          });
+        if (!sr || sr.error || !sr.data || !sr.data.signedUrl) {
+          throw new Error((sr && sr.error && (sr.error.message || sr.error)) || '无法获取图纸下载地址');
         }
-        throw new Error('无法获取图纸下载地址');
+        return withTimeout(fetch(sr.data.signedUrl), 20000, '下载图纸').then(function (resp) {
+          if (!resp.ok) throw new Error('下载失败 HTTP ' + resp.status);
+          return resp.blob();
+        });
       });
     });
   }
@@ -424,7 +566,7 @@
     queue.forEach(function (entry) {
       chain = chain.then(function () {
         status.textContent = '正在加载图纸（' + done + '/' + queue.length + '）：' + entry.fileName;
-        return downloadBlob(entry.fileName).then(function (blob) {
+        return downloadBlob(entry).then(function (blob) {
           return renderPdf(blob, entry, root);
         }).then(function () {
           done++;

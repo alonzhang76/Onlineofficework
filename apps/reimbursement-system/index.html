@@ -794,6 +794,25 @@ async function registerCloudPath(id,path){
   const inv=invoices.find(x=>x.id===id);
   if(inv){inv.cloud_path=path;await ReimStore.saveInvoices(invoices);}
 }
+/* 历史记录 cloud_path 丢失（如上传后回写被并发同步覆盖）时，
+ * 按发票号到归档目录探测原件，命中即回写，避免导出 PDF/查看原件时漏票。 */
+async function recoverCloudPath(r){
+  if(r.cloud_path)return r.cloud_path;
+  const no=String(r.invoice_no||'').trim();
+  if(!no)return null;
+  const cands=[cloudPdfKey(r.company_short,r.direction,no)];
+  const fallback=cloudPdfKey('','',no);
+  if(!cands.includes(fallback))cands.push(fallback);
+  for(const p of cands){
+    try{
+      await cbDownload(p);
+      await registerCloudPath(r.id,p);
+      r.cloud_path=p;
+      return p;
+    }catch(e){/* 尝试下一个候选路径 */}
+  }
+  return null;
+}
 /* 上传发票成功后：PDF 直传云端对应文件夹 */
 async function archivePdfToCloud(file,j,box){
   const key=cloudPdfKey(j.company_short,j.direction,j.invoice_no);
@@ -1769,6 +1788,8 @@ function renderPayStats(){
   payTableRender(PAYC_P,'paycBody','payc_pager','claimant','payCNav','payCSize','claimant');
   payTableRender(RCP_P,'rcBody','rc_pager','buyer_name','rcNav','rcSize','buyer');
   const hints=[];
+  const sc=PAY_P.scope||{total:0,inN:0,outN:0,un:0};
+  if(sc.total)hints.push(`📊 当前报销范围共 ${sc.total} 张发票：进项 ${sc.inN} 张、销项 ${sc.outN} 张${sc.un?`、未归类 ${sc.un} 张`:''}；收款对象：报销人 ${sc.payReimb||0} 张、销售方 ${sc.paySeller||0} 张。`);
   if(bk.n)hints.push(`📌 另有仅做账发票 ${bk.n} 张，合计 ¥${bk.total.toFixed(2)}，不参与付款与欠款统计。`);
   if(rj.n)hints.push(`🚫 另有已驳回发票 ${rj.n} 张，合计 ¥${rj.total.toFixed(2)}，不计入欠款。`);
   $('#payBookHint').textContent=hints.join('');
@@ -2081,6 +2102,11 @@ async function loadStats(){
   // 有效发票：非已驳回、非仅做账
   const eff=invoices.filter(r=>r.status!=='已驳回'&&r.settle!=='仅做账'&&(!companyFilter||r.company_id===companyFilter));
   const effIn=eff.filter(r=>r.direction==='进项'),effOut=eff.filter(r=>r.direction==='销项');
+  // 台账总览：解释“台账 14 张、付款统计 13 张”的差异（销项/未归类不计入收票付款）
+  PAY_P.scope={total:invoices.length,inN:effIn.length,outN:effOut.length,
+    un:invoices.filter(r=>(!companyFilter||r.company_id===companyFilter)&&!r.direction).length,
+    payReimb:invoices.filter(r=>r.payee==='报销人').length,
+    paySeller:invoices.filter(r=>r.payee!=='报销人').length};
   const sum=(arr,k)=>arr.reduce((s,r)=>s+(r[k]||0),0);
   const ei={n:effIn.length,total:sum(effIn,'total_amount'),tax_deduct:sum(effIn.filter(r=>(r.invoice_type||'').includes('专用')),'tax_amount'),tax_all:sum(effIn,'tax_amount')};
   const eo={n:effOut.length,total:sum(effOut,'total_amount'),tax_all:sum(effOut,'tax_amount')};
@@ -2934,6 +2960,81 @@ async function exportCsv(){
   downloadCsv(`invoices-${Date.now()}.csv`,[headers,...invoices.map(r=>cols.map(c=>r[c]??''))]);
 }
 /* ---------- 按当前筛选条件批量导出所有发票原件并合并为单个 PDF ---------- */
+/* 合并单张发票原件：兼容 PDF、加密 PDF、以及被扫描成 JPG/PNG 的“其他发票” */
+function findPdfHeader(bytes){
+  const limit=Math.min(bytes.length,2048);
+  for(let i=0;i<limit-4;i++){
+    if(bytes[i]===0x25&&bytes[i+1]===0x50&&bytes[i+2]===0x44&&bytes[i+3]===0x46&&bytes[i+4]===0x2D)return i;
+  }
+  return -1;
+}
+let __pdfJsPromise=null;
+function loadPdfJs(){
+  if(window.pdfjsLib)return Promise.resolve(window.pdfjsLib);
+  if(__pdfJsPromise)return __pdfJsPromise;
+  const base='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+  __pdfJsPromise=new Promise((res,rej)=>{
+    const s=document.createElement('script');
+    s.src=base+'pdf.min.js';
+    s.onload=()=>{
+      if(!window.pdfjsLib){rej(new Error('pdf.js 加载失败'));return;}
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js';
+      res(window.pdfjsLib);
+    };
+    s.onerror=()=>rej(new Error('pdf.js 加载失败'));
+    document.head.appendChild(s);
+  });
+  return __pdfJsPromise;
+}
+/* pdf-lib 无法解析时，用 pdf.js 把每页渲染成图片再合并（兼容加密/非常规 PDF） */
+async function appendPdfViaPdfJs(merged,bytes){
+  const pdfjs=await loadPdfJs();
+  const pdf=await pdfjs.getDocument({data:bytes}).promise;
+  for(let p=1;p<=pdf.numPages;p++){
+    const page=await pdf.getPage(p);
+    const vp=page.getViewport({scale:2});
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.ceil(vp.width);canvas.height=Math.ceil(vp.height);
+    await page.render({canvasContext:canvas.getContext('2d'),viewport:vp}).promise;
+    const dataUrl=canvas.toDataURL('image/jpeg',0.92);
+    const bin=atob(dataUrl.split(',')[1]);
+    const arr=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+    const img=await merged.embedJpg(arr);
+    const pg=merged.addPage([595.28,841.89]);
+    const{width,height}=pg.getSize();
+    const sc=Math.min((width-36)/img.width,(height-36)/img.height);
+    pg.drawImage(img,{x:(width-img.width*sc)/2,y:(height-img.height*sc)/2,width:img.width*sc,height:img.height*sc});
+  }
+}
+async function appendInvoiceFileToPdf(merged,bytes){
+  const pdfAt=findPdfHeader(bytes);
+  if(pdfAt>=0){
+    const data=pdfAt>0?bytes.slice(pdfAt):bytes;
+    try{
+      const src=await PDFLib.PDFDocument.load(data,{ignoreEncryption:true});
+      const pages=await merged.copyPages(src,src.getPageIndices());
+      pages.forEach(p=>merged.addPage(p));
+      return;
+    }catch(e){
+      console.warn('pdf-lib 解析失败，改用 pdf.js 渲染合并:',e);
+      await appendPdfViaPdfJs(merged,data);
+      return;
+    }
+  }
+  // 扫描件：JPG / PNG 直接铺满一页 A4
+  const isJpg=bytes[0]===0xFF&&bytes[1]===0xD8;
+  const isPng=bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4E&&bytes[3]===0x47;
+  if(isJpg||isPng){
+    const img=isJpg?await merged.embedJpg(bytes):await merged.embedPng(bytes);
+    const page=merged.addPage([595.28,841.89]);
+    const{width,height}=page.getSize();
+    const scale=Math.min((width-36)/img.width,(height-36)/img.height);
+    page.drawImage(img,{x:(width-img.width*scale)/2,y:(height-img.height*scale)/2,width:img.width*scale,height:img.height*scale});
+    return;
+  }
+  throw new Error('既不是 PDF 也不是 JPG/PNG 图片');
+}
 async function exportOriginalsPdf(){
   if(!window.PDFLib){return toast('PDF 合并库加载失败，请刷新页面后重试','err');}
   let invoices=await ReimStore.getInvoices();
@@ -2960,26 +3061,27 @@ async function exportOriginalsPdf(){
     if(payStatus&&ReimStore.paymentInfo(r.total_amount,r.paid_amount).status!==payStatus)return false;
     return true;
   });
+  // 历史 cloud_path 丢失时按发票号探测云端归档文件，命中即回写（避免漏掉“其他发票”）
+  for(const r of invoices){ if(!r.cloud_path) await recoverCloudPath(r); }
   const withPdf=invoices.filter(r=>r.cloud_path).sort((a,b)=>(a.invoice_date||'').localeCompare(b.invoice_date||''));
+  const noPdf=invoices.filter(r=>!r.cloud_path).map(r=>r.invoice_no);
   if(!withPdf.length){
-    return toast('当前筛选条件下没有可导出的发票原件（请确认发票已上传 PDF 并归档到云端）','err');
+    return toast('当前筛选条件下没有可导出的发票原件（请确认发票已上传 PDF 并归档到云端）'+(noPdf.length?`；无原件：${noPdf.join('、')}`:''),'err');
   }
   if(!confirm(`将导出 ${withPdf.length} 张发票原件并合并为一个 PDF，是否继续？`))return;
   toast(`正在导出 ${withPdf.length} 张发票原件，请稍候…`,'info');
   try{
     const merged=await PDFLib.PDFDocument.create();
-    let ok=0,fail=0;
+    let ok=0,fail=0;const failNos=[];
     for(let i=0;i<withPdf.length;i++){
       const r=withPdf[i];
       try{
         const blob=await cbDownload(r.cloud_path);
         const bytes=new Uint8Array(await blob.arrayBuffer());
-        const src=await PDFLib.PDFDocument.load(bytes);
-        const pages=await merged.copyPages(src,src.getPageIndices());
-        pages.forEach(p=>merged.addPage(p));
+        await appendInvoiceFileToPdf(merged,bytes);
         ok++;
         if(i%10===9||i===withPdf.length-1)toast(`已合并 ${ok}/${withPdf.length} 张…`,'info');
-      }catch(e){fail++;console.warn('导出失败:',r.invoice_no,e);}
+      }catch(e){fail++;failNos.push(r.invoice_no);console.warn('导出失败:',r.invoice_no,e);}
     }
     const out=await merged.save();
     const blob=new Blob([out],{type:'application/pdf'});
@@ -2989,7 +3091,7 @@ async function exportOriginalsPdf(){
     a.download=`发票原件${range}_${Date.now()}.pdf`;
     a.click();
     URL.revokeObjectURL(a.href);
-    toast(`导出完成：成功 ${ok} 张${fail?`，失败 ${fail} 张`:''}`,'ok');
+    toast(`导出完成：成功 ${ok} 张${fail?`，失败 ${fail} 张${failNos.length?`（${failNos.slice(0,5).join('、')}${failNos.length>5?'…':''}）`:''}`:''}${noPdf.length?`；无 PDF 原件 ${noPdf.length} 张（${noPdf.slice(0,5).join('、')}${noPdf.length>5?'…':''}）`:''}`,'ok');
   }catch(e){
     toast('导出失败：'+e.message,'err');
   }
@@ -3009,25 +3111,26 @@ async function exportClaimantInvoicesPdf(batchKey){
   });
   const rows=invoices.filter(r=>ids.has(String(r.id))&&r.direction==='进项'&&r.status!=='已驳回'&&r.settle!=='仅做账');
   if(!rows.length)return toast('该报销批次没有可导出的发票','err');
+  // 历史 cloud_path 丢失时按发票号探测云端归档文件，命中即回写
+  for(const r of rows){ if(!r.cloud_path) await recoverCloudPath(r); }
   const withPdf=rows.filter(r=>r.cloud_path).sort((a,b)=>(a.invoice_date||'').localeCompare(b.invoice_date||''));
   const missing=rows.length-withPdf.length;
+  const missingNos=rows.filter(r=>!r.cloud_path).map(r=>r.invoice_no);
   if(!withPdf.length)return toast(`该报销批次 ${rows.length} 张发票均未上传 PDF 原件`,'err');
   if(!confirm(`将把「${name}」${batchRow.batch?'付款日期 '+batchRow.batch:'待付款'} 批次的 ${withPdf.length} 张发票原件合并为一个 PDF，是否继续？`))return;
   toast(`正在生成「${name}」（${batchRow.batch||'待付款'}）的发票 PDF，请稍候…`,'info');
   try{
     const merged=await PDFLib.PDFDocument.create();
-    let ok=0,fail=0;
+    let ok=0,fail=0;const failNos=[];
     for(let i=0;i<withPdf.length;i++){
       const r=withPdf[i];
       try{
         const blob=await cbDownload(r.cloud_path);
         const bytes=new Uint8Array(await blob.arrayBuffer());
-        const src=await PDFLib.PDFDocument.load(bytes);
-        const pages=await merged.copyPages(src,src.getPageIndices());
-        pages.forEach(p=>merged.addPage(p));
+        await appendInvoiceFileToPdf(merged,bytes);
         ok++;
         if(i%5===4||i===withPdf.length-1)toast(`已合并 ${ok}/${withPdf.length} 张…`,'info');
-      }catch(e){fail++;console.warn('合并失败:',r.invoice_no,e);}
+      }catch(e){fail++;failNos.push(r.invoice_no);console.warn('合并失败:',r.invoice_no,e);}
     }
     if(!ok)return toast('合并失败：没有可用的发票 PDF 原件','err');
     const out=await merged.save();
@@ -3037,7 +3140,7 @@ async function exportClaimantInvoicesPdf(batchKey){
     a.download=`${name.replace(/[\\/:*?"<>|]/g,'_')}_${(batchRow.batch||'待付款').replace(/[\\/:*?"<>|]/g,'_')}_发票原件_${Date.now()}.pdf`;
     a.click();
     URL.revokeObjectURL(a.href);
-    const extra=[missing?`${missing} 张未上传原件`:null,fail?`${fail} 张合并失败`:null].filter(Boolean);
+    const extra=[missing?`${missing} 张未上传原件${missingNos.length?`（${missingNos.slice(0,5).join('、')}${missingNos.length>5?'…':''}）`:''}`:null,fail?`${fail} 张合并失败${failNos.length?`（${failNos.slice(0,5).join('、')}${failNos.length>5?'…':''}）`:''}`:null].filter(Boolean);
     toast(`已生成 ${ok} 张发票 PDF${extra.length?`（${extra.join('，')}）`:''}`,'ok');
   }catch(e){
     toast('生成 PDF 失败：'+e.message,'err');
