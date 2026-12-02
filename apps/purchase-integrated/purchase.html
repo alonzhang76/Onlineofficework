@@ -48,18 +48,56 @@ let poPg = 1, poSize = +(localStorage.getItem('pis_poPageSize') || 15);
 let poSel = new Set(); // 勾选的合同 id（跨页保持）
 function pagePurchase(root) {
   const canW = Session.canWrite('purchase');
+  const F = State.poFilters = State.poFilters || { kw: '', supplier: '', start: '', end: '', delStart: '', delEnd: '', pay: '', exec: '' };
+  const supOpts = Array.from(new Set(Data.list('orders').map(o => o.supplier).filter(Boolean))).sort();
   root.innerHTML =
     '<div class="page-head"><h2>采购管理</h2><span class="desc">采购订单明细 · 按产品行展示 · 数量与金额合计</span><span class="spacer"></span>' +
       (canW ? '<button class="btn btn-primary" id="poAdd">＋ 新建</button>' : '') +
       '<div class="more-wrap" id="poMoreWrap"></div></div>' +
     '<input type="file" id="poImportFile" accept=".xlsx,.xls,.csv" style="display:none">' +
-    '<div class="card"><div class="row-flex" style="margin-bottom:12px"><div style="flex:1;max-width:340px"><label>搜索</label><input id="poSearch" placeholder="合同号 / 供应商 / 产品 / 规格 / 成本类别"></div></div>' +
+    '<div class="card"><div class="row-flex" style="margin-bottom:10px;align-items:flex-end;gap:8px">' +
+      '<div style="flex:1;min-width:200px;max-width:300px"><label>搜索</label><input id="poSearch" placeholder="合同号 / PO / 供应商 / 产品 / 规格 / 备注"></div>' +
+      '<div><label>供应商</label><select id="poSupplier" style="min-width:130px"><option value="">全部供应商</option>' + supOpts.map(s => '<option value="' + esc(s) + '">' + esc(s) + '</option>').join('') + '</select></div>' +
+      '<div><label>合同日期从</label><input type="date" id="poStart" style="width:135px"></div>' +
+      '<div><label>至</label><input type="date" id="poEnd" style="width:135px"></div>' +
+      '<div><label>交货期从</label><input type="date" id="poDelStart" style="width:135px"></div>' +
+      '<div><label>至</label><input type="date" id="poDelEnd" style="width:135px"></div>' +
+      '<div><label>付款状态</label><select id="poPay" style="min-width:105px"><option value="">全部</option><option>未付款</option><option>部分付款</option><option>已付清</option></select></div>' +
+      '<div><label>执行状态</label><select id="poExec" style="min-width:105px"><option value="">全部</option><option>未收货</option><option>部分收货</option><option>已收齐</option></select></div>' +
+      '<div><button class="btn btn-outline" id="poReset" type="button">重置</button></div>' +
+    '</div>' +
+    '<div id="poSelSum" class="hint" style="margin-bottom:8px"></div>' +
     '<div id="poCards" class="stat-grid" style="margin-bottom:12px"></div>' +
     '<div id="pgBar" class="pgbar"></div>' +
     '<div id="poTableBox"></div></div>';
-  // 搜索条件跨重绘保持：编辑保存后仍停留在当前搜索结果与页码，不回到首页
-  $('#poSearch').value = State.poKw || '';
-  $('#poSearch').addEventListener('input', () => { poPg = 1; State.poKw = $('#poSearch').value; draw(); });
+  // 筛选条件跨重绘保持：编辑保存后仍停留在当前筛选结果与页码，不回到首页
+  $('#poSearch').value = F.kw;
+  $('#poSupplier').value = F.supplier;
+  $('#poStart').value = F.start;
+  $('#poEnd').value = F.end;
+  $('#poDelStart').value = F.delStart;
+  $('#poDelEnd').value = F.delEnd;
+  $('#poPay').value = F.pay;
+  $('#poExec').value = F.exec;
+  const applyFilters = () => {
+    F.kw = ($('#poSearch').value || '').trim().toLowerCase();
+    F.supplier = $('#poSupplier').value;
+    F.start = $('#poStart').value;
+    F.end = $('#poEnd').value;
+    F.delStart = $('#poDelStart').value;
+    F.delEnd = $('#poDelEnd').value;
+    F.pay = $('#poPay').value;
+    F.exec = $('#poExec').value;
+    poPg = 1;
+    draw();
+  };
+  ['poSearch'].forEach(id => $('#' + id).addEventListener('input', applyFilters));
+  ['poSupplier', 'poStart', 'poEnd', 'poDelStart', 'poDelEnd', 'poPay', 'poExec'].forEach(id => $('#' + id).addEventListener('change', applyFilters));
+  $('#poReset').addEventListener('click', () => {
+    State.poFilters = { kw: '', supplier: '', start: '', end: '', delStart: '', delEnd: '', pay: '', exec: '' };
+    poSel.clear();
+    pagePurchase(root);
+  });
   if (canW) $('#poAdd').addEventListener('click', () => orderForm(null));
   $('#poMoreWrap').innerHTML = moreMenuHTML('poMore', [
     { m: 'import', label: '📥 导入EXCEL' },
@@ -79,7 +117,7 @@ function pagePurchase(root) {
   if (Session.isSupplier()) { const mb = $('#poMore'); if (mb) { mb.disabled = true; mb.title = '供应商账号不可用'; } }
   $('#poImportFile').addEventListener('change', e => { if (Session.isSupplier()) { e.target.value = ''; return; } handleImportFile(e.target.files[0]); e.target.value = ''; });
   draw();
-  function draw() { drawPurchaseTable($('#poTableBox'), ($('#poSearch').value || '').trim().toLowerCase()); }
+  function draw() { drawPurchaseTable($('#poTableBox')); }
 }
 const poAmtOf = p => (+p.amount || ((+p.unitPrice || 0) * (+p.quantity || 0)));
 /* 公司圆点徽标：合同号前圆形底色+简称首字，区分公司主体（普利美=蓝、龙力=橙，其余按公司列表顺序取色） */
@@ -138,10 +176,54 @@ function supplierConfirmForm(o) {
   $('#scConfirm').addEventListener('click', () => save('已确认'));
   $('#scDispute').addEventListener('click', () => save('有异议'));
 }
-function drawPurchaseTable(box, kw) {
+/* 合同付款状态：按“已付 / 合同额”判定，用于列表醒目标识和筛选 */
+function payStatusOfContract(total, paid) {
+  const t = +total || 0, p = +paid || 0;
+  if (t <= 0.005) return { t: '—', c: 'b-gray' };
+  if (p >= t - 0.005) return { t: '已付清', c: 'b-green' };
+  if (p > 0.005) return { t: '部分付款', c: 'b-amber' };
+  return { t: '未付款', c: 'b-red' };
+}
+function updatePoSelSum() {
+  const box = $('#poSelSum'); if (!box) return;
+  if (!poSel.size) {
+    box.innerHTML = '<span class="subtle">勾选合同左侧复选框，可汇总所选合同的数量与金额</span>';
+    return;
+  }
+  const arr = Data.list('orders').filter(o => poSel.has(String(o.id)));
+  let qty = 0, amt = 0;
+  arr.forEach(o => {
+    amt += +o.totalAmount || 0;
+    (o.products || []).forEach(p => { qty += +p.quantity || 0; });
+  });
+  box.innerHTML = '已选 <b style="color:var(--primary)">' + arr.length + '</b> 份合同 · 数量合计 <b style="color:var(--primary)">' + fmtNum(qty) + '</b> · 金额合计 <b style="color:var(--primary)">' + fmtMoney(amt) + '</b> <button class="link-op" id="poSelClear" type="button">清空选择</button>';
+  const clr = $('#poSelClear');
+  if (clr) clr.addEventListener('click', () => { poSel.clear(); drawPurchaseTable($('#poTableBox')); });
+}
+function drawPurchaseTable(box) {
   const all = Data.list('orders');
-  let orders = all;
-  if (kw) orders = all.filter(o => [o.contractNumber, o.po, o.supplier, o.remark, o.actualDate, o.category, o.createdByName || '', (o.products || []).map(p => [p.name, p.spec, p.category, p.remark].join(' ')).join(' ')].join(' ').toLowerCase().includes(kw));
+  const F = State.poFilters || {};
+  const alloc = _contractAllocations();
+  const prepay = {};
+  ReimPay.payments().forEach(p => splitMulti(p.project || '').forEach(c => {
+    prepay[c] = (prepay[c] || 0) + (+p.amount || 0);
+  }));
+  const paidOf = cno => (alloc.paidAlloc[cno] || 0) + (prepay[cno] || 0);
+  let orders = all.filter(o => {
+    if (F.supplier && o.supplier !== F.supplier) return false;
+    if (F.start && (o.orderDate || '') < F.start) return false;
+    if (F.end && (o.orderDate || '') > F.end) return false;
+    if (F.delStart && (o.deliveryDate || '') < F.delStart) return false;
+    if (F.delEnd && (o.deliveryDate || '') > F.delEnd) return false;
+    if (F.pay && payStatusOfContract(o.totalAmount, paidOf(o.contractNumber)).t !== F.pay) return false;
+    if (F.exec && orderStatus(o).t !== F.exec) return false;
+    if (F.kw) {
+      const hay = [o.contractNumber, o.po, o.supplier, o.remark, o.actualDate, o.category, o.createdByName || '',
+        (o.products || []).map(p => [p.name, p.spec, p.category, p.remark].join(' ')).join(' ')].join(' ').toLowerCase();
+      if (hay.indexOf(F.kw) < 0) return false;
+    }
+    return true;
+  });
   orders.sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || '') || (b.contractNumber || '').localeCompare(a.contractNumber || ''));
   // 展开为产品明细行（每个产品一行，同参考表格）
   const lines = [];
@@ -160,9 +242,9 @@ function drawPurchaseTable(box, kw) {
     '<button class="pg-btn" id="pgNext"' + (poPg >= totalPages ? ' disabled' : '') + '>下一页 ›</button>' +
     '<label style="display:flex;align-items:center;gap:5px;white-space:nowrap;flex:none">每页<select id="pgSize">' + [15, 30, 50, 100].map(n => '<option' + (n === poSize ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>条</label></div>' +
     '<div class="pg-right pg-sum"><span>数量合计 <b>' + fmtNum(qSum) + '</b></span><span>金额合计 <b>' + fmtMoney(aSum) + '</b></span></div>';
-  $('#pgPrev').addEventListener('click', () => { poPg--; drawPurchaseTable(box, kw); });
-  $('#pgNext').addEventListener('click', () => { poPg++; drawPurchaseTable(box, kw); });
-  $('#pgSize').addEventListener('change', e => { poSize = +e.target.value; localStorage.setItem('pis_poPageSize', poSize); poPg = 1; drawPurchaseTable(box, kw); });
+  $('#pgPrev').addEventListener('click', () => { poPg--; drawPurchaseTable(box); });
+  $('#pgNext').addEventListener('click', () => { poPg++; drawPurchaseTable(box); });
+  $('#pgSize').addEventListener('change', e => { poSize = +e.target.value; localStorage.setItem('pis_poPageSize', poSize); poPg = 1; drawPurchaseTable(box); });
   if (!lines.length) { box.innerHTML = '<div class="empty">暂无采购明细</div>'; return; }
   const today = todayStr();
   let prevOid = null;
@@ -170,13 +252,14 @@ function drawPurchaseTable(box, kw) {
   const body = pageLines.map(l => {
     const o = l.o, p = l.p, st = orderStatus(o);
     const first = o.id !== prevOid; prevOid = o.id;
-    if (first) pageIds.push(o.id);
-    const selRow = poSel.has(o.id); // 勾选的合同整条高亮
+    if (first) pageIds.push(String(o.id));
+    const selRow = poSel.has(String(o.id)); // 勾选的合同整条高亮
     const cls = (first ? 'grp-start' : '') + (first && selRow ? ' ' : '') + (selRow ? 'sel' : '');
     const late = o.deliveryDate && o.deliveryDate < today && (st.t === '未收货' || st.t === '部分收货');
+    const ps = payStatusOfContract(o.totalAmount, paidOf(o.contractNumber));
     return '<tr' + (cls ? ' class="' + cls + '"' : '') + ' data-oid="' + o.id + '">' +
       '<td style="text-align:center">' + (first ? '<input type="checkbox" class="po-chk" data-id="' + o.id + '"' + (selRow ? ' checked' : '') + ' title="勾选该合同（配合「更多 · 复制」）">' : '') + '</td>' +
-      '<td class="mono"' + (first ? ' style="font-weight:700"' : '') + '>' + coDot(o.company) + esc(o.contractNumber) + '</td>' +
+      '<td class="mono"' + (first ? ' style="font-weight:700"' : '') + '>' + coDot(o.company) + esc(o.contractNumber) + (first ? ' <span class="badge ' + ps.c + '" style="font-size:10px;padding:1px 6px;margin-left:4px">' + ps.t + '</span>' : '') + '</td>' +
       '<td class="subtle"' + (first ? ' style="color:var(--text)"' : '') + '>' + esc(o.po || '') + '</td>' +
       '<td>' + esc(o.supplier) + '</td>' +
       '<td' + (first ? '' : ' class="subtle"') + '>' + (first ? opCellOf(o) : '') + '</td>' +
@@ -204,14 +287,16 @@ function drawPurchaseTable(box, kw) {
   box.querySelectorAll('.po-chk').forEach(chk => chk.addEventListener('change', () => {
     if (chk.checked) poSel.add(chk.dataset.id); else poSel.delete(chk.dataset.id);
     box.querySelectorAll('tr[data-oid="' + chk.dataset.id + '"]').forEach(tr => tr.classList.toggle('sel', chk.checked));
+    updatePoSelSum();
   }));
   const allChk = $('#poSelAll');
   if (allChk) {
-    allChk.checked = pageIds.length > 0 && pageIds.every(id => poSel.has(id));
+    allChk.checked = pageIds.length > 0 && pageIds.every(id => poSel.has(String(id)));
     allChk.addEventListener('change', () => {
       pageIds.forEach(id => { if (allChk.checked) poSel.add(id); else poSel.delete(id); });
       box.querySelectorAll('.po-chk').forEach(chk => { chk.checked = allChk.checked; });
       box.querySelectorAll('tbody tr[data-oid]').forEach(tr => tr.classList.toggle('sel', allChk.checked));
+      updatePoSelSum();
     });
   }
   box.querySelectorAll('button[data-act]').forEach(b => b.addEventListener('click', () => {
@@ -222,9 +307,10 @@ function drawPurchaseTable(box, kw) {
     else if (b.dataset.act === 'edit') { if (Session.guardTouch(o, '合同')) orderForm(o); }
     else if (b.dataset.act === 'del') {
       if (!Session.guardTouch(o, '合同')) return;
-      if (confirm('确定删除合同 ' + o.contractNumber + ' ？相关收发货记录不会删除。')) { Data.remove('orders', o.id); poSel.delete(o.id); toast('已删除', 'ok'); renderPage(); }
+      if (confirm('确定删除合同 ' + o.contractNumber + ' ？相关收发货记录不会删除。')) { Data.remove('orders', o.id); poSel.delete(String(o.id)); toast('已删除', 'ok'); renderPage(); }
     }
   }));
+  updatePoSelSum();
 }
 /* ---------- 汇总卡片（跟随当前搜索结果） ----------
    待付款 = 合同额 − 已付款；已付款含发票分摊付款 + 无票付款（预付款/进度款等），
@@ -241,7 +327,7 @@ function renderPoCards(orders) {
   const sups = new Set();
   const today = todayStr(), ym = today.slice(0, 7); // 当前月份（YYYY-MM），用于「本月新增合同额」
   const thisYear = today.slice(0, 4), lyCut = String(+thisYear - 1) + today.slice(4); // 去年同期截止日
-  let total = 0, invoiced = 0, paid = 0, prepaid = 0, lines = 0, monthAmt = 0;
+  let total = 0, invoiced = 0, paid = 0, prepaid = 0, lines = 0, monthAmt = 0, totalQty = 0;
   let pendingQty = 0, pendingAmt = 0, overdueCnt = 0, overdueAmt = 0;
   let ytd = 0, lyYtd = 0;
   orders.forEach(o => {
@@ -251,6 +337,7 @@ function renderPoCards(orders) {
     total += t; invoiced += inv; prepaid += pre;
     paid += (alloc.paidAlloc[cno] || 0) + pre;
     lines += (o.products || []).length;
+    totalQty += (o.products || []).reduce((s, p) => s + (+p.quantity || 0), 0);
     const od = o.orderDate || '';
     if (od.slice(0, 7) === ym) monthAmt += t;
     if (od.slice(0, 4) === thisYear) ytd += t;
@@ -280,6 +367,7 @@ function renderPoCards(orders) {
   const yoyTxt = lyYtd > 0.005 ? (ytd >= lyYtd ? '+' : '') + ((ytd - lyYtd) / lyYtd * 100).toFixed(1) + '%' : (ytd > 0.005 ? '新增' : '—');
   box.innerHTML =
     '<div class="stat-card"><div class="l">涉及供应商</div><div class="v">' + sups.size + ' 家</div><div class="s">合同 ' + orders.length + ' 份 · 明细 ' + lines + ' 条</div></div>' +
+    '<div class="stat-card"><div class="l">合同数量合计</div><div class="v">' + fmtNum(totalQty) + '</div><div class="s">当前筛选结果 · 按产品行数量汇总</div></div>' +
     '<div class="stat-card hl"><div class="l">合同总金额</div><div class="v">' + fmtMoney(total) + '</div><div class="s">本月新增 ' + fmtMoney(monthAmt) + '</div></div>' +
     '<div class="stat-card"><div class="l">本年累计采购额</div><div class="v">' + fmtMoney(ytd) + '</div><div class="s">去年同期 ' + fmtMoney(lyYtd) + ' · 同比 ' + yoyTxt + '</div></div>' +
     '<div class="stat-card"><div class="l">已开票金额</div><div class="v">' + fmtMoney(invoiced) + '</div><div class="s">开票进度 ' + pctOf(invoiced) + '</div></div>' +
@@ -478,7 +566,7 @@ function orderForm(o, isCopy) {
     if (isEdit) {
       if (targetCo !== (o.company || curCo())) toast('合同已转至：' + getCompany(targetCo), 'ok');
       else toast('合同已更新', 'ok');
-      if (State.company !== ALL_COMPANIES && targetCo !== State.company) poSel.delete(o.id); // 离开当前主体视图才清除勾选
+      if (State.company !== ALL_COMPANIES && targetCo !== State.company) poSel.delete(String(o.id)); // 离开当前主体视图才清除勾选
     } else {
       toast('采购合同已保存' + (targetCo !== curCo() ? '至 ' + getCompany(targetCo) : ''), 'ok');
     }
