@@ -55,63 +55,76 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
           CURRENT_SHA: ${{ github.sha }}
         run: |
-          set -euo pipefail
-          FULL=0
+          set -uo pipefail
           APPS_FILE=$(mktemp)
+          MODE=full
+          APPS=""
 
-          if [ "$EVENT_NAME" != "push" ] || [ -z "${BEFORE_SHA:-}" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
-            FULL=1
-            echo "ℹ️ 手动触发或缺少上一次提交，执行整站部署"
-          else
-            # checkout 只拉取了最近 2 个提交；多提交推送时按需补拉 before 提交
-            if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-              git fetch --no-tags --depth=1 origin "$BEFORE_SHA" || FULL=1
+          # 变更检测放在函数里并以 if 调用：即使内部某条命令失败（浅克隆补拉 / 网络抖动等），
+          # 也只会触发下面的兜底（退回整站部署），不会让整个步骤失败从而阻断上线。
+          detect() {
+            local full=0
+            if [ "$EVENT_NAME" != "push" ] || [ -z "${BEFORE_SHA:-}" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+              full=1
+              echo "ℹ️ 手动触发或缺少上一次提交，执行整站部署"
+            else
+              # checkout 只拉取了最近 2 个提交；多提交推送时按需补拉 before 提交
+              if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+                git fetch --no-tags --depth=1 origin "$BEFORE_SHA" || full=1
+              fi
+
+              if [ "$full" -eq 0 ]; then
+                local changed app
+                changed=$(git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" || true)
+                echo "===== 本次变更文件 ====="
+                echo "${changed:-（无）}"
+                while IFS= read -r f; do
+                  [ -z "$f" ] && continue
+                  case "$f" in
+                    # 本地开发用的种子/备份数据，不参与线上部署，也不应触发部署
+                    apps/*/seed_data.js|apps/*/excel_data.json) continue ;;
+                    # 子应用内的文件：只增量部署该应用
+                    apps/*/*)
+                      app=${f#apps/}
+                      app=${app%%/*}
+                      if [ -d "apps/$app" ]; then
+                        echo "$app" >> "$APPS_FILE"
+                      else
+                        # 应用目录被整体删除时无法增量部署，退回整站部署
+                        full=1
+                      fi
+                      ;;
+                    # 非 apps 子目录（.github、cloudfunctions、mini program 等）不触发静态部署
+                    */*) ;;
+                    # 门户根文件或根图片变化：整站部署
+                    index.html|apps.json|*.jpg|*.png|*.ico|*.gif|*.webp) full=1 ;;
+                    # 其它根目录文件不参与静态托管
+                    *) ;;
+                  esac
+                done <<< "$changed"
+              fi
             fi
 
-            if [ "$FULL" -eq 0 ]; then
-              CHANGED=$(git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" || true)
-              echo "===== 本次变更文件 ====="
-              echo "${CHANGED:-（无）}"
-              while IFS= read -r f; do
-                [ -z "$f" ] && continue
-                case "$f" in
-                  # 本地开发用的种子/备份数据，不参与线上部署，也不应触发部署
-                  apps/*/seed_data.js|apps/*/excel_data.json) continue ;;
-                  # 子应用内的文件：只增量部署该应用
-                  apps/*/*)
-                    app=${f#apps/}
-                    app=${app%%/*}
-                    if [ -d "apps/$app" ]; then
-                      echo "$app" >> "$APPS_FILE"
-                    else
-                      # 应用目录被整体删除时无法增量部署，退回整站部署
-                      FULL=1
-                    fi
-                    ;;
-                  # 非 apps 子目录（.github、cloudfunctions、mini program 等）不触发静态部署
-                  */*) ;;
-                  # 门户根文件或根图片变化：整站部署
-                  index.html|apps.json|*.jpg|*.png|*.ico|*.gif|*.webp) FULL=1 ;;
-                  # 其它根目录文件不参与静态托管
-                  *) ;;
-                esac
-              done <<< "$CHANGED"
+            if [ "$full" -eq 1 ]; then
+              MODE=full
+              APPS=""
+            else
+              APPS=$(sort -u "$APPS_FILE" | tr '\n' ' ' | sed 's/ *$//')
+              if [ -z "$APPS" ]; then MODE=skip; else MODE=apps; fi
             fi
-          fi
+          }
 
-          if [ "$FULL" -eq 1 ]; then
+          if ! detect; then
+            echo "⚠️ 变更检测异常，退回整站部署以保证上线"
             MODE=full
             APPS=""
-          else
-            APPS=$(sort -u "$APPS_FILE" | tr '\n' ' ' | sed 's/ *$//')
-            if [ -z "$APPS" ]; then MODE=skip; else MODE=apps; fi
           fi
           rm -f "$APPS_FILE"
 
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "apps=$APPS" >> "$GITHUB_OUTPUT"
           echo "📦 部署模式：$MODE"
-          [ -n "$APPS" ] && echo "📦 变更应用：$APPS"
+          if [ -n "$APPS" ]; then echo "📦 变更应用：$APPS"; fi
 
       - name: Prepare Deploy Directory
         if: steps.changes.outputs.mode != 'skip'
