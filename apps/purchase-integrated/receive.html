@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>收货管理 · 采购一体化系统</title>
-<link rel="stylesheet" href="css/common.css?v=20261009a">
+<link rel="stylesheet" href="css/common.css?v=20261203b">
 </head>
 <body>
 <header>
@@ -37,7 +37,7 @@ window.CLOUDBASE_APP_KEY_PREFIXES=['pis_seq_'];
 </script>
 <script src="../cloudbase-sync.js?v=20261203a"></script>
 <script src="../cloudbase-admin.js?v=20260930a"></script>
-<script src="js/common.js?v=20261203a"></script>
+<script src="js/common.js?v=20261203b"></script>
 <script src="js/auth-guard.js"></script>
 <script>
 'use strict';
@@ -325,8 +325,8 @@ function drawReceive() {
   } else if (State.receiveTab === 'diff') {
     const rows = diffRows().filter(r => match(r.cno, r.po, r.sup, r.name, contractHay(r.cno)));
     const cols = canW ? 10 : 9;
-    box.innerHTML = rows.length ? '<div class="hint" style="margin-bottom:10px">按 <b>实收合计</b> 与 <b>合同数量</b> 比对（不含退货）。差异行可直接「按实收调整合同数量」，使合同数量 = 实收合计，避免多付或少付。点行尾 <b>明细</b> 可展开 / 折叠该合同项下每一次收货与退货记录。</div>' +
-      '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>合同号</th><th>PO</th><th>供应商</th><th>产品</th><th class="num">合同数量</th><th class="num">实收合计</th><th class="num">差异</th><th>差异类型</th>' + (canW ? '<th style="width:180px">操作</th>' : '') + '<th style="width:84px">明细</th></tr></thead><tbody>' +
+    box.innerHTML = rows.length ? '<div class="hint" style="margin-bottom:10px">按 <b>实收合计</b> 与 <b>合同数量</b> 比对（不含退货）。差异行可直接「按实收调整合同数量」，使合同数量 = 实收合计，避免多付或少付。点 <b>明细</b> 可展开 / 折叠该合同项下每一次收货与退货记录。</div>' +
+      '<div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>合同号</th><th>PO</th><th>供应商</th><th>产品</th><th class="num">合同数量</th><th class="num">实收合计</th><th class="num">差异</th><th>差异类型</th><th style="width:84px">明细</th>' + (canW ? '<th style="width:180px">操作</th>' : '') + '</tr></thead><tbody>' +
       rows.map((r, i) => {
         const key = r.cno + '|' + r.name;
         const open = !!rcvDiffOpen[key];
@@ -334,8 +334,8 @@ function drawReceive() {
           '<td class="num">' + fmtNum(r.ordered) + '</td><td class="num"><b>' + fmtNum(r.recv) + '</b></td>' +
           '<td class="num" style="color:' + (r.diff > 0 ? 'var(--red)' : 'var(--amber)') + ';font-weight:700">' + (r.diff > 0 ? '+' : '') + fmtNum(r.diff) + '</td>' +
           '<td>' + (r.diff > 0 ? '<span class="badge b-red">实收超出</span>' : '<span class="badge b-amber">实收不足</span>') + '</td>' +
-          (canW ? '<td style="white-space:nowrap"><button class="link-op" data-i="' + i + '" data-a="fix">按实收调整合同数量</button></td>' : '') +
-          '<td><button class="link-op" data-i="' + i + '" data-a="x">' + (open ? '收起▲' : '明细▼') + '</button></td></tr>';
+          '<td><button class="link-op" data-i="' + i + '" data-a="x">' + (open ? '收起▲' : '明细▼') + '</button></td>' +
+          (canW ? '<td style="white-space:nowrap"><button class="link-op" data-i="' + i + '" data-a="fix">按实收调整合同数量</button></td>' : '') + '</tr>';
         return open ? [parent, diffExpandRow(r, cols)] : [parent];
       }).flat().join('') +
       '</tbody></table></div>'

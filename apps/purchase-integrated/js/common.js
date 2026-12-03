@@ -1953,6 +1953,42 @@ function ncTime(iso) {
     NC.paintUserbox();
   });
 })();
+/* ---------- 「操作」列右侧冻结 ----------
+   自动识别表头文字为「操作」的列，给该列所有单元格加上 .op-cell，
+   表格加 .op-freeze，配合 css/common.css 的 position:sticky 实现：
+   左右滚动时只移动其它列，「操作」始终固定在表格右侧。表格重新渲染后自动重扫。 */
+(function opColumnFreeze() {
+  function markTable(tb) {
+    const head = tb.tHead;
+    if (!head || !head.rows.length) return;
+    const heads = head.rows[0].cells;
+    let idx = -1;
+    for (let i = heads.length - 1; i >= 0; i--) {
+      if ((heads[i].textContent || '').trim() === '操作') { idx = i; break; }
+    }
+    if (idx < 0) return;
+    tb.classList.add('op-freeze');
+    for (let r = 0; r < tb.rows.length; r++) {
+      const row = tb.rows[r];
+      if (!row.cells.length) continue;
+      const cell = row.cells[idx];
+      if (cell && !cell.classList.contains('op-cell')) cell.classList.add('op-cell');
+    }
+  }
+  function scan() {
+    const list = document.querySelectorAll('table');
+    for (let i = 0; i < list.length; i++) markTable(list[i]);
+  }
+  let queued = false;
+  function schedule() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; scan(); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', schedule);
+  else schedule();
+  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+})();
 /* ---------- 云端到达新通知：刷新角标 + 轻提示（不弹窗打断操作） ---------- */
 window.addEventListener('cloud-data-updated', e => {
   if (!Session.user || !window.NC) return;

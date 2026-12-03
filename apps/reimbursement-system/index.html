@@ -282,8 +282,7 @@ html.reim-non-admin #cbBtnClear{display:none!important}
         <option>增值税专用发票</option><option>增值税普通发票</option><option>其他发票</option></select></div>
       <div style="width:170px"><label>会计科目</label><select id="f_subject_code"><option value="">全部</option></select></div>
       <div style="width:110px"><label>状态</label><select id="f_status"><option value="">全部</option></select></div>
-      <div style="width:120px"><label>付款</label><select id="f_paid"><option value="">全部</option>
-        <option value="已付款">已付款</option><option value="未付款">未付款</option></select></div>
+      <div style="width:120px"><label>用户</label><select id="f_user"><option value="">全部</option></select></div>
       <div style="width:120px"><label>结算</label><select id="f_settle"><option value="">全部</option>
         <option>正常付款</option><option>仅做账</option></select></div>
       <div style="width:120px"><label>收款对象</label><select id="f_payee"><option value="">全部</option>
@@ -1152,6 +1151,8 @@ function buildNav(){
   const stLabel={'已通过':'已通过（未入账）','已入账':'已通过（已入账）'};
   const opts=ME.role==='claimant'?['草稿','待审核','已通过','已驳回','已入账']:(ME.role==='accountant'?['草稿','待审核','已通过','已驳回','已入账']:['待审核','已通过','已驳回','已入账']);
   stSel.innerHTML='<option value="">全部</option>'+opts.map(s=>`<option value="${s}">${stLabel[s]||s}</option>`).join('');
+  // 用户筛选：选项来自「用户管理」的姓名列
+  loadLedgerUserOptions();
 }
 
 /* ---------- 科目分类（前端版，翻译自 classifier.py） ---------- */
@@ -1340,6 +1341,18 @@ const CAN={get edit(){return ME&&['claimant','admin'].includes(ME.role)},
            get pay(){return ME&&['approver','admin'].includes(ME.role)},
            get submitWf(){return ME&&['claimant','admin'].includes(ME.role)}};
 
+/* 用户筛选：把「用户管理」中的姓名填入台账筛选下拉（含停用账号，便于查历史发票） */
+let LEDGER_USER_NAME={};
+async function loadLedgerUserOptions(){
+  const sel=$('#f_user');if(!sel)return;
+  try{
+    const users=await ReimStore.getUsers();
+    LEDGER_USER_NAME={};
+    (users||[]).forEach(u=>{if(u&&u.display_name)LEDGER_USER_NAME[u.id]=u.display_name;});
+    const names=[...new Set((users||[]).map(u=>u&&u.display_name).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'zh'));
+    sel.innerHTML='<option value="">全部</option>'+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  }catch(e){console.warn('用户筛选加载失败',e);}
+}
 async function loadLedger(page){
   LEDGER.page=page||1;
   let invoices=await ReimStore.getInvoices();
@@ -1357,7 +1370,7 @@ async function loadLedger(page){
   const v=id=>$('#'+id).value.trim();
   const kw=v('f_keyword'),df=v('f_date_from'),dt=v('f_date_to'),
     it=v('f_invoice_type'),sc=v('f_subject_code'),st=v('f_status'),
-    paid=v('f_paid'),settle=v('f_settle'),payee=v('f_payee'),payStatus=v('f_pay_status');
+    usr=v('f_user'),settle=v('f_settle'),payee=v('f_payee'),payStatus=v('f_pay_status');
   invoices=invoices.filter(r=>{
     if(kw){const t=(r.invoice_no+' '+r.seller_name+' '+r.item_name+' '+r.claimant).toLowerCase();if(t.indexOf(kw.toLowerCase())<0)return false;}
     if(df&&r.invoice_date&&r.invoice_date<df)return false;
@@ -1365,7 +1378,7 @@ async function loadLedger(page){
     if(it&&r.invoice_type!==it)return false;
     if(sc&&r.subject_code!==sc)return false;
     if(st&&r.status!==st)return false;
-    if(paid){const p=Number(r.paid_amount)||0;if(paid==='已付款'?p<=0:p>0)return false;}
+    if(usr&&(r.claimant||'').trim()!==usr&&LEDGER_USER_NAME[r.user_id]!==usr)return false;
     if(settle&&(r.settle||'正常付款')!==settle)return false;
     if(payee&&(r.payee||'销售方')!==payee)return false;
     if(payStatus&&ReimStore.paymentInfo(r.total_amount,r.paid_amount).status!==payStatus)return false;
@@ -1449,7 +1462,7 @@ function pageNav(d){loadLedger(LEDGER.page+d)}
 function changeLedgerSize(s){LEDGER.size=s;LEDGER.page=1;loadLedger(1)}
 function resetFilter(keepStatus){
   const st=keepStatus?$('#f_status').value:'';
-  ['f_keyword','f_date_from','f_date_to','f_invoice_type','f_subject_code','f_status','f_paid','f_settle','f_payee','f_pay_status'].forEach(id=>$('#'+id).value='');
+  ['f_keyword','f_date_from','f_date_to','f_invoice_type','f_subject_code','f_status','f_user','f_settle','f_payee','f_pay_status'].forEach(id=>$('#'+id).value='');
   $('#f_status').value=st||'';
 }
 async function applyBatch(){
@@ -3059,7 +3072,7 @@ async function exportOriginalsPdf(){
   const v=id=>$('#'+id).value.trim();
   const kw=v('f_keyword'),df=v('f_date_from'),dt=v('f_date_to'),
     it=v('f_invoice_type'),sc=v('f_subject_code'),st=v('f_status'),
-    paid=v('f_paid'),settle=v('f_settle'),payee=v('f_payee'),payStatus=v('f_pay_status');
+    usr=v('f_user'),settle=v('f_settle'),payee=v('f_payee'),payStatus=v('f_pay_status');
   invoices=invoices.filter(r=>{
     if(kw){const t=(r.invoice_no+' '+r.seller_name+' '+r.item_name+' '+r.claimant).toLowerCase();if(t.indexOf(kw.toLowerCase())<0)return false;}
     if(df&&r.invoice_date&&r.invoice_date<df)return false;
@@ -3067,7 +3080,7 @@ async function exportOriginalsPdf(){
     if(it&&r.invoice_type!==it)return false;
     if(sc&&r.subject_code!==sc)return false;
     if(st&&r.status!==st)return false;
-    if(paid){const p=Number(r.paid_amount)||0;if(paid==='已付款'?p<=0:p>0)return false;}
+    if(usr&&(r.claimant||'').trim()!==usr&&LEDGER_USER_NAME[r.user_id]!==usr)return false;
     if(settle&&(r.settle||'正常付款')!==settle)return false;
     if(payee&&(r.payee||'销售方')!==payee)return false;
     if(payStatus&&ReimStore.paymentInfo(r.total_amount,r.paid_amount).status!==payStatus)return false;

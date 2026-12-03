@@ -181,6 +181,16 @@ tbody tr:hover{background:#f8faff}
 .mono{font-family:Consolas,"Courier New",monospace}
 .empty{text-align:center;color:var(--muted);padding:40px 0;font-size:13px}
 .search-input{max-width:280px}
+/* 「操作」列右侧冻结：横向滚动时操作列保持可见（对齐腾讯云控制台体验），
+   .op-freeze / .op-cell 由 js/common.js 自动识别表头「操作」后添加，无需逐页改表头。 */
+table.op-freeze th.op-cell,
+table.op-freeze td.op-cell{position:sticky;right:0;box-shadow:-1px 0 0 #e6ebf2,-12px 0 14px -12px rgba(15,23,42,.22)}
+table.op-freeze th.op-cell{background:#f8fafc;z-index:4}
+table.op-freeze td.op-cell{background:#fff;z-index:1;white-space:nowrap}
+table.op-freeze tbody tr:hover td.op-cell{background:#f8faff}
+table.op-freeze tbody tr.sel td.op-cell{background:#eff6ff}
+table.op-freeze tbody tr.row-frozen td.op-cell{background:#f1f5f9!important}
+table.op-freeze tbody tr.row-frozen:hover td.op-cell{background:#e9eef5!important}
 
 /* ===== 徽章 ===== */
 .badge{display:inline-block;padding:2px 10px;border-radius:20px;font-size:11.5px;font-weight:500;white-space:nowrap}

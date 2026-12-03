@@ -150,6 +150,21 @@
         }
     </style>
     <style>
+        /* 首页交易列表：说明内容过长时省略，鼠标悬停显示完整内容（title 提示） */
+        #transactions-list .tx-desc { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* 首页交易列表：操作列右侧冻结，横向滚动时保持可见（对齐腾讯云控制台） */
+        .transactions-table thead th:last-child,
+        .transactions-table tbody td:last-child:not([colspan]) {
+            position: sticky; right: 0; background: #fff;
+        }
+        .transactions-table thead th:last-child {
+            background: #f9fafb; z-index: 3; white-space: nowrap;
+            box-shadow: -1px 0 0 #e5e7eb, -10px 0 12px -10px rgba(17, 24, 39, .18);
+        }
+        .transactions-table tbody td:last-child:not([colspan]) {
+            z-index: 1;
+            box-shadow: -1px 0 0 #e5e7eb, -10px 0 12px -10px rgba(17, 24, 39, .18);
+        }
         /* 待办弹窗内输入框占满宽度（覆盖 .input-field 的 max-width:180px） */
         #todo-modal .input-field { max-width: none; }
         /* 打印对账单 / 余额调节表时只保留打印区 */
@@ -420,7 +435,7 @@
                     
                     <!-- 交易记录列表 -->
                     <div class="overflow-x-auto">
-                        <table class="min-w-full divide-y divide-gray-200">
+                        <table class="transactions-table min-w-full divide-y divide-gray-200">
                             <thead>
                                 <tr>
                                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">分类</th>
@@ -2406,8 +2421,9 @@
                 const descriptionCell = document.createElement('td');
                         descriptionCell.className = 'px-4 py-3 whitespace-nowrap';
                         
-                        // 构建描述内容，包含单位和支付方式信息
-                        let descriptionHTML = `<div class="text-sm text-gray-900">${transaction.description}</div>`;
+                        // 构建描述内容，包含单位和支付方式信息；说明过长时省略显示，悬停显示完整内容
+                        const descText = transaction.description == null ? '' : String(transaction.description);
+                        let descriptionHTML = `<div class="text-sm text-gray-900 tx-desc" title="${todoEscapeHtml(descText)}">${descText}</div>`;
                         if (transaction.unit) {
                             const unitLabel = transaction.type === 'income' ? '付款单位:' : '收款单位:';
                             descriptionHTML += `<div class="text-xs text-gray-500">${unitLabel} ${transaction.unit}</div>`;
