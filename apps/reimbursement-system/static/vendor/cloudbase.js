@@ -1390,7 +1390,20 @@ export const supabase = {
           rawUser ? { id: rawUser.userId || rawUser.uid || rawUser.id, email: rawUser.email || "", username: rawUser.username || "" } : null);
         var user = rawUser ? mapUser(rawUser) : await fetchUser(app);
         if (!user) user = await fetchUser(app);
-        console.log("[cloudbase.js] 登录后映射用户 email=" + (user && user.email) + " is_anonymous=" + (user && user.is_anonymous));
+        // SDK 登录瞬间返回的 user 可能尚未刷新本地资料（username/email 为空），
+        // 会导致上层拼出错误的权限文档 id（如 perm::用户）。关键字段缺失时再拉一次完整信息。
+        if (user && (!user.username || user.username === "用户" || user.username === "user") && !user.email) {
+          try {
+            var refreshed = await fetchUser(app);
+            if (refreshed && refreshed.username && refreshed.username !== "用户" && refreshed.username !== "user") user = refreshed;
+          } catch (e) {}
+        }
+        // 仍拿不到 username 时，用登录时输入的账号兜底（用户名登录场景该值即正确用户名）
+        if (user && (!user.username || user.username === "用户" || user.username === "user") && creds.username) {
+          user.username = creds.username;
+          if (user.user_metadata && !user.user_metadata.username) user.user_metadata.username = creds.username;
+        }
+        console.log("[cloudbase.js] 登录后映射用户 email=" + (user && user.email) + " username=" + (user && user.username) + " is_anonymous=" + (user && user.is_anonymous));
         if (user) saveSessionCache(user);
         return {
           data: { user: user, session: (res.data && res.data.session) || null },
