@@ -1902,7 +1902,10 @@
                     <div class="cal-column">
                         <div class="calendar-header">
                             <button type="button" class="calendar-nav-btn" onclick="CalendarNotes.prevMonth()">◀</button>
-                            <span id="calendar-title"></span>
+                            <span style="display:inline-flex;align-items:center;gap:4px">
+                                <span id="calendar-title"></span>
+                                <button type="button" class="calendar-today-btn" onclick="CalendarNotes.goToday()">今天</button>
+                            </span>
                             <button type="button" class="calendar-nav-btn" onclick="CalendarNotes.nextMonth()">▶</button>
                         </div>
                         <div class="calendar-grid">
@@ -1923,27 +1926,55 @@
                         <div class="note-help-text">
                             <p><strong>操作说明：</strong></p>
                             <ul>
-                                <li>🖱️ <strong>单击</strong>：标记任务完成（显示删除线）</li>
-                                <li>🔄 <strong>再次单击</strong>：取消完成状态</li>
-                                <li>👆 <strong>双击</strong>：选中记事（黄色高亮）</li>
-                                <li>🗑️ <strong>删除</strong>：选中后点击“删除记事”按钮</li>
-                                <li>📦 新建订单后，交货日期会自动同步到日历</li>
+                                <li><strong>单击记事</strong>：选中（黄色高亮），再次单击取消</li>
+                                <li><strong>复选框</strong>：标记完成或恢复未完成</li>
+                                <li><strong>删除记事</strong>：选中后点击红色按钮</li>
+                                <li><strong>快捷保存</strong>：编辑内容后按 Ctrl + Enter</li>
+                                <li>新建订单后，交货日期会自动同步到日历</li>
                             </ul>
                         </div>
                         <div class="note-input-area">
-                            <textarea id="calendar-note-input" placeholder="输入记事内容..." rows="4"></textarea>
+                            <textarea id="calendar-note-input" placeholder="输入记事内容..." rows="4" onkeydown="CalendarNotes.handleInputKeydown(event)"></textarea>
+                            <div id="calendar-selection-hint" class="note-selection-hint">单击记事可选中；勾选左侧复选框可切换完成状态。</div>
                             <button type="button" class="cal-btn cal-btn-save" onclick="CalendarNotes.saveNote()">保存记事</button>
-                            <button type="button" class="cal-btn cal-btn-del" onclick="CalendarNotes.deleteNote()">删除记事</button>
+                            <button type="button" id="calendar-delete-btn" class="cal-btn cal-btn-del" onclick="CalendarNotes.deleteNote()" disabled>删除选中记事</button>
                         </div>
                     </div>
 
-                    <!-- 右侧：记事列表 -->
+                    <!-- 右侧：当日记事列表 -->
                     <div class="cal-list-column">
-                        <h3>📝 记事列表</h3>
+                        <h3>当日记事</h3>
                         <div class="search-box-container">
-                            <input type="text" id="calendar-note-search" placeholder="搜索记事..." onkeyup="CalendarNotes.filterNotes()" class="search-input">
+                            <input type="text" id="calendar-note-search" placeholder="搜索当日记事..." oninput="CalendarNotes.filterNotes()" class="search-input">
                         </div>
                         <div id="calendar-notes-list" class="notes-list"></div>
+                    </div>
+                </div>
+
+                <!-- 全部记事：独立于当前选中日期，便于统一检索和处理 -->
+                <div class="cal-all-notes">
+                    <div class="cal-all-notes-header">
+                        <div>
+                            <h3>全部记事列表</h3>
+                            <span id="calendar-all-count" class="cal-all-count">共 0 条</span>
+                        </div>
+                        <div class="cal-all-tools">
+                            <input type="text" id="calendar-all-search" class="search-input" placeholder="搜索日期、内容或订单号..." oninput="CalendarNotes.filterAllNotes()">
+                            <select id="calendar-all-status" class="cal-all-status" onchange="CalendarNotes.filterAllNotes()">
+                                <option value="">全部状态</option>
+                                <option value="pending">仅未完成</option>
+                                <option value="completed">仅已完成</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="cal-all-table-wrap">
+                        <table class="cal-all-table">
+                            <colgroup>
+                                <col style="width:130px"><col><col style="width:90px"><col style="width:100px"><col style="width:190px">
+                            </colgroup>
+                            <thead><tr><th>日期</th><th>记事内容</th><th>状态</th><th>来源</th><th>操作</th></tr></thead>
+                            <tbody id="calendar-all-notes-body"></tbody>
+                        </table>
                     </div>
                 </div>
             </div>
@@ -5368,7 +5399,7 @@
     <!-- JavaScript文件 -->
     <script src="app.js?v=20261202a"></script>
     <!-- 日历记事功能（交货日期同步） -->
-    <script src="calendar-notes.js?v=20260923a"></script>
+    <script src="calendar-notes.js?v=20261203a"></script>
     <!-- enhanced-payment.js 已并入 app.js：移除 cloneNode 破坏性替换和重复监听器注册 -->
     <!-- 云存储文件中心（共享模块，三应用通用）：全局搜索 + 跨应用同步 -->
     <script>

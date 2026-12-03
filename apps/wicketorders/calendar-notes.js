@@ -86,15 +86,20 @@
 #calendarTab .calendar-day.selected { background: #2563eb; color: white; }
 #calendarTab .calendar-day.today { border: 2px solid #2563eb; }
 #calendarTab .calendar-day.has-note::after {
-    content: '';
+    content: attr(data-count);
     position: absolute;
-    bottom: 3px;
+    bottom: 1px;
     left: 50%;
     transform: translateX(-50%);
-    width: 6px;
-    height: 6px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
     background: #dc2626;
-    border-radius: 50%;
+    color: #fff;
+    border-radius: 8px;
+    font-size: 10px;
+    line-height: 16px;
 }
 #calendarTab .calendar-day.other-month { color: #ccc; background: #f9f9f9; }
 #calendarTab .cal-input-column h3 {
@@ -142,6 +147,25 @@
 #calendarTab .cal-btn-save:hover { background: #047857; }
 #calendarTab .cal-btn-del { background: #dc2626; }
 #calendarTab .cal-btn-del:hover { background: #b91c1c; }
+#calendarTab .cal-btn:disabled { opacity: .45; cursor: not-allowed; }
+#calendarTab .note-selection-hint {
+    min-height: 20px;
+    margin-top: 10px;
+    color: #6b7280;
+    font-size: 12px;
+    line-height: 1.6;
+}
+#calendarTab .note-selection-hint.active { color: #b45309; }
+#calendarTab .calendar-today-btn {
+    margin-left: 8px;
+    padding: 5px 10px;
+    border: 1px solid #bfdbfe;
+    border-radius: 5px;
+    background: #eff6ff;
+    color: #2563eb;
+    cursor: pointer;
+    font-size: 12px;
+}
 #calendarTab .cal-list-column h3 {
     color: #2563eb;
     margin-bottom: 12px;
@@ -169,6 +193,9 @@
     overflow-y: auto;
 }
 #calendarTab .note-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
     background: #f9fafb;
     padding: 10px 12px;
     border-radius: 5px;
@@ -177,8 +204,9 @@
     cursor: pointer;
     transition: all 0.2s;
     font-size: 13px;
-    word-break: break-all;
 }
+#calendarTab .note-item-content { flex: 1; min-width: 0; word-break: break-word; white-space: pre-wrap; }
+#calendarTab .note-check { flex: 0 0 auto; margin: 2px 0 0; cursor: pointer; }
 #calendarTab .note-item:hover { background: #eff6ff; }
 #calendarTab .note-item.completed {
     text-decoration: line-through;
@@ -195,7 +223,91 @@
     color: #9ca3af;
     margin-right: 8px;
 }
-#calendarTab .note-empty { color: #9ca3af; font-size: 13px; }
+#calendarTab .note-empty { color: #9ca3af; font-size: 13px; padding: 12px 0; }
+#calendarTab .cal-all-notes {
+    margin-top: 16px;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    background: #fff;
+    overflow: hidden;
+}
+#calendarTab .cal-all-notes-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #e5e7eb;
+    background: #f8fafc;
+}
+#calendarTab .cal-all-notes-header h3 { margin: 0 0 4px; color: #1f2937; font-size: 16px; }
+#calendarTab .cal-all-count { color: #6b7280; font-size: 12px; }
+#calendarTab .cal-all-tools { display: flex; gap: 8px; align-items: center; }
+#calendarTab .cal-all-tools .search-input { width: 240px; padding: 7px 10px; }
+#calendarTab .cal-all-status {
+    height: 34px;
+    padding: 0 8px;
+    border: 1px solid #d1d5db;
+    border-radius: 7px;
+    background: #fff;
+    color: #374151;
+}
+#calendarTab .cal-all-table-wrap { max-height: 460px; overflow: auto; }
+#calendarTab .cal-all-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+#calendarTab .cal-all-table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 10px 12px;
+    background: #f8fafc;
+    color: #4b5563;
+    border-bottom: 1px solid #e5e7eb;
+    text-align: left;
+    font-size: 12px;
+}
+#calendarTab .cal-all-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #f0f1f3;
+    color: #374151;
+    font-size: 13px;
+    vertical-align: top;
+}
+#calendarTab .cal-all-table tbody tr:hover td { background: #f8fbff; }
+#calendarTab .cal-all-table tbody tr.selected td { background: #fffbeb; }
+#calendarTab .cal-all-table .all-note-content { white-space: pre-wrap; word-break: break-word; }
+#calendarTab .cal-all-table .completed-text { color: #9ca3af; text-decoration: line-through; }
+#calendarTab .cal-status-badge, #calendarTab .cal-source-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 10px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+#calendarTab .cal-status-pending { background: #fff7ed; color: #c2410c; }
+#calendarTab .cal-status-done { background: #ecfdf5; color: #047857; }
+#calendarTab .cal-source-badge { margin-top: 5px; background: #eff6ff; color: #2563eb; }
+#calendarTab .cal-row-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+#calendarTab .cal-row-btn {
+    padding: 4px 7px;
+    border: 1px solid #d1d5db;
+    border-radius: 4px;
+    background: #fff;
+    color: #374151;
+    cursor: pointer;
+    font-size: 12px;
+    white-space: nowrap;
+}
+#calendarTab .cal-row-btn:hover { border-color: #2563eb; color: #2563eb; }
+#calendarTab .cal-row-btn.danger:hover { border-color: #dc2626; color: #dc2626; }
+#calendarTab .cal-all-empty { padding: 30px; text-align: center; color: #9ca3af; }
+@media (max-width: 1100px) {
+    #calendarTab .cal-three-column { flex-wrap: wrap; overflow: visible; }
+    #calendarTab .cal-column, #calendarTab .cal-input-column { flex: 1 1 300px; }
+    #calendarTab .cal-list-column { flex: 1 1 100%; border-top: 1px solid #e5e7eb; }
+    #calendarTab .cal-all-notes-header { align-items: flex-start; flex-direction: column; }
+    #calendarTab .cal-all-tools { width: 100%; }
+    #calendarTab .cal-all-tools .search-input { flex: 1; width: auto; }
+}
 `;
     var styleEl = document.createElement('style');
     styleEl.setAttribute('data-calendar-notes', '1');
@@ -207,16 +319,16 @@
     var currentCalendarDate = new Date();
     var selectedCalendarDate = null;
     var selectedNoteIndex = -1;
+    var selectedNoteDate = null; // 与索引共同定位，避免不同日期的同序号记事串选
     var calendarNotesCache = {};
-    var clickTimer = null;
 
     function getCalendarNotes() {
         try {
             var stored = localStorage.getItem(STORAGE_KEY);
-            if (stored) {
-                calendarNotesCache = JSON.parse(stored) || {};
-            }
+            var parsed = stored ? JSON.parse(stored) : {};
+            calendarNotesCache = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
         } catch (e) {
+            calendarNotesCache = {};
             console.error('读取日历记事失败:', e);
         }
         return calendarNotesCache;
@@ -226,9 +338,11 @@
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
             calendarNotesCache = notes;
+            return true;
         } catch (e) {
             console.error('保存日历记事失败:', e);
             calNotify('保存失败，请检查浏览器存储设置', 'error');
+            return false;
         }
     }
 
@@ -242,6 +356,17 @@
 
     function pad2(n) { return String(n).padStart(2, '0'); }
     function fmtDate(y, m, d) { return y + '-' + pad2(m) + '-' + pad2(d); }
+    function todayString() {
+        var d = new Date();
+        return fmtDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    }
+    function clearNoteSelection() {
+        selectedNoteIndex = -1;
+        selectedNoteDate = null;
+    }
+    function isNoteSelected(dateStr, index) {
+        return selectedNoteDate === dateStr && selectedNoteIndex === index;
+    }
 
     /* ==================== 日历渲染 ==================== */
     function renderCalendar() {
@@ -258,8 +383,7 @@
         var startDay = firstDay.getDay();
 
         var notes = getCalendarNotes();
-        var today = new Date();
-        var todayStr = fmtDate(today.getFullYear(), today.getMonth() + 1, today.getDate());
+        var todayStr = todayString();
 
         var html = '';
 
@@ -277,7 +401,8 @@
             if (hasNote) classes += ' has-note';
             if (dateStr === todayStr) classes += ' today';
             if (selectedCalendarDate === dateStr) classes += ' selected';
-            html += '<div class="' + classes + '" onclick="CalendarNotes.selectDate(\'' + dateStr + '\')">' + day + '</div>';
+            var count = hasNote ? notes[dateStr].length : 0;
+            html += '<div class="' + classes + '" data-count="' + count + '" title="' + dateStr + (count ? '，' + count + ' 条记事' : '') + '" onclick="CalendarNotes.selectDate(\'' + dateStr + '\')">' + day + '</div>';
         }
 
         // 下月补格（补满 6 行 42 格）
@@ -307,34 +432,86 @@
         return typeof note === 'string' ? false : !!note.completed;
     }
 
+    function updateSelectionHint() {
+        var hint = document.getElementById('calendar-selection-hint');
+        var delBtn = document.getElementById('calendar-delete-btn');
+        var hasSelection = !!selectedNoteDate && selectedNoteIndex >= 0;
+        if (hint) {
+            hint.textContent = hasSelection
+                ? '已选中 ' + selectedNoteDate + ' 的第 ' + (selectedNoteIndex + 1) + ' 条记事，再次单击可取消选择。'
+                : '单击记事可选中；勾选左侧复选框可切换完成状态。';
+            hint.className = 'note-selection-hint' + (hasSelection ? ' active' : '');
+        }
+        if (delBtn) delBtn.disabled = !hasSelection;
+    }
+
+    function noteItemHtml(note, dateStr, index) {
+        var completed = noteCompleted(note);
+        var cls = 'note-item' + (completed ? ' completed' : '') + (isNoteSelected(dateStr, index) ? ' selected' : '');
+        var content = noteContent(note);
+        return '<div class="' + cls + '" onclick="CalendarNotes.handleClick(\'' + dateStr + '\',' + index + ')">' +
+            '<input type="checkbox" class="note-check" title="标记完成 / 取消完成"' + (completed ? ' checked' : '') +
+                ' onclick="CalendarNotes.toggleCompleted(event,\'' + dateStr + '\',' + index + ')">' +
+            '<span class="note-item-content" title="' + escapeHtml(content) + '">' + escapeHtml(content) + '</span></div>';
+    }
+
     function renderDayNotes(dateStr) {
         var listEl = document.getElementById('calendar-notes-list');
-        var notes = getCalendarNotes();
-        var dateNotes = (notes && notes[dateStr]) || [];
-
-        document.getElementById('note-date-title').textContent = dateStr + ' 的记事';
-        document.getElementById('calendar-note-input').value = '';
-
-        var html = '';
-        if (Array.isArray(dateNotes) && dateNotes.length > 0) {
-            dateNotes.forEach(function (note, index) {
-                var cls = 'note-item';
-                if (noteCompleted(note)) cls += ' completed';
-                if (index === selectedNoteIndex) cls += ' selected';
-                html += '<div class="' + cls + '" onclick="CalendarNotes.handleClick(\'' + dateStr + '\',' + index + ')">' +
-                    escapeHtml(noteContent(note)) + '</div>';
-            });
-        } else {
-            html = '<p class="note-empty">暂无记事</p>';
+        var titleEl = document.getElementById('note-date-title');
+        if (!listEl || !titleEl) return;
+        if (!dateStr) {
+            titleEl.textContent = '选择日期查看/添加记事';
+            listEl.innerHTML = '<p class="note-empty">请先在左侧选择日期</p>';
+            updateSelectionHint();
+            return;
         }
-        listEl.innerHTML = html;
+
+        var notes = getCalendarNotes();
+        var dateNotes = Array.isArray(notes[dateStr]) ? notes[dateStr] : [];
+        titleEl.textContent = dateStr + ' 的记事（' + dateNotes.length + ' 条）';
+
+        var searchEl = document.getElementById('calendar-note-search');
+        var keyword = searchEl ? (searchEl.value || '').toLowerCase().trim() : '';
+        var html = '';
+        dateNotes.forEach(function (note, index) {
+            if (keyword && noteContent(note).toLowerCase().indexOf(keyword) === -1) return;
+            html += noteItemHtml(note, dateStr, index);
+        });
+        listEl.innerHTML = html || '<p class="note-empty">' + (keyword ? '当天暂无匹配的记事' : '当天暂无记事') + '</p>';
+        updateSelectionHint();
     }
 
     function selectDate(dateStr) {
+        var changed = selectedCalendarDate !== dateStr;
         selectedCalendarDate = dateStr;
-        selectedNoteIndex = -1;
+        clearNoteSelection();
+        if (changed) {
+            var input = document.getElementById('calendar-note-input');
+            if (input) input.value = '';
+        }
         renderCalendar();
         renderDayNotes(dateStr);
+        renderAllNotes();
+    }
+
+    function goToday() {
+        currentCalendarDate = new Date();
+        selectDate(todayString());
+    }
+
+    function locateNote(dateStr, index) {
+        var parts = String(dateStr).split('-').map(Number);
+        if (parts.length === 3 && parts.every(function (n) { return !isNaN(n); })) {
+            currentCalendarDate = new Date(parts[0], parts[1] - 1, parts[2]);
+        }
+        selectedCalendarDate = dateStr;
+        selectedNoteDate = dateStr;
+        selectedNoteIndex = index;
+        renderCalendar();
+        renderDayNotes(dateStr);
+        renderAllNotes();
+        var titleEl = document.getElementById('note-date-title');
+        if (titleEl && titleEl.scrollIntoView) titleEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
     function escapeHtml(str) {
@@ -343,45 +520,34 @@
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
-    /* 单击：标记完成；双击：选中待删 */
+    /* 单击选中 / 再单击取消；完成状态由复选框独立控制，不再依赖双击。 */
     function handleClick(dateStr, index) {
-        if (selectedNoteIndex === index) {
-            selectedNoteIndex = -1;
-            renderDayNotes(dateStr);
-            return;
-        }
-        if (clickTimer) {
-            clearTimeout(clickTimer);
-            clickTimer = null;
-            selectForDelete(dateStr, index);
+        selectedCalendarDate = dateStr;
+        if (isNoteSelected(dateStr, index)) {
+            clearNoteSelection();
         } else {
-            clickTimer = setTimeout(function () {
-                clickTimer = null;
-                toggleCompleted(dateStr, index);
-            }, 350);
+            selectedNoteDate = dateStr;
+            selectedNoteIndex = index;
         }
+        renderDayNotes(dateStr);
+        renderAllNotes();
     }
 
-    function toggleCompleted(dateStr, index) {
+    function toggleCompleted(event, dateStr, index) {
+        if (event && event.stopPropagation) event.stopPropagation();
         var notes = getCalendarNotes();
-        if (!notes[dateStr] || !Array.isArray(notes[dateStr])) return;
+        if (!Array.isArray(notes[dateStr])) return;
         var note = notes[dateStr][index];
-        if (!note) return;
+        if (note == null) return;
         if (typeof note === 'string') {
             notes[dateStr][index] = { content: note, completed: true };
         } else {
             note.completed = !note.completed;
         }
-        saveCalendarNotes(notes);
-        renderDayNotes(dateStr);
+        if (!saveCalendarNotes(notes)) return;
+        if (selectedCalendarDate) renderDayNotes(selectedCalendarDate);
         renderCalendar();
-    }
-
-    function selectForDelete(dateStr, index) {
-        selectedCalendarDate = dateStr;
-        selectedNoteIndex = index;
-        renderDayNotes(dateStr);
-        calNotify('已选中记事，点击“删除记事”按钮删除', 'info');
+        renderAllNotes();
     }
 
     function saveNote() {
@@ -390,72 +556,146 @@
             return;
         }
         var input = document.getElementById('calendar-note-input');
-        var content = input.value.trim();
+        var content = input ? input.value.trim() : '';
         if (!content) {
             calNotify('请输入记事内容', 'warning');
             return;
         }
         var notes = getCalendarNotes();
-        if (!notes[selectedCalendarDate] || !Array.isArray(notes[selectedCalendarDate])) {
-            notes[selectedCalendarDate] = [];
-        }
+        if (!Array.isArray(notes[selectedCalendarDate])) notes[selectedCalendarDate] = [];
         notes[selectedCalendarDate].push({ content: content, completed: false });
-        saveCalendarNotes(notes);
+        if (!saveCalendarNotes(notes)) return;
         input.value = '';
+        clearNoteSelection();
         renderDayNotes(selectedCalendarDate);
         renderCalendar();
+        renderAllNotes();
         calNotify('记事保存成功', 'success');
     }
 
     function deleteNote() {
-        if (!selectedCalendarDate) {
+        var dateStr = selectedNoteDate || selectedCalendarDate;
+        if (!dateStr) {
             calNotify('请先选择日期', 'warning');
             return;
         }
-        if (selectedNoteIndex === -1) {
-            calNotify('请先选中要删除的记事', 'warning');
+        if (!selectedNoteDate || selectedNoteIndex < 0) {
+            calNotify('请先单击选中要删除的记事', 'warning');
             return;
         }
         var notes = getCalendarNotes();
-        if (!notes[selectedCalendarDate] || !Array.isArray(notes[selectedCalendarDate])) return;
-        notes[selectedCalendarDate].splice(selectedNoteIndex, 1);
-        if (notes[selectedCalendarDate].length === 0) delete notes[selectedCalendarDate];
-        saveCalendarNotes(notes);
-        selectedNoteIndex = -1;
+        var dateNotes = notes[dateStr];
+        if (!Array.isArray(dateNotes) || selectedNoteIndex >= dateNotes.length) {
+            clearNoteSelection();
+            renderDayNotes(selectedCalendarDate);
+            calNotify('该记事已不存在，列表已刷新', 'warning');
+            return;
+        }
+
+        dateNotes.splice(selectedNoteIndex, 1);
+        if (dateNotes.length === 0) delete notes[dateStr];
+        if (!saveCalendarNotes(notes)) return;
+        clearNoteSelection();
+        if (!selectedCalendarDate) selectedCalendarDate = dateStr;
         renderDayNotes(selectedCalendarDate);
         renderCalendar();
+        renderAllNotes();
         calNotify('记事已删除', 'success');
     }
 
+    function deleteNoteAt(event, dateStr, index) {
+        if (event && event.stopPropagation) event.stopPropagation();
+        selectedNoteDate = dateStr;
+        selectedNoteIndex = index;
+        deleteNote();
+    }
+
+    function handleInputKeydown(event) {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+            event.preventDefault();
+            saveNote();
+        }
+    }
+
     function filterNotes() {
-        var keyword = (document.getElementById('calendar-note-search').value || '').toLowerCase().trim();
+        renderDayNotes(selectedCalendarDate);
+    }
+
+    function weekdayLabel(dateStr) {
+        var parts = String(dateStr).split('-').map(Number);
+        if (parts.length !== 3 || parts.some(isNaN)) return '';
+        return '周' + '日一二三四五六'[new Date(parts[0], parts[1] - 1, parts[2]).getDay()];
+    }
+
+    function collectAllNotes() {
         var notes = getCalendarNotes();
         var all = [];
-
-        var dates = selectedCalendarDate ? [selectedCalendarDate] : Object.keys(notes);
-        dates.forEach(function (dateStr) {
+        Object.keys(notes).forEach(function (dateStr) {
             if (!Array.isArray(notes[dateStr])) return;
             notes[dateStr].forEach(function (note, index) {
-                all.push({ date: dateStr, content: noteContent(note), completed: noteCompleted(note), originalIndex: index });
+                all.push({
+                    date: dateStr,
+                    index: index,
+                    content: noteContent(note),
+                    completed: noteCompleted(note),
+                    source: note && typeof note === 'object' ? note.source : '',
+                    orderNo: note && typeof note === 'object' ? (note.orderNo || '') : ''
+                });
             });
         });
+        all.sort(function (a, b) {
+            return a.date === b.date ? a.index - b.index : b.date.localeCompare(a.date);
+        });
+        return all;
+    }
 
-        if (keyword) {
-            all = all.filter(function (n) { return n.content.toLowerCase().indexOf(keyword) !== -1; });
+    function renderAllNotes() {
+        var body = document.getElementById('calendar-all-notes-body');
+        if (!body) return;
+        var searchEl = document.getElementById('calendar-all-search');
+        var statusEl = document.getElementById('calendar-all-status');
+        var keyword = searchEl ? (searchEl.value || '').toLowerCase().trim() : '';
+        var status = statusEl ? statusEl.value : '';
+        var all = collectAllNotes();
+        var filtered = all.filter(function (n) {
+            if (status === 'pending' && n.completed) return false;
+            if (status === 'completed' && !n.completed) return false;
+            if (keyword) {
+                var text = (n.date + ' ' + n.content + ' ' + n.orderNo).toLowerCase();
+                if (text.indexOf(keyword) === -1) return false;
+            }
+            return true;
+        });
+
+        var countEl = document.getElementById('calendar-all-count');
+        if (countEl) {
+            var pending = all.filter(function (n) { return !n.completed; }).length;
+            countEl.textContent = '共 ' + all.length + ' 条 · 未完成 ' + pending + ' 条' +
+                (filtered.length !== all.length ? ' · 当前显示 ' + filtered.length + ' 条' : '');
         }
 
-        var html = '';
-        if (all.length > 0) {
-            all.forEach(function (n) {
-                var cls = 'note-item';
-                if (n.completed) cls += ' completed';
-                html += '<div class="' + cls + '" onclick="CalendarNotes.handleClick(\'' + n.date + '\',' + n.originalIndex + ')">' +
-                    '<span class="note-date-tag">' + n.date + '</span>' + escapeHtml(n.content) + '</div>';
-            });
-        } else {
-            html = '<p class="note-empty">' + (keyword ? '暂无匹配的记事' : '暂无记事') + '</p>';
+        body.innerHTML = filtered.map(function (n) {
+            var contentClass = 'all-note-content' + (n.completed ? ' completed-text' : '');
+            var sourceText = n.source === 'order' ? '订单交货' : '手动记事';
+            return '<tr' + (isNoteSelected(n.date, n.index) ? ' class="selected"' : '') + '>' +
+                '<td style="white-space:nowrap">' + escapeHtml(n.date) + '<br><span style="color:#9ca3af;font-size:11px">' + weekdayLabel(n.date) + '</span></td>' +
+                '<td><div class="' + contentClass + '" title="' + escapeHtml(n.content) + '">' + escapeHtml(n.content) + '</div></td>' +
+                '<td><span class="cal-status-badge ' + (n.completed ? 'cal-status-done' : 'cal-status-pending') + '">' + (n.completed ? '已完成' : '未完成') + '</span></td>' +
+                '<td><span class="cal-source-badge">' + sourceText + '</span></td>' +
+                '<td><div class="cal-row-actions">' +
+                    '<button type="button" class="cal-row-btn" onclick="CalendarNotes.locateNote(\'' + n.date + '\',' + n.index + ')">定位</button>' +
+                    '<button type="button" class="cal-row-btn" onclick="CalendarNotes.toggleCompleted(event,\'' + n.date + '\',' + n.index + ')">' + (n.completed ? '恢复' : '完成') + '</button>' +
+                    '<button type="button" class="cal-row-btn danger" onclick="CalendarNotes.deleteNoteAt(event,\'' + n.date + '\',' + n.index + ')">删除</button>' +
+                '</div></td></tr>';
+        }).join('');
+        if (!filtered.length) {
+            body.innerHTML = '<tr><td colspan="5" class="cal-all-empty">' +
+                (all.length ? '没有符合筛选条件的记事' : '暂无记事，可先在上方选择日期并添加') + '</td></tr>';
         }
-        document.getElementById('calendar-notes-list').innerHTML = html;
+    }
+
+    function filterAllNotes() {
+        renderAllNotes();
     }
 
     /* ==================== 订单交货日期同步 ====================
@@ -495,13 +735,22 @@
         });
         saveCalendarNotes(notes);
 
-        // 若日历当前可见则刷新
+        // 若日历当前可见则刷新；订单同步可能改变记事索引，清除旧选择避免误删。
+        clearNoteSelection();
         var tab = document.getElementById('calendarTab');
         if (tab && !tab.classList.contains('hidden')) {
             renderCalendar();
             if (selectedCalendarDate) renderDayNotes(selectedCalendarDate);
+            renderAllNotes();
         }
         return true;
+    }
+
+    function refreshFromExternalChange() {
+        calendarNotesCache = {};
+        renderCalendar();
+        if (selectedCalendarDate) renderDayNotes(selectedCalendarDate);
+        renderAllNotes();
     }
 
     /* ==================== 对外接口 ==================== */
@@ -509,17 +758,37 @@
         render: renderCalendar,
         prevMonth: prevMonth,
         nextMonth: nextMonth,
+        goToday: goToday,
         selectDate: selectDate,
+        locateNote: locateNote,
         saveNote: saveNote,
         deleteNote: deleteNote,
+        deleteNoteAt: deleteNoteAt,
         handleClick: handleClick,
+        toggleCompleted: toggleCompleted,
+        handleInputKeydown: handleInputKeydown,
         filterNotes: filterNotes,
+        filterAllNotes: filterAllNotes,
+        renderAllNotes: renderAllNotes,
         upsertOrderDeliveryNote: upsertOrderDeliveryNote
     };
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', renderCalendar);
-    } else {
+    function initCalendarNotes() {
+        selectedCalendarDate = todayString();
         renderCalendar();
+        renderDayNotes(selectedCalendarDate);
+        renderAllNotes();
     }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initCalendarNotes);
+    } else {
+        initCalendarNotes();
+    }
+
+    // 同源其他标签页或云端同步更新后，日历、当日记事和全部列表保持一致。
+    window.addEventListener('storage', function (event) {
+        if (event.key === STORAGE_KEY) refreshFromExternalChange();
+    });
+    window.addEventListener('cloud-data-updated', refreshFromExternalChange);
 })();
