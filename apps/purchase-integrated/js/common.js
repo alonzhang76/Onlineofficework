@@ -1096,6 +1096,18 @@ function isFrozenOrder(o) {
     (o.orderDate || '') >= FROZEN_START && (o.orderDate || '') <= FROZEN_END;
 }
 function isFrozenContract(cno) { return !!cno && frozenContractSet().has(String(cno)); }
+/* 发票关联合同：优先报销侧 project 字段（提交时写入合同号），否则用采购本地发票反查。
+   原先仅定义在 payment.html，dashboard 等页面调用 isFrozenInvoice 时因找不到该函数
+   抛 ReferenceError 导致整页空白；此处提供公共实现（payment.html 同名实现会覆盖，行为一致）。 */
+function contractsOf(localInvs, invNo, project) {
+  const out = [];
+  splitMulti(project).forEach(c => { if (c && out.indexOf(c) < 0) out.push(c); });
+  if (!out.length) {
+    const v = (localInvs || []).find(x => x.invoiceNumber === invNo);
+    splitMulti(v && v.contractNumber).forEach(c => { if (c && out.indexOf(c) < 0) out.push(c); });
+  }
+  return out;
+}
 function isFrozenPayment(p) {
   const cs = splitMulti((p && (p.project || p.contractNumber)) || '');
   return cs.length > 0 && cs.every(c => isFrozenContract(c));
