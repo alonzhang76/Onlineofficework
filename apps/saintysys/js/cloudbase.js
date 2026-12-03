@@ -584,6 +584,7 @@ function mapUser(raw) {
     id: id,
     sub: id,
     email: email,
+    username: username,
     phone: raw.phone || raw.phoneNumber || "",
     is_anonymous: isAnon,
     user_metadata: meta,
