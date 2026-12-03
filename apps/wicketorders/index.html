@@ -1931,6 +1931,7 @@
                                 <li><strong>删除记事</strong>：选中后点击红色按钮</li>
                                 <li><strong>快捷保存</strong>：编辑内容后按 Ctrl + Enter</li>
                                 <li>新建订单后，交货日期会自动同步到日历</li>
+                                <li>出口管理存在相同订单号后，交货记事自动完成；绿色边框表示已出货，并显示原交期、实际出货日期及提前/延期天数</li>
                             </ul>
                         </div>
                         <div class="note-input-area">
@@ -1970,9 +1971,9 @@
                     <div class="cal-all-table-wrap">
                         <table class="cal-all-table">
                             <colgroup>
-                                <col style="width:130px"><col><col style="width:90px"><col style="width:100px"><col style="width:190px">
+                                <col style="width:130px"><col><col style="width:145px"><col style="width:90px"><col style="width:100px"><col style="width:190px">
                             </colgroup>
-                            <thead><tr><th>日期</th><th>记事内容</th><th>状态</th><th>来源</th><th>操作</th></tr></thead>
+                            <thead><tr><th>日期 / 原交期</th><th>记事内容</th><th>实际出货</th><th>状态</th><th>来源</th><th>操作</th></tr></thead>
                             <tbody id="calendar-all-notes-body"></tbody>
                         </table>
                     </div>
@@ -5399,7 +5400,7 @@
     <!-- JavaScript文件 -->
     <script src="app.js?v=20261202a"></script>
     <!-- 日历记事功能（交货日期同步） -->
-    <script src="calendar-notes.js?v=20261203a"></script>
+    <script src="calendar-notes.js?v=20261203b"></script>
     <!-- enhanced-payment.js 已并入 app.js：移除 cloneNode 破坏性替换和重复监听器注册 -->
     <!-- 云存储文件中心（共享模块，三应用通用）：全局搜索 + 跨应用同步 -->
     <script>

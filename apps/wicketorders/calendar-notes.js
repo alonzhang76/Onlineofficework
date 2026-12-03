@@ -209,11 +209,38 @@
 #calendarTab .note-check { flex: 0 0 auto; margin: 2px 0 0; cursor: pointer; }
 #calendarTab .note-item:hover { background: #eff6ff; }
 #calendarTab .note-item.completed {
-    text-decoration: line-through;
     color: #9ca3af;
     border-left-color: #d1d5db;
     background: #f9f9f9;
 }
+#calendarTab .note-item.completed .note-item-content { text-decoration: line-through; }
+#calendarTab .calendar-day.has-shipped-note { box-shadow: inset 0 0 0 2px #22c55e; }
+#calendarTab .note-item.shipped { border-left-color: #16a34a; background: #f0fdf4; }
+#calendarTab .note-item.shipped .note-item-content { color: #166534; text-decoration: none; }
+#calendarTab .note-item.shipped.selected { background: #fef3c7; }
+#calendarTab .note-item-body { flex: 1; min-width: 0; }
+#calendarTab .note-shipment-info {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    margin-top: 7px;
+    color: #4b5563;
+    font-size: 11px;
+    line-height: 1.5;
+}
+#calendarTab .cal-timing-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 9px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+#calendarTab .cal-timing-early, #calendarTab .cal-timing-on-time { background: #dcfce7; color: #15803d; }
+#calendarTab .cal-timing-late { background: #ffedd5; color: #c2410c; }
+#calendarTab .cal-all-table .shipped-text { color: #166534; text-decoration: none; }
+#calendarTab .cal-actual-date { color: #166534; font-weight: 600; white-space: nowrap; }
+#calendarTab .cal-shipment-count { margin-top: 4px; color: #6b7280; font-size: 11px; }
 #calendarTab .note-item.selected {
     border-left-color: #dc2626;
     background: #fef3c7;
@@ -368,6 +395,67 @@
         return selectedNoteDate === dateStr && selectedNoteIndex === index;
     }
 
+    function normalizeDate(value) {
+        var match = String(value == null ? '' : value).trim().match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+        return match ? fmtDate(Number(match[1]), Number(match[2]), Number(match[3])) : '';
+    }
+
+    /* 出口记录的订单号可能为中英文逗号分隔的多个订单；多次出货取最早日期。 */
+    function buildShipmentMap(exportRecords) {
+        var records = exportRecords;
+        if (!Array.isArray(records)) {
+            try { records = JSON.parse(localStorage.getItem('exportRecords') || '[]'); }
+            catch (e) { records = []; }
+        }
+        var map = {};
+        records.forEach(function (record) {
+            if (!record) return;
+            var actualDate = normalizeDate(record.exportDate || record.shipDate);
+            String(record.orderNo == null ? '' : record.orderNo).split(/[,，]/).forEach(function (part) {
+                var orderNo = part.trim();
+                if (!orderNo) return;
+                if (!map[orderNo]) map[orderNo] = { actualShipDate: '', count: 0 };
+                map[orderNo].count++;
+                if (actualDate && (!map[orderNo].actualShipDate || actualDate < map[orderNo].actualShipDate)) {
+                    map[orderNo].actualShipDate = actualDate;
+                }
+            });
+        });
+        return map;
+    }
+
+    function shipmentInfo(note, dateStr) {
+        var original = normalizeDate(note.originalDeliveryDate) || dateStr;
+        var actual = normalizeDate(note.actualShipDate);
+        var info = { original: original, actual: actual, timingText: '', timingClass: '', count: Number(note.shipmentCount) || 0 };
+        if (!actual) return info;
+        var from = original.split('-').map(Number);
+        var to = actual.split('-').map(Number);
+        var days = Math.round((Date.UTC(to[0], to[1] - 1, to[2]) - Date.UTC(from[0], from[1] - 1, from[2])) / 86400000);
+        if (days > 0) {
+            info.timingText = '延期 ' + days + ' 天';
+            info.timingClass = 'cal-timing-late';
+        } else if (days < 0) {
+            info.timingText = '提前 ' + Math.abs(days) + ' 天';
+            info.timingClass = 'cal-timing-early';
+        } else {
+            info.timingText = '按期出货';
+            info.timingClass = 'cal-timing-on-time';
+        }
+        return info;
+    }
+
+    function shipmentInfoHtml(note, dateStr) {
+        if (!note || note.source !== 'order') return '';
+        var info = shipmentInfo(note, dateStr);
+        var actualText = info.actual || (note.completed ? '未记录' : '待出货');
+        return '<span class="note-shipment-info">' +
+            '<span>原交期：' + escapeHtml(info.original) + '</span>' +
+            '<span>实际出货：' + escapeHtml(actualText) + (info.count > 1 ? '（共 ' + info.count + ' 次）' : '') + '</span>' +
+            (info.timingText ? '<span class="cal-timing-badge ' + info.timingClass + '">' + info.timingText + '</span>' : '') +
+            '</span>';
+    }
+
     /* ==================== 日历渲染 ==================== */
     function renderCalendar() {
         var titleEl = document.getElementById('calendar-title');
@@ -399,6 +487,9 @@
             var hasNote = notes[dateStr] && notes[dateStr].length > 0;
             var classes = 'calendar-day';
             if (hasNote) classes += ' has-note';
+            if (hasNote && notes[dateStr].some(function (n) { return n && n.source === 'order' && n.actualShipDate; })) {
+                classes += ' has-shipped-note';
+            }
             if (dateStr === todayStr) classes += ' today';
             if (selectedCalendarDate === dateStr) classes += ' selected';
             var count = hasNote ? notes[dateStr].length : 0;
@@ -447,12 +538,14 @@
 
     function noteItemHtml(note, dateStr, index) {
         var completed = noteCompleted(note);
-        var cls = 'note-item' + (completed ? ' completed' : '') + (isNoteSelected(dateStr, index) ? ' selected' : '');
+        var shipped = note && note.source === 'order' && !!normalizeDate(note.actualShipDate);
+        var cls = 'note-item' + (completed ? ' completed' : '') + (shipped ? ' shipped' : '') + (isNoteSelected(dateStr, index) ? ' selected' : '');
         var content = noteContent(note);
         return '<div class="' + cls + '" onclick="CalendarNotes.handleClick(\'' + dateStr + '\',' + index + ')">' +
             '<input type="checkbox" class="note-check" title="标记完成 / 取消完成"' + (completed ? ' checked' : '') +
                 ' onclick="CalendarNotes.toggleCompleted(event,\'' + dateStr + '\',' + index + ')">' +
-            '<span class="note-item-content" title="' + escapeHtml(content) + '">' + escapeHtml(content) + '</span></div>';
+            '<span class="note-item-body"><span class="note-item-content" title="' + escapeHtml(content) + '">' + escapeHtml(content) + '</span>' +
+            shipmentInfoHtml(note, dateStr) + '</span></div>';
     }
 
     function renderDayNotes(dateStr) {
@@ -539,6 +632,11 @@
         if (!Array.isArray(notes[dateStr])) return;
         var note = notes[dateStr][index];
         if (note == null) return;
+        if (note.completedBy === 'export' && note.completed) {
+            calNotify('该交货记事由出口记录自动完成；如需恢复，请先删除对应出口记录', 'warning');
+            if (selectedCalendarDate) renderDayNotes(selectedCalendarDate);
+            return;
+        }
         if (typeof note === 'string') {
             notes[dateStr][index] = { content: note, completed: true };
         } else {
@@ -639,7 +737,9 @@
                     content: noteContent(note),
                     completed: noteCompleted(note),
                     source: note && typeof note === 'object' ? note.source : '',
-                    orderNo: note && typeof note === 'object' ? (note.orderNo || '') : ''
+                    orderNo: note && typeof note === 'object' ? (note.orderNo || '') : '',
+                    actualShipDate: note && typeof note === 'object' ? (note.actualShipDate || '') : '',
+                    shipment: note && typeof note === 'object' && note.source === 'order' ? shipmentInfo(note, dateStr) : null
                 });
             });
         });
@@ -661,7 +761,7 @@
             if (status === 'pending' && n.completed) return false;
             if (status === 'completed' && !n.completed) return false;
             if (keyword) {
-                var text = (n.date + ' ' + n.content + ' ' + n.orderNo).toLowerCase();
+                var text = (n.date + ' ' + n.actualShipDate + ' ' + n.content + ' ' + n.orderNo).toLowerCase();
                 if (text.indexOf(keyword) === -1) return false;
             }
             return true;
@@ -675,11 +775,21 @@
         }
 
         body.innerHTML = filtered.map(function (n) {
-            var contentClass = 'all-note-content' + (n.completed ? ' completed-text' : '');
+            var shipped = n.shipment && n.shipment.actual;
+            var contentClass = 'all-note-content' + (n.completed ? (shipped ? ' shipped-text' : ' completed-text') : '');
             var sourceText = n.source === 'order' ? '订单交货' : '手动记事';
+            var actualHtml = '<span style="color:#d1d5db">—</span>';
+            if (n.shipment) {
+                actualHtml = n.shipment.actual
+                    ? '<div class="cal-actual-date">' + escapeHtml(n.shipment.actual) + '</div>' +
+                      '<span class="cal-timing-badge ' + n.shipment.timingClass + '">' + n.shipment.timingText + '</span>' +
+                      (n.shipment.count > 1 ? '<div class="cal-shipment-count">共 ' + n.shipment.count + ' 次出货</div>' : '')
+                    : '<span style="color:#9ca3af">' + (n.completed ? '未记录' : '待出货') + '</span>';
+            }
             return '<tr' + (isNoteSelected(n.date, n.index) ? ' class="selected"' : '') + '>' +
                 '<td style="white-space:nowrap">' + escapeHtml(n.date) + '<br><span style="color:#9ca3af;font-size:11px">' + weekdayLabel(n.date) + '</span></td>' +
                 '<td><div class="' + contentClass + '" title="' + escapeHtml(n.content) + '">' + escapeHtml(n.content) + '</div></td>' +
+                '<td>' + actualHtml + '</td>' +
                 '<td><span class="cal-status-badge ' + (n.completed ? 'cal-status-done' : 'cal-status-pending') + '">' + (n.completed ? '已完成' : '未完成') + '</span></td>' +
                 '<td><span class="cal-source-badge">' + sourceText + '</span></td>' +
                 '<td><div class="cal-row-actions">' +
@@ -689,13 +799,82 @@
                 '</div></td></tr>';
         }).join('');
         if (!filtered.length) {
-            body.innerHTML = '<tr><td colspan="5" class="cal-all-empty">' +
+            body.innerHTML = '<tr><td colspan="6" class="cal-all-empty">' +
                 (all.length ? '没有符合筛选条件的记事' : '暂无记事，可先在上方选择日期并添加') + '</td></tr>';
         }
     }
 
     function filterAllNotes() {
         renderAllNotes();
+    }
+
+    function refreshNoteViews() {
+        renderCalendar();
+        if (selectedCalendarDate) renderDayNotes(selectedCalendarDate);
+        renderAllNotes();
+    }
+
+    /* ==================== 出口出货 → 日历交货记事同步 ====================
+     * 出口管理中存在相同订单号即视为已出货；原交期保留在原日期，不移动记事。
+     * 删除出口记录时，仅回滚由出口记录自动完成的记事，不覆盖用户手动完成状态。
+     */
+    function syncExportShipments(exportRecords, skipRender) {
+        var notes = getCalendarNotes();
+        var shipments = buildShipmentMap(exportRecords);
+        var changed = false;
+
+        Object.keys(notes).forEach(function (dateStr) {
+            if (!Array.isArray(notes[dateStr])) return;
+            notes[dateStr].forEach(function (note) {
+                if (!note || typeof note !== 'object' || note.source !== 'order' || !note.orderNo) return;
+                var orderNo = String(note.orderNo).trim();
+                var shipment = shipments[orderNo];
+                var original = normalizeDate(note.originalDeliveryDate) || dateStr;
+                if (note.originalDeliveryDate !== original) {
+                    note.originalDeliveryDate = original;
+                    changed = true;
+                }
+
+                if (shipment) {
+                    if (note.completed !== true) {
+                        note.completed = true;
+                        note.completedBy = 'export';
+                        changed = true;
+                    }
+                    var actual = shipment.actualShipDate || '';
+                    if (actual) {
+                        if (note.actualShipDate !== actual) {
+                            note.actualShipDate = actual;
+                            changed = true;
+                        }
+                    } else if (note.actualShipDate) {
+                        delete note.actualShipDate;
+                        changed = true;
+                    }
+                    if (note.shipmentCount !== shipment.count) {
+                        note.shipmentCount = shipment.count;
+                        changed = true;
+                    }
+                } else {
+                    if (note.completedBy === 'export') {
+                        note.completed = false;
+                        delete note.completedBy;
+                        changed = true;
+                    }
+                    if (note.actualShipDate) {
+                        delete note.actualShipDate;
+                        changed = true;
+                    }
+                    if (note.shipmentCount) {
+                        delete note.shipmentCount;
+                        changed = true;
+                    }
+                }
+            });
+        });
+
+        if (changed && saveCalendarNotes(notes) && !skipRender) refreshNoteViews();
+        return changed;
     }
 
     /* ==================== 订单交货日期同步 ====================
@@ -706,14 +885,19 @@
      */
     function upsertOrderDeliveryNote(orderNo, customer, deliveryDate) {
         if (!orderNo) return false;
+        orderNo = String(orderNo).trim();
         var notes = getCalendarNotes();
         if (!notes || typeof notes !== 'object') notes = {};
+        var existingNote = null;
 
-        // 清除该订单旧的交货记事（可能位于其他日期）
+        // 清除旧日期上的该订单记事，但保留完成状态、实际出货日期等业务数据。
         Object.keys(notes).forEach(function (dateStr) {
             if (!Array.isArray(notes[dateStr])) return;
+            notes[dateStr].forEach(function (n) {
+                if (!existingNote && n && n.source === 'order' && String(n.orderNo) === orderNo) existingNote = n;
+            });
             notes[dateStr] = notes[dateStr].filter(function (n) {
-                return !(n && n.source === 'order' && n.orderNo === orderNo);
+                return !(n && n.source === 'order' && String(n.orderNo) === orderNo);
             });
             if (notes[dateStr].length === 0) delete notes[dateStr];
         });
@@ -724,33 +908,28 @@
         }
 
         var content = '📦【交货】' + (customer ? customer + ' ' : '') + orderNo;
-        if (!notes[deliveryDate] || !Array.isArray(notes[deliveryDate])) {
-            notes[deliveryDate] = [];
-        }
-        notes[deliveryDate].push({
-            content: content,
-            completed: false,
-            source: 'order',
-            orderNo: orderNo
-        });
-        saveCalendarNotes(notes);
+        if (!Array.isArray(notes[deliveryDate])) notes[deliveryDate] = [];
+        var note = existingNote && typeof existingNote === 'object' ? existingNote : { completed: false };
+        note.content = content;
+        note.source = 'order';
+        note.orderNo = orderNo;
+        note.originalDeliveryDate = deliveryDate;
+        if (typeof note.completed !== 'boolean') note.completed = false;
+        notes[deliveryDate].push(note);
+        if (!saveCalendarNotes(notes)) return false;
 
-        // 若日历当前可见则刷新；订单同步可能改变记事索引，清除旧选择避免误删。
+        // 已存在出口记录的订单，即使先建订单后补出口记录，也会立即恢复完成状态。
+        syncExportShipments(null, true);
         clearNoteSelection();
         var tab = document.getElementById('calendarTab');
-        if (tab && !tab.classList.contains('hidden')) {
-            renderCalendar();
-            if (selectedCalendarDate) renderDayNotes(selectedCalendarDate);
-            renderAllNotes();
-        }
+        if (tab && !tab.classList.contains('hidden')) refreshNoteViews();
         return true;
     }
 
     function refreshFromExternalChange() {
         calendarNotesCache = {};
-        renderCalendar();
-        if (selectedCalendarDate) renderDayNotes(selectedCalendarDate);
-        renderAllNotes();
+        syncExportShipments(null, true);
+        refreshNoteViews();
     }
 
     /* ==================== 对外接口 ==================== */
@@ -770,14 +949,14 @@
         filterNotes: filterNotes,
         filterAllNotes: filterAllNotes,
         renderAllNotes: renderAllNotes,
+        syncExportShipments: syncExportShipments,
         upsertOrderDeliveryNote: upsertOrderDeliveryNote
     };
 
     function initCalendarNotes() {
         selectedCalendarDate = todayString();
-        renderCalendar();
-        renderDayNotes(selectedCalendarDate);
-        renderAllNotes();
+        syncExportShipments(null, true);
+        refreshNoteViews();
     }
 
     if (document.readyState === 'loading') {
@@ -788,7 +967,7 @@
 
     // 同源其他标签页或云端同步更新后，日历、当日记事和全部列表保持一致。
     window.addEventListener('storage', function (event) {
-        if (event.key === STORAGE_KEY) refreshFromExternalChange();
+        if (event.key === STORAGE_KEY || event.key === 'exportRecords') refreshFromExternalChange();
     });
     window.addEventListener('cloud-data-updated', refreshFromExternalChange);
 })();

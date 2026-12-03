@@ -31,6 +31,10 @@ const storage = {
     // 设置出口记录
     set exportRecords(records) {
         localStorage.setItem('exportRecords', JSON.stringify(records));
+        // 新增、编辑、删除、导入出口记录统一经过此入口，同步完成对应日历交货记事。
+        if (window.CalendarNotes && typeof window.CalendarNotes.syncExportShipments === 'function') {
+            window.CalendarNotes.syncExportShipments(records);
+        }
     },
 
     // 获取收汇记录
@@ -5069,6 +5073,10 @@ function searchOrdersInTable(searchTerm) {
 function searchExportTable(searchTerm) {
     // 获取所有出口记录
     const allExportRecords = storage.getExportRecords();
+    // 检索到出口订单时，同步完成日历中的对应交货记事（幂等，无变化时不写入）。
+    if (window.CalendarNotes && typeof window.CalendarNotes.syncExportShipments === 'function') {
+        window.CalendarNotes.syncExportShipments(allExportRecords);
+    }
     
     // 如果搜索词为空，显示所有记录
     if (!searchTerm.trim()) {
@@ -5166,6 +5174,9 @@ function searchExportRecords() {
     
     // 获取所有出口记录和发票记录
     const allExportRecords = storage.getExportRecords();
+    if (window.CalendarNotes && typeof window.CalendarNotes.syncExportShipments === 'function') {
+        window.CalendarNotes.syncExportShipments(allExportRecords);
+    }
     const invoiceRecords = storage.getInvoiceRecords();
     const orderRecords = storage.getOrderRecords();
 
