@@ -1146,6 +1146,13 @@
   function syncToCloud(key, value) {
     recentWrites[key] = Date.now();
 
+    // 首次云端加载完成前禁止上传空值：新设备/清缓存后本地为空，
+    // 若此时自动上传空数组会把云端已有数据清空。
+    if (isEmptyValue(value) && !initialLoadDone) {
+      console.warn('[CloudbaseSync] 跳过空值上传（云端尚未加载完成，防止误清空）:', key);
+      return;
+    }
+
     if (!sb || !initialized) {
       pendingWrites[key] = { value: value, ts: Date.now() };
       notifyStatus('pending');
@@ -1617,6 +1624,7 @@
 
     // 空库保护：本地一个非 skip key 都没有时禁止上传
     var keysToUpload = [];
+    var emptySkipped = [];
     try {
       for (var i = 0; i < localStorage.length; i++) {
         var nativeKey = localStorage.key(i);
@@ -1634,6 +1642,15 @@
         if (shouldSkip(key)) continue;
         var raw = nativeGet(nativeKey);
         if (raw === null || raw === undefined || raw === '') continue;
+        // 逐键空值保护：本机该键为空（空数组/空对象），而云端已有非空数据时跳过，
+        // 避免新设备/清缓存后的空库点一次"上传云端"就把云端数据清空。
+        var localVal;
+        try { localVal = JSON.parse(raw); } catch (e) { localVal = raw; }
+        if (isEmptyValue(localVal) && cloudCounts && (cloudCounts[key] || 0) > 0) {
+          console.warn('[CloudbaseSync] 跳过空值上传（云端已有 ' + cloudCounts[key] + ' 条，防止误清空）:', key);
+          emptySkipped.push(key);
+          continue;
+        }
         keysToUpload.push({ key: key, raw: raw });
       }
     } catch (e) {
@@ -1769,10 +1786,13 @@
       // 手动上传成功 → 清除导入保护期，恢复正常云端同步
       clearImportProtection();
       resumeCloudWrites(); // 上传成功后恢复云端同步
-      return { ok: true, uploaded: okCount, failed: 0 };
+      if (emptySkipped.length) {
+        console.warn('[CloudbaseSync] 以下键本机为空但云端有数据，已跳过上传以免误清空:', emptySkipped.join(', '));
+      }
+      return { ok: true, uploaded: okCount, failed: 0, emptySkipped: emptySkipped };
     }
     notifyStatus('error');
-    return { ok: false, uploaded: okCount, failed: failCount };
+    return { ok: false, uploaded: okCount, failed: failCount, emptySkipped: emptySkipped };
   }
 
   // ===== 手动下载：对比本地与云端版本，返回对比结果供 UI 提示用户选择 =====
