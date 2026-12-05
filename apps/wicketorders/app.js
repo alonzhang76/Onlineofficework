@@ -35,6 +35,8 @@ const storage = {
         if (window.CalendarNotes && typeof window.CalendarNotes.syncExportShipments === 'function') {
             window.CalendarNotes.syncExportShipments(records);
         }
+        // 同步已出货订单号到计件工资（wage）的订单管理。
+        scheduleWageShippedSync(records);
     },
 
     // 获取收汇记录
@@ -223,6 +225,73 @@ const storage = {
         });
     }
 };
+
+// ===== 出口订单号同步到 wage 订单管理 =====
+// 出口记录「订单号」支持一个或英文/中文逗号分隔的多个订单号，表示这些订单已出货。
+// 拆分为去重列表推送到云端专用键，wage 侧轮询后把对应订单状态显示为「已出货」。
+// 必须等云端初始数据应用后再推送，避免本机空数据覆盖云端已出货记录。
+const WAGE_SHIPPED_SYNC_KEY = 'wage_order_shipped_sync';
+let wageShippedPushTimer = null;
+let wageShippedPushQueue = Promise.resolve();
+let wageShippedSyncReady = false;
+
+function collectExportedOrderNos(records) {
+    const set = new Set();
+    (Array.isArray(records) ? records : []).forEach(record => {
+        const raw = record && record.orderNo != null ? String(record.orderNo) : '';
+        raw.split(/[,，]/).forEach(no => {
+            const value = no.trim();
+            if (value) set.add(value);
+        });
+    });
+    return Array.from(set);
+}
+
+function scheduleWageShippedSync(records) {
+    if (!wageShippedSyncReady) return;
+    clearTimeout(wageShippedPushTimer);
+    wageShippedPushTimer = setTimeout(() => pushWageShippedSync(records), 800);
+}
+
+function pushWageShippedSync(records) {
+    const orderNos = collectExportedOrderNos(records);
+    const payload = {
+        app: 'wicketorders', type: 'shippedOrders',
+        updatedAt: new Date().toISOString(), orderNos: orderNos
+    };
+    wageShippedPushQueue = wageShippedPushQueue.catch(() => {}).then(async () => {
+        let sb = null;
+        for (let i = 0; i < 75; i++) {
+            if (window.supabase && window.supabase.auth) { sb = window.supabase; break; }
+            await new Promise(res => setTimeout(res, 200));
+        }
+        if (!sb) throw new Error('云端未就绪');
+        let user = null;
+        try { const ud = await sb.auth.getUser(); user = ud && ud.data ? ud.data.user : null; } catch (e) {}
+        const res = await sb.from('app_data_store').upsert({
+            store_key: WAGE_SHIPPED_SYNC_KEY, payload: payload,
+            updated_at: new Date().toISOString(), user_id: user ? user.id : null
+        }, { onConflict: 'store_key' });
+        if (res && res.error) throw res.error;
+    }).catch(e => console.warn('推送已出货订单号到 wage 失败:', e));
+    return wageShippedPushQueue;
+}
+
+// 云端初始数据应用后再推送；未配置云同步时兜底使用本机数据。
+window.addEventListener('cloud-data-updated', function (event) {
+    if (event && event.detail && event.detail.initial && !wageShippedSyncReady) {
+        wageShippedSyncReady = true;
+        scheduleWageShippedSync(storage.getExportRecords());
+    }
+});
+document.addEventListener('DOMContentLoaded', function () {
+    setTimeout(function () {
+        if (!wageShippedSyncReady) {
+            wageShippedSyncReady = true;
+            scheduleWageShippedSync(storage.getExportRecords());
+        }
+    }, 8000);
+});
 
 // 分页管理类
 class Pagination {

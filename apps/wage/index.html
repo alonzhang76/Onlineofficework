@@ -240,6 +240,7 @@ table.data-table .col-actions button { margin-right: 4px; }
 .badge-inactive { background: var(--danger-light); color: var(--danger); }
 .badge-warn { background: #fef3c7; color: #d97706; }
 .badge-info { background: #dbeafe; color: #2563eb; }
+.badge-shipped { background: var(--success); color: #fff; }
 
 /* Toast */
 .toast {
@@ -681,6 +682,10 @@ table.data-table .del-btn:hover { background: var(--danger); color: #fff; }
               <label>结束日期</label>
               <input type="date" class="form-control" id="queryEndDate">
             </div>
+            <div class="form-group" style="flex-direction:row;gap:8px;">
+              <button class="btn btn-sm btn-outline" onclick="setQueryMonthRange('prev')" title="查询上一个自然月">上月</button>
+              <button class="btn btn-sm btn-outline" onclick="setQueryMonthRange('current')" title="查询当前自然月">当月</button>
+            </div>
             <div class="form-group">
               <label>员工</label>
               <select class="form-control" id="queryEmployee"><option value="">全部</option></select>
@@ -840,7 +845,6 @@ table.data-table .del-btn:hover { background: var(--danger); color: #fff; }
           <div class="inner-tab" data-stat="orderProcess">订单工序统计</div>
           <div class="inner-tab" data-stat="orderStat">订单统计</div>
           <div class="inner-tab" data-stat="trend">月度趋势</div>
-          <div class="inner-tab" data-stat="matrix">员工×工序矩阵</div>
         </div>
         <div class="card">
           <div class="filter-bar">
@@ -1634,13 +1638,18 @@ const UI = {
       try { renderMonthlySummary(); } catch(e) { console.warn('[UI.init] renderMonthlySummary:', e); }
       // 确保 datalist 在所有数据加载后被刷新
       try { getActiveOrderInfoDatalist(); } catch(e) { console.warn('[UI.init] getActiveOrderInfoDatalist:', e); }
-      // 拉取 salary-manage 的员工社保状态，之后定时/回到页面时刷新
+      // 拉取 salary-manage 的员工社保状态、wicketorders 的已出货订单号，之后定时/回到页面时刷新
       try { pullSalaryEmployeeSocialStatus(); } catch(e) { console.warn('[UI.init] 社保状态:', e); }
+      try { pullShippedOrdersFromWicket(); } catch(e) { console.warn('[UI.init] 已出货订单:', e); }
     }).catch(e => { console.warn('[UI.init] 云端加载失败:', e); });
 
-    setInterval(() => { if (!document.hidden) pullSalaryEmployeeSocialStatus(); }, 30000);
+    const refreshExternalStatus = () => {
+      pullSalaryEmployeeSocialStatus();
+      pullShippedOrdersFromWicket();
+    };
+    setInterval(() => { if (!document.hidden) refreshExternalStatus(); }, 30000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) pullSalaryEmployeeSocialStatus();
+      if (!document.hidden) refreshExternalStatus();
     });
   },
 
@@ -1996,7 +2005,7 @@ function getActiveOrderInfoDatalist() {
   if (!dl) return;
   // 只显示未出货且未包装结束的订单（已出货/包装结束的记录不进入下拉提示），按下单日期倒序
   // 推送自 orderschedule 的多产品订单已拆成多条 wage_orders，每行都是独立产品条目
-  const activeOrders = DB.orders.filter(o => !o.shipDate && !o.packDate)
+  const activeOrders = DB.orders.filter(o => getOrderStatus(o) !== '已出货' && !o.packDate)
     .sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
   dl.innerHTML = activeOrders.map(o => {
     const label = `${o.customer || ''} | ${o.orderNo || ''} | ${o.type || ''} | ${o.drawingNo || ''} | ${o.spec || ''} | 订单数:${o.qty || 0}`;
@@ -2390,6 +2399,22 @@ function executeQuery() {
   renderQueryResults();
 }
 
+/** 快捷设置工资汇总表的开始/结束日期：上月或当月 */
+function setQueryMonthRange(type) {
+  const now = new Date();
+  let year = now.getFullYear();
+  let month = now.getMonth() + 1;
+  if (type === 'prev') {
+    month -= 1;
+    if (month === 0) { month = 12; year -= 1; }
+  }
+  const pad = n => String(n).padStart(2, '0');
+  const lastDay = new Date(year, month, 0).getDate();
+  document.getElementById('queryStartDate').value = `${year}-${pad(month)}-01`;
+  document.getElementById('queryEndDate').value = `${year}-${pad(month)}-${pad(lastDay)}`;
+  executeQuery();
+}
+
 /** 重置工资汇总表筛选条件 */
 function resetQueryFilters() {
   ['queryStartDate', 'queryEndDate', 'queryEmployee', 'queryProcess', 'queryCustomer', 'queryOrderNo']
@@ -2681,7 +2706,7 @@ function renderMonthlySummary() {
     <table class="data-table summary-table" id="monthlyTable">
       <thead><tr>
         <th>序号</th><th>姓名</th><th>出勤天数</th><th title="已包含超产小计、奖励、罚款">基本工资</th>
-        <th>超产小计</th><th>奖励</th><th title="已从基本工资中扣除">罚款</th>
+        <th>奖励</th><th title="已从基本工资中扣除">罚款</th>
         <th>绩效奖 <span style="font-size:10px;cursor:pointer;color:var(--primary);" onclick="showDropdownManager('performance')">管理</span></th>
         <th>房贴 <span style="font-size:10px;cursor:pointer;color:var(--primary);" onclick="showDropdownManager('housing')">管理</span></th>
         <th>其它补贴</th><th>年终奖</th>
@@ -2695,7 +2720,6 @@ function renderMonthlySummary() {
           <td>${i + 1}</td><td style="font-weight:600;">${r.name}</td>
           <td>${r.attendDays}</td>
           <td style="color:var(--primary);font-weight:600;">${r.baseWage.toFixed(2)}</td>
-          <td>${r.overSubtotal.toFixed(2)}</td>
           <td>${r.reward.toFixed(2)}</td>
           <td>${r.penalty.toFixed(2)}</td>
           ${allFields.map(f => {
@@ -2708,7 +2732,6 @@ function renderMonthlySummary() {
           <td></td><td>合计</td>
           <td>-</td>
           <td>${(data.reduce((s, r) => s + r.baseWage, 0)).toFixed(2)}</td>
-          <td>${(data.reduce((s, r) => s + r.overSubtotal, 0)).toFixed(2)}</td>
           <td>${(data.reduce((s, r) => s + r.reward, 0)).toFixed(2)}</td>
           <td>${(data.reduce((s, r) => s + r.penalty, 0)).toFixed(2)}</td>
           <td>${(data.reduce((s, r) => s + r.performance, 0)).toFixed(2)}</td>
@@ -3045,12 +3068,12 @@ function exportMonthlySummary() {
   const year = document.getElementById('monthlyYear').value;
   const month = document.getElementById('monthlyMonth').value;
   const data = DB.getMonthlySummary(year, parseInt(month));
-  const headers = ['序号', '姓名', '出勤天数', '基本工资', '超产小计', '奖励', '罚款', '绩效奖', '房贴', '其它补贴', '年终奖', '代扣个人社保', '代扣公积金', '扣借款', '代扣个税', '实发工资'];
+  const headers = ['序号', '姓名', '出勤天数', '基本工资', '奖励', '罚款', '绩效奖', '房贴', '其它补贴', '年终奖', '代扣个人社保', '代扣公积金', '扣借款', '代扣个税', '实发工资'];
   const wsData = [headers];
   data.forEach((r, i) => {
-    wsData.push([i + 1, r.name, r.attendDays, r.baseWage, r.overSubtotal, r.reward, r.penalty, r.performance, r.housing, r.otherAllowance, r.yearEndBonus, r.socialInsurance, r.housingFund, r.loanDeduction, r.tax, r.total]);
+    wsData.push([i + 1, r.name, r.attendDays, r.baseWage, r.reward, r.penalty, r.performance, r.housing, r.otherAllowance, r.yearEndBonus, r.socialInsurance, r.housingFund, r.loanDeduction, r.tax, r.total]);
   });
-  wsData.push(['', '合计', '', data.reduce((s, r) => s + r.baseWage, 0), data.reduce((s, r) => s + r.overSubtotal, 0), data.reduce((s, r) => s + r.reward, 0), data.reduce((s, r) => s + r.penalty, 0), data.reduce((s, r) => s + r.performance, 0), data.reduce((s, r) => s + r.housing, 0), data.reduce((s, r) => s + r.otherAllowance, 0), data.reduce((s, r) => s + r.yearEndBonus, 0), data.reduce((s, r) => s + r.socialInsurance, 0), data.reduce((s, r) => s + r.housingFund, 0), data.reduce((s, r) => s + r.loanDeduction, 0), data.reduce((s, r) => s + r.tax, 0), data.reduce((s, r) => s + r.total, 0)]);
+  wsData.push(['', '合计', '', data.reduce((s, r) => s + r.baseWage, 0), data.reduce((s, r) => s + r.reward, 0), data.reduce((s, r) => s + r.penalty, 0), data.reduce((s, r) => s + r.performance, 0), data.reduce((s, r) => s + r.housing, 0), data.reduce((s, r) => s + r.otherAllowance, 0), data.reduce((s, r) => s + r.yearEndBonus, 0), data.reduce((s, r) => s + r.socialInsurance, 0), data.reduce((s, r) => s + r.housingFund, 0), data.reduce((s, r) => s + r.loanDeduction, 0), data.reduce((s, r) => s + r.tax, 0), data.reduce((s, r) => s + r.total, 0)]);
   const ws = XLSX.utils.aoa_to_sheet(wsData);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, `${month}月工资汇总`);
@@ -3107,6 +3130,58 @@ async function pullSalaryEmployeeSocialStatus() {
     return payload.emps.length;
   } catch (e) {
     console.warn('读取员工社保状态失败:', e);
+    return 0;
+  }
+}
+
+// ===================== 从外贸出口管理（wicketorders）读取已出货订单号 =====================
+// 出口记录「订单号」支持一个或多个（英文/中文逗号分隔），这些订单在订单管理中显示为「已出货」。
+const WAGE_SHIPPED_CACHE_KEY = 'wage_export_shipped_orders';
+const WAGE_SHIPPED_SYNC_KEY = 'wage_order_shipped_sync';
+let wageShippedOrderSet = null;
+
+function normalizeWageOrderNo(value) {
+  return String(value == null ? '' : value).trim().toUpperCase();
+}
+
+function getWageShippedOrderSet() {
+  if (wageShippedOrderSet) return wageShippedOrderSet;
+  try {
+    const list = JSON.parse(localStorage.getItem(WAGE_SHIPPED_CACHE_KEY) || '[]');
+    wageShippedOrderSet = new Set((Array.isArray(list) ? list : []).map(normalizeWageOrderNo).filter(Boolean));
+  } catch (e) {
+    wageShippedOrderSet = new Set();
+  }
+  return wageShippedOrderSet;
+}
+
+function isOrderShippedByExport(order) {
+  const orderNo = order && order.orderNo;
+  return !!(orderNo && getWageShippedOrderSet().has(normalizeWageOrderNo(orderNo)));
+}
+
+async function pullShippedOrdersFromWicket() {
+  try {
+    let sb = null;
+    for (let i = 0; i < 25; i++) {
+      if (window.supabase && window.supabase.auth) { sb = window.supabase; break; }
+      await new Promise(r => setTimeout(r, 200));
+    }
+    if (!sb) return 0;
+    const res = await sb.from('app_data_store').select('payload, updated_at').eq('id', WAGE_SHIPPED_SYNC_KEY);
+    if (res && res.error) throw res.error;
+    const payload = res && Array.isArray(res.data) && res.data.length ? res.data[0].payload : null;
+    if (!payload || payload.type !== 'shippedOrders' || !Array.isArray(payload.orderNos)) return 0;
+    const nextSet = new Set(payload.orderNos.map(normalizeWageOrderNo).filter(Boolean));
+    const before = Array.from(getWageShippedOrderSet()).sort().join('|');
+    const after = Array.from(nextSet).sort().join('|');
+    if (before === after) return 0;
+    wageShippedOrderSet = nextSet;
+    try { localStorage.setItem(WAGE_SHIPPED_CACHE_KEY, JSON.stringify(Array.from(nextSet))); } catch (e) {}
+    UI.renderOrderTable();
+    return nextSet.size;
+  } catch (e) {
+    console.warn('读取出口已出货订单号失败:', e);
     return 0;
   }
 }
@@ -3378,61 +3453,85 @@ function renderStats() {
     container.innerHTML = renderTrend(data, {totalAmount, empCount}, colors);
     return;
   }
-
-  if (DB.currentStat === 'matrix') {
-    container.innerHTML = renderMatrix(data, filters, {totalAmount}, colors);
-    return;
-  }
 }
 
 // ========== Order Statistics ==========
+// 订单数量以工资记录为准，按订单号唯一汇总，避免人工填写月产量出错。
+function buildOrderStatsFromRecords(year) {
+  const norm = v => String(v == null ? '' : v).trim();
+  const orderMeta = {};
+  (DB.orders || []).forEach(o => {
+    const key = norm(o.orderNo);
+    if (key && !orderMeta[key]) orderMeta[key] = o;
+  });
+
+  const monthTotals = new Array(13).fill(0);
+  const typeMap = {}, drawingMap = {}, customerMap = {}, orderMap = {};
+  const orderYears = {}, orderQtyAll = {};
+
+  (DB.records || []).forEach(r => {
+    const orderNo = norm(r.orderNo);
+    if (!orderNo || !r.date) return;
+    const date = String(r.date);
+    const y = parseInt(date.substring(0, 4), 10);
+    const m = parseInt(date.substring(5, 7), 10);
+    if (!y || !m) return;
+    const qty = parseFloat(r.quantity) || 0;
+
+    if (!orderYears[orderNo]) orderYears[orderNo] = new Set();
+    orderYears[orderNo].add(y);
+    orderQtyAll[orderNo] = (orderQtyAll[orderNo] || 0) + qty;
+    if (y !== year) return;
+
+    monthTotals[m] += qty;
+    const meta = orderMeta[orderNo] || {};
+    const type = meta.type || '未分类';
+    const drawing = meta.drawingNo || '无图号';
+    const customer = meta.customer || r.customer || '未知客户';
+
+    if (!typeMap[type]) typeMap[type] = new Array(13).fill(0);
+    typeMap[type][m] += qty;
+    if (!drawingMap[drawing]) drawingMap[drawing] = new Array(13).fill(0);
+    drawingMap[drawing][m] += qty;
+    if (!customerMap[customer]) customerMap[customer] = new Array(13).fill(0);
+    customerMap[customer][m] += qty;
+    if (!orderMap[orderNo]) orderMap[orderNo] = { orderNo, customer, type, arr: new Array(13).fill(0) };
+    orderMap[orderNo].arr[m] += qty;
+  });
+
+  const yearTotal = monthTotals.slice(1).reduce((s, v) => s + v, 0);
+  const yearOrders = Object.keys(orderMap);
+  const crossYear = Object.keys(orderYears)
+    .filter(no => orderYears[no].size > 1 && orderYears[no].has(year))
+    .map(no => ({
+      orderNo: no,
+      years: Array.from(orderYears[no]).sort(),
+      yearQty: orderMap[no] ? orderMap[no].arr.slice(1).reduce((s, v) => s + v, 0) : 0,
+      totalQty: orderQtyAll[no] || 0,
+      customer: (orderMap[no] && orderMap[no].customer) || (orderMeta[no] && orderMeta[no].customer) || ''
+    }))
+    .sort((a, b) => a.orderNo.localeCompare(b.orderNo));
+
+  return { year, monthTotals, typeMap, drawingMap, customerMap, orderMap, yearOrders, yearTotal, crossYear };
+}
+
 function renderOrderStats(colors) {
   const yearSel = document.getElementById('orderStatYear');
   const year = yearSel ? parseInt(yearSel.value) : new Date().getFullYear();
-  const allOrders = DB.orders || [];
-  const orders = allOrders.filter(o => {
-    if (!o.orderDate) return false;
-    const y = parseInt(o.orderDate.substring(0, 4));
-    return y === year;
-  });
-  if (orders.length === 0) {
-    return `<div class="card"><div class="empty-state">${year}年暂无订单数据</div></div>`;
+  const stats = buildOrderStatsFromRecords(year);
+  const { monthTotals, typeMap, drawingMap, customerMap, orderMap, yearOrders, yearTotal, crossYear } = stats;
+  if (yearOrders.length === 0) {
+    return `<div class="card"><div class="empty-state">${year}年暂无工资记录，无法统计订单数量</div></div>`;
   }
 
   const months = [];
   for (let m = 1; m <= 12; m++) months.push(m);
-
-  const monthTotals = new Array(13).fill(0);
-  const typeMap = {};
-  const drawingMap = {};
-  const customerMap = {};
-
-  orders.forEach(o => {
-    for (let m = 1; m <= 12; m++) {
-      const v = parseInt(o['m' + m]) || 0;
-      if (v === 0) continue;
-      monthTotals[m] += v;
-
-      const type = o.type || '未分类';
-      if (!typeMap[type]) typeMap[type] = new Array(13).fill(0);
-      typeMap[type][m] += v;
-
-      const dwg = o.drawingNo || '无图号';
-      if (!drawingMap[dwg]) drawingMap[dwg] = new Array(13).fill(0);
-      drawingMap[dwg][m] += v;
-
-      const cust = o.customer || '未知客户';
-      if (!customerMap[cust]) customerMap[cust] = new Array(13).fill(0);
-      customerMap[cust][m] += v;
-    }
-  });
-
-  const yearTotal = monthTotals.slice(1).reduce((s, v) => s + v, 0);
   const maxMonthVal = Math.max(...monthTotals.slice(1), 1);
 
   let kpiHtml = `
     <div class="stats-grid">
-      <div class="stat-card"><div class="stat-label">年度总产出</div><div class="stat-value">${yearTotal}</div><div class="stat-sub">${year}年</div></div>
+      <div class="stat-card"><div class="stat-label">年度总产出</div><div class="stat-value">${yearTotal}</div><div class="stat-sub">${year}年（按工资记录）</div></div>
+      <div class="stat-card stat-success"><div class="stat-label">订单号数</div><div class="stat-value">${yearOrders.length}</div><div class="stat-sub">按订单号唯一</div></div>
       <div class="stat-card stat-success"><div class="stat-label">炉架类型数</div><div class="stat-value">${Object.keys(typeMap).length}</div><div class="stat-sub">不同类型</div></div>
       <div class="stat-card stat-warn"><div class="stat-label">图纸号数</div><div class="stat-value">${Object.keys(drawingMap).length}</div><div class="stat-sub">不同图号</div></div>
       <div class="stat-card"><div class="stat-label">客户数</div><div class="stat-value">${Object.keys(customerMap).length}</div><div class="stat-sub">不同客户</div></div>
@@ -3492,7 +3591,44 @@ function renderOrderStats(colors) {
       </div>`;
   };
 
-  return kpiHtml + monthlyHtml +
+  const sumArr = arr => arr.slice(1).reduce((s, v) => s + v, 0);
+  const crossSet = new Set(crossYear.map(c => c.orderNo));
+  const orderEntries = Object.values(orderMap).sort((a, b) => sumArr(b.arr) - sumArr(a.arr));
+  const orderRows = orderEntries.map(o => {
+    const total = sumArr(o.arr);
+    const crossBadge = crossSet.has(o.orderNo) ? ' <span style="display:inline-block;padding:1px 6px;border-radius:8px;font-size:10px;background:#fef3c7;color:#b45309;">跨年</span>' : '';
+    const cells = months.map(m => `<td style="text-align:center;">${o.arr[m] > 0 ? o.arr[m] : '-'}</td>`).join('');
+    return `<tr><td style="font-weight:600;">${o.orderNo}${crossBadge}</td><td>${o.customer || '-'}</td><td>${o.type || '-'}</td>${cells}<td style="text-align:center;font-weight:600;color:var(--primary);">${total}</td></tr>`;
+  }).join('');
+  const orderTotalRow = `<tr style="background:var(--primary-light);"><td style="font-weight:700;">合计</td><td colspan="2"></td>${months.map(m => `<td style="text-align:center;font-weight:600;">${monthTotals[m] || '-'}</td>`).join('')}<td style="text-align:center;font-weight:700;color:var(--danger);">${yearTotal}</td></tr>`;
+  const orderTableHtml = `
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-title">按订单号产出统计（按工资记录汇总）</div>
+      <div class="table-wrap">
+        <table class="data-table summary-table" style="font-size:12px;">
+          <thead><tr><th style="width:130px;">订单号</th><th>客户</th><th>类型</th>${monthHeader}<th style="text-align:center;">合计</th></tr></thead>
+          <tbody>${orderRows}${orderTotalRow}</tbody>
+        </table>
+      </div>
+    </div>`;
+
+  const crossNoticeHtml = crossYear.length ? `
+    <div class="card" style="margin-bottom:16px;border-left:4px solid var(--warning);">
+      <div class="card-title" style="color:var(--warning);">跨年度订单提示（${crossYear.length} 个）</div>
+      <div style="font-size:12px;color:var(--text-light);margin-bottom:8px;">以下订单号在多个年度都有工资记录，数量已按年度分别统计，请核对订单归属年度。</div>
+      <div class="table-wrap">
+        <table class="data-table" style="font-size:12px;">
+          <thead><tr><th>订单号</th><th>客户</th><th>跨年度</th><th style="text-align:center;">${year}年数量</th><th style="text-align:center;">全部年度数量</th></tr></thead>
+          <tbody>${crossYear.map(c => `<tr>
+            <td style="font-weight:600;">${c.orderNo}</td><td>${c.customer || '-'}</td>
+            <td><span style="display:inline-block;padding:1px 8px;border-radius:8px;font-size:11px;background:#fef3c7;color:#b45309;">${c.years.join(' → ')}</span></td>
+            <td style="text-align:center;">${c.yearQty}</td><td style="text-align:center;">${c.totalQty}</td>
+          </tr>`).join('')}</tbody>
+        </table>
+      </div>
+    </div>` : '';
+
+  return kpiHtml + crossNoticeHtml + monthlyHtml + orderTableHtml +
     buildTable('按炉架类型产出统计', typeMap, 0) +
     buildTable('按图纸号产出统计', drawingMap, 2) +
     buildTable('按客户产出统计', customerMap, 4);
@@ -4365,16 +4501,6 @@ function exportStats() {
     const total = statsData.reduce((s, r) => s + r.totalAmount, 0);
     statsData.forEach((r, i) => wsData.push([i+1, r.name, r.totalAmount.toFixed(2), r.quantity, r.count, (r.totalAmount/total*100).toFixed(1)+'%']));
     wsData.push(['合计', '', total.toFixed(2), statsData.reduce((s,r)=>s+r.quantity,0), statsData.reduce((s,r)=>s+r.count,0), '100%']);
-  } else if (stats === 'matrix') {
-    const { empNames, procNames, matrix } = DB.getStatsMatrix(filters);
-    wsData = [['员工', ...procNames, '合计']];
-    empNames.forEach(e => {
-      let row = [e];
-      let rowTotal = 0;
-      procNames.forEach(p => { rowTotal += matrix[e][p]; row.push(matrix[e][p]); });
-      row.push(rowTotal);
-      wsData.push(row);
-    });
   } else {
     wsData = [['日期', '姓名', '工序', '单价', '数量', '金额', '客户', '订单号', '备注']];
     data.forEach(r => wsData.push([r.date, r.employee, r.process, r.unitPrice, r.quantity, r.totalAmount, r.customer, r.orderNo, r.notes]));
@@ -4389,32 +4515,12 @@ function exportStats() {
 function exportOrderStats() {
   const yearSel = document.getElementById('orderStatYear');
   const year = yearSel ? parseInt(yearSel.value) : new Date().getFullYear();
-  const orders = (DB.orders || []).filter(o => {
-    if (!o.orderDate) return false;
-    return parseInt(o.orderDate.substring(0, 4)) === year;
-  });
-  if (orders.length === 0) { UI.toast(`${year}年无订单数据`); return; }
+  const stats = buildOrderStatsFromRecords(year);
+  if (stats.yearOrders.length === 0) { UI.toast(`${year}年无工资记录可统计`); return; }
+  const { monthTotals, typeMap, drawingMap, customerMap, orderMap, yearTotal, crossYear } = stats;
 
   const months = [];
   for (let m = 1; m <= 12; m++) months.push(m);
-  const monthTotals = new Array(13).fill(0);
-  const typeMap = {}, drawingMap = {}, customerMap = {};
-  orders.forEach(o => {
-    for (let m = 1; m <= 12; m++) {
-      const v = parseInt(o['m' + m]) || 0;
-      if (v === 0) continue;
-      monthTotals[m] += v;
-      const t = o.type || '未分类';
-      if (!typeMap[t]) typeMap[t] = new Array(13).fill(0);
-      typeMap[t][m] += v;
-      const d = o.drawingNo || '无图号';
-      if (!drawingMap[d]) drawingMap[d] = new Array(13).fill(0);
-      drawingMap[d][m] += v;
-      const c = o.customer || '未知客户';
-      if (!customerMap[c]) customerMap[c] = new Array(13).fill(0);
-      customerMap[c][m] += v;
-    }
-  });
 
   const wb = XLSX.utils.book_new();
   const buildSheet = (title, map, hasPct) => {
@@ -4426,7 +4532,6 @@ function exportOrderStats() {
       const sumB = b[1].slice(1).reduce((s, v) => s + v, 0);
       return sumB - sumA;
     });
-    const yearTotal = monthTotals.slice(1).reduce((s, v) => s + v, 0);
     entries.forEach(([name, arr]) => {
       const sum = arr.slice(1).reduce((s, v) => s + v, 0);
       const row = [name, ...months.map(m => arr[m] || ''), sum];
@@ -4448,6 +4553,23 @@ function exportOrderStats() {
   XLSX.utils.book_append_sheet(wb, buildSheet('按炉架类型', typeMap, true), '炉架类型');
   XLSX.utils.book_append_sheet(wb, buildSheet('按图纸号', drawingMap, true), '图纸号');
   XLSX.utils.book_append_sheet(wb, buildSheet('按客户', customerMap, true), '客户');
+
+  // 按订单号唯一的数量明细，并标注跨年度订单
+  const sumArr = arr => arr.slice(1).reduce((s, v) => s + v, 0);
+  const crossSet = new Set(crossYear.map(c => c.orderNo));
+  const orderEntries = Object.values(orderMap).sort((a, b) => sumArr(b.arr) - sumArr(a.arr));
+  const orderRows = [['订单号', '客户', '类型', ...months.map(m => m + '月'), '合计', '跨年度']];
+  orderEntries.forEach(o => {
+    orderRows.push([o.orderNo, o.customer || '', o.type || '', ...months.map(m => o.arr[m] || ''), sumArr(o.arr), crossSet.has(o.orderNo) ? '是' : '']);
+  });
+  orderRows.push(['合计', '', '', ...months.map(m => monthTotals[m] || ''), yearTotal, '']);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(orderRows), '按订单号');
+
+  if (crossYear.length) {
+    const crossRows = [['订单号', '客户', '跨年度', `${year}年数量`, '全部年度数量']];
+    crossYear.forEach(c => crossRows.push([c.orderNo, c.customer || '', c.years.join(' → '), c.yearQty, c.totalQty]));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(crossRows), '跨年度订单');
+  }
 
   XLSX.writeFile(wb, `订单统计_${year}年.xlsx`);
   UI.toast(`已导出${year}年订单统计`);
@@ -4976,7 +5098,7 @@ function renderOrderTablePage() {
   if (sumEl) sumEl.textContent = `共 ${data.length} 条 | 订单数量合计：${totalQty} | 产出数量合计：${totalOutput}`;
 
   const statusBadge = (s) => {
-    const map = { '已出货': 'badge-active', '生产中': 'badge-warn', '生产结束': 'badge-info', '待生产': 'badge-inactive' };
+    const map = { '已出货': 'badge-shipped', '生产中': 'badge-warn', '生产结束': 'badge-info', '待生产': 'badge-inactive' };
     return `<span class="badge ${map[s] || 'badge-inactive'}">${s}</span>`;
   };
 
@@ -5052,7 +5174,8 @@ function refreshOrderFilters() {
 }
 
 function getOrderStatus(o) {
-  if (o.shipDate) return '已出货';
+  // 外贸出口管理已登记该订单号（可逗号分隔多个）时，同样视为已出货。
+  if (o.shipDate || isOrderShippedByExport(o)) return '已出货';
   if (o.packDate) return '生产结束';
   if (o.materialDate) return '生产中';
   return '待生产';
