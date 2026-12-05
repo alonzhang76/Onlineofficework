@@ -370,14 +370,23 @@
             calculateTotals();
         });
         
-        // 劳务税税率（默认6.72%），可在页面上手动修改，按公司+年+月保存
+        // 劳务税税率、人员固定值均可手动修改，按公司+年+月保存
         let laborTaxRate = 0.0672;
+        let personnelFixedValue = 100;
         let currentSheetKey = '';
 
         // 获取劳务税行显示标签（含税率）
         function getLaborTaxLabel() {
             const percent = (laborTaxRate * 100).toFixed(2).replace(/\.?0+$/, '');
             return `劳务税（税率：${percent}%）`;
+        }
+
+        function getPersonnelFixedLabel() {
+            return `固定值（人数×${personnelFixedValue}）`;
+        }
+
+        function isPersonnelFixedLabel(label) {
+            return String(label || '').startsWith('固定值（人数×');
         }
 
         // 计算合计的函数
@@ -508,7 +517,7 @@
                 const laborTax = totalNetSalary * laborTaxRate;
 
                 // 计算固定值
-                const fixedValue = employeeCount * 100;
+                const fixedValue = employeeCount * personnelFixedValue;
 
                 // 计算总和
                 const totalSum = totalNetSalary + laborTax + fixedValue;
@@ -539,7 +548,7 @@
                 const fixedValueRow = document.createElement('tr');
                 fixedValueRow.className = 'total-row';
                 fixedValueRow.innerHTML = `
-                    <td>固定值（人数×100）</td>
+                    <td>${getPersonnelFixedLabel()}</td>
                     <td></td>
                     <td></td>
                     <td></td>
@@ -658,7 +667,7 @@
                 // 将所有数据行的年终奖列（索引8）设为0
                 for (let i = 5; i < dataWithZeroBonus.length; i++) {
                     // 检查是否为合计行
-                    if (dataWithZeroBonus[i][0] === '合计' || String(dataWithZeroBonus[i][0]).startsWith('劳务税') || dataWithZeroBonus[i][0] === '固定值（人数×100）' || dataWithZeroBonus[i][0] === '总计') {
+                    if (dataWithZeroBonus[i][0] === '合计' || String(dataWithZeroBonus[i][0]).startsWith('劳务税') || isPersonnelFixedLabel(dataWithZeroBonus[i][0]) || dataWithZeroBonus[i][0] === '总计') {
                         continue; // 跳过合计行，后续重新计算
                     }
                     if (dataWithZeroBonus[i].length > 8) {
@@ -723,7 +732,7 @@
                 // 添加数据行（跳过表头和合计行）
                 for (let i = 5; i < originalData.length; i++) {
                     // 跳过合计行
-                    if (originalData[i][0] === '合计' || String(originalData[i][0]).startsWith('劳务税') || originalData[i][0] === '固定值（人数×100）' || originalData[i][0] === '总计') {
+                    if (originalData[i][0] === '合计' || String(originalData[i][0]).startsWith('劳务税') || isPersonnelFixedLabel(originalData[i][0]) || originalData[i][0] === '总计') {
                         continue;
                     }
                     if (originalData[i].length > 8) {
@@ -822,7 +831,7 @@
                 const row = data[i];
                 
                 // 跳过合计行（劳务税标签含税率，需用前缀匹配）
-                if (row[0] === '合计' || String(row[0]).startsWith('劳务税') || row[0] === '固定值（人数×100）' || row[0] === '总计') {
+                if (row[0] === '合计' || String(row[0]).startsWith('劳务税') || isPersonnelFixedLabel(row[0]) || row[0] === '总计') {
                     continue;
                 }
                 
@@ -906,7 +915,7 @@
                     totalRowIndex = i;
                 } else if (String(data[i][0]).startsWith('劳务税')) {
                     laborTaxRowIndex = i;
-                } else if (data[i][0] === '固定值（人数×100）') {
+                } else if (isPersonnelFixedLabel(data[i][0])) {
                     fixedValueRowIndex = i;
                 } else if (data[i][0] === '总计') {
                     totalSumRowIndex = i;
@@ -926,7 +935,7 @@
             const companyName = document.querySelector('.company-header').textContent;
             if (companyName.includes('劳务派遣')) {
                 const laborTax = totalNetSalary * laborTaxRate;
-                const fixedValue = employeeCount * 100;
+                const fixedValue = employeeCount * personnelFixedValue;
                 const totalSum = totalNetSalary + laborTax + fixedValue;
                 
                 if (laborTaxRowIndex !== -1) {
@@ -934,7 +943,7 @@
                 }
                 
                 if (fixedValueRowIndex !== -1) {
-                    data[fixedValueRowIndex] = ['固定值（人数×100）', '', '', '', '', '', '', '', '', '', '', '', '', '', fixedValue];
+                    data[fixedValueRowIndex] = [getPersonnelFixedLabel(), '', '', '', '', '', '', '', '', '', '', '', '', '', fixedValue];
                 }
                 
                 if (totalSumRowIndex !== -1) {
@@ -965,7 +974,7 @@
                 const row = data[i];
                 
                 // 跳过合计行（劳务税标签含税率，需用前缀匹配）
-                if (row[0] === '合计' || String(row[0]).startsWith('劳务税') || row[0] === '固定值（人数×100）' || row[0] === '总计') {
+                if (row[0] === '合计' || String(row[0]).startsWith('劳务税') || isPersonnelFixedLabel(row[0]) || row[0] === '总计') {
                     continue;
                 }
                 
@@ -1050,7 +1059,7 @@
                     totalRowIndex = i;
                 } else if (String(data[i][0]).startsWith('劳务税')) {
                     laborTaxRowIndex = i;
-                } else if (data[i][0] === '固定值（人数×100）') {
+                } else if (isPersonnelFixedLabel(data[i][0])) {
                     fixedValueRowIndex = i;
                 } else if (data[i][0] === '总计') {
                     totalSumRowIndex = i;
@@ -1070,7 +1079,7 @@
             const companyName = document.querySelector('.company-header').textContent;
             if (companyName.includes('劳务派遣')) {
                 const laborTax = totalNetSalary * laborTaxRate;
-                const fixedValue = employeeCount * 100;
+                const fixedValue = employeeCount * personnelFixedValue;
                 const totalSum = totalNetSalary + laborTax + fixedValue;
                 
                 if (laborTaxRowIndex !== -1) {
@@ -1078,7 +1087,7 @@
                 }
                 
                 if (fixedValueRowIndex !== -1) {
-                    data[fixedValueRowIndex] = ['固定值（人数×100）', '', '', '', '', '', '', '', '', '', '', '', '', '', fixedValue];
+                    data[fixedValueRowIndex] = [getPersonnelFixedLabel(), '', '', '', '', '', '', '', '', '', '', '', '', '', fixedValue];
                 }
                 
                 if (totalSumRowIndex !== -1) {
@@ -1421,14 +1430,20 @@
             
             console.log('最终使用的查询条件:', { year, month, company });
 
-            // 初始化劳务税税率（仅劳务派遣公司显示，按公司+年+月读取保存值）
+            // 初始化劳务税税率、人员固定值（仅劳务派遣公司显示，按公司+年+月读取保存值）
             currentSheetKey = `${company}|${year}|${month}`;
             const savedRate = parseFloat(localStorage.getItem('laborTaxRate|' + currentSheetKey));
             if (!isNaN(savedRate) && savedRate >= 0) {
                 laborTaxRate = savedRate;
             }
+            const savedFixedValue = parseFloat(localStorage.getItem('personnelFixedValue|' + currentSheetKey));
+            if (!isNaN(savedFixedValue) && savedFixedValue >= 0) {
+                personnelFixedValue = savedFixedValue;
+            }
             const rateControl = document.getElementById('laborTaxRateControl');
             const rateInput = document.getElementById('laborTaxRateInput');
+            const fixedValueControl = document.getElementById('personnelFixedValueControl');
+            const fixedValueInput = document.getElementById('personnelFixedValueInput');
             const isLaborDispatchCompany = document.querySelector('.company-header').textContent.includes('劳务派遣');
             if (rateControl && rateInput && isLaborDispatchCompany) {
                 rateControl.style.display = 'flex';
@@ -1439,6 +1454,17 @@
                     laborTaxRate = Math.min(v, 100) / 100;
                     // 按公司+年+月保存修改后的税率
                     localStorage.setItem('laborTaxRate|' + currentSheetKey, String(laborTaxRate));
+                    calculateTotals();
+                });
+            }
+            if (fixedValueControl && fixedValueInput && isLaborDispatchCompany) {
+                fixedValueControl.style.display = 'flex';
+                fixedValueInput.value = String(personnelFixedValue);
+                fixedValueInput.addEventListener('input', function() {
+                    const v = parseFloat(this.value);
+                    if (isNaN(v) || v < 0) return;
+                    personnelFixedValue = v;
+                    localStorage.setItem('personnelFixedValue|' + currentSheetKey, String(personnelFixedValue));
                     calculateTotals();
                 });
             }
@@ -1529,6 +1555,12 @@
                         <input type="number" id="laborTaxRateInput" step="0.01" min="0" max="100"
                                style="width: 72px; height: 36px; padding: 0 6px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; text-align: center;">
                         <span>%</span>
+                    </div>
+                    <div id="personnelFixedValueControl" class="no-print" style="display: none; align-items: center; gap: 6px; font-size: 14px;">
+                        <label for="personnelFixedValueInput" style="white-space: nowrap;">人员固定值</label>
+                        <input type="number" id="personnelFixedValueInput" value="100" step="0.01" min="0"
+                               style="width: 82px; height: 36px; padding: 0 6px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; text-align: center;">
+                        <span>元/人</span>
                     </div>
                     <button class="download-button no-print" onclick="exportToExcel()" style="padding: 0 16px; background-color: #4CAF50; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; position: relative; z-index: 100; height: 36px; line-height: 36px; margin-bottom: 0;">导出EXCEL</button>
                     <button class="print-button no-print" onclick="window.print()" style="padding: 0 16px; background-color: #2196F3; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; position: relative; z-index: 100; height: 36px; line-height: 36px; margin-bottom: 0;">打印</button>

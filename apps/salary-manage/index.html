@@ -13,7 +13,7 @@
     window.CLOUDBASE_APP_KEYS = ['salary_vault_v1', 'salary_query_sync_v1'];
     window.CLOUDBASE_EXCLUDE_KEYS = [
       'salaryStorage', 'salary_employees', 'salarySummaryData', 'salary_notes',
-      'laborTaxRate|*'
+      'laborTaxRate|*', 'personnelFixedValue|*'
     ];
   </script>
   <script src="../cloudbase-sync.js?v=20261203a"></script>
@@ -1142,31 +1142,33 @@
       });
     }
 
-    // 为员工创建工资表行（与左侧勾选员工时的默认值逻辑保持一致）
-    function buildSalaryRowForEmployee(employee) {
-      // 需要自动设置社保的员工名单
+    // 指定员工新建工资行时的默认值；仅用于新行，不覆盖已填写或已保存的数据。
+    const EMPLOYEE_SALARY_DEFAULTS = {
+      '胡星烨': { basicSalary: 9500, socialSecurity: 840, providentFund: 500 },
+      '陈淑敏': { basicSalary: 8000, socialSecurity: 735 },
+      '许小成': { basicSalary: 8000, socialSecurity: 840, providentFund: 500 },
+      '吴小英': { basicSalary: 8000 },
+      '朱震': { basicSalary: 17000 },
+      '杨小梅': { basicSalary: 4000 },
+      '姚亚梅': { basicSalary: 7000 },
+      '王时云': { basicSalary: 4000 },
+      '李艳': { basicSalary: 8000 },
+      '王荣嘉': { basicSalary: 8000 }
+    };
+
+    function getEmployeeSalaryDefaults(employee) {
+      const defaults = EMPLOYEE_SALARY_DEFAULTS[employee.name] || {};
       const socialSecurityEmployees = ['吴耀华', '李承武', '姚亚梅', '肖满', '张燕', '顾亚伦', '王云海', '陈凯', '梁浩杰', '吴利成', '林仕军', '于艳芳', '黄澄', '袁瑞平'];
-      // 需要自动设置房贴的员工名单
-      const housingAllowanceEmployees = ['吴耀华', '李承武', '刘跟党', '吴利成', '林仕军', '王云海', '沈月红'];
-      // 特殊员工处理：许小成
-      let socialSecurity = 0;
-      let providentFund = 0;
-      let housingAllowance = 0;
+      return {
+        basicSalary: defaults.basicSalary || 0,
+        socialSecurity: defaults.socialSecurity !== undefined ? defaults.socialSecurity : (socialSecurityEmployees.includes(employee.name) ? 519.96 : 0),
+        providentFund: defaults.providentFund || 0
+      };
+    }
 
-      if (employee.name === '许小成') {
-        socialSecurity = 840;
-        providentFund = 500;
-      } else if (socialSecurityEmployees.includes(employee.name)) {
-        socialSecurity = 519.96;
-      } else if (employee.name === '陈淑敏') {
-        socialSecurity = 735;
-      }
-
-      // 自动设置房贴
-      if (housingAllowanceEmployees.includes(employee.name)) {
-        housingAllowance = 200;
-      }
-
+    // 为员工创建工资表行
+    function buildSalaryRowForEmployee(employee) {
+      const salaryDefaults = getEmployeeSalaryDefaults(employee);
       return {
         id: employee.id,
         name: employee.name,
@@ -1175,13 +1177,13 @@
         bankCard: employee.bankCard,
         company: employee.company,
         attendanceDays: 0,
-        basicSalary: 0,
+        basicSalary: salaryDefaults.basicSalary,
         performanceBonus: 0,
         housingAllowance: 0,
         otherAllowance: 0,
         yearEndBonus: 0,
-        socialSecurity: socialSecurity,
-        providentFund: providentFund,
+        socialSecurity: salaryDefaults.socialSecurity,
+        providentFund: salaryDefaults.providentFund,
         loanDeduction: 0,
         incomeTax: 0,
         netSalary: 0,
@@ -1503,48 +1505,10 @@
       
       filteredEmployees.forEach(employee => {
         if (!salaryData.some(item => sameEmployeeIdentity(item, employee))) {
-          // 需要自动设置社保的员工名单
-          const socialSecurityEmployees = ['吴耀华', '李承武', '姚亚梅', '肖满', '张燕', '顾亚伦', '王云海', '陈凯', '梁浩杰', '吴利成', '林仕军', '于艳芳', '黄澄', '袁瑞平'];
-          // 需要自动设置房贴的员工名单
+          const row = buildSalaryRowForEmployee(employee);
           const housingAllowanceEmployees = ['吴耀华', '李承武', '刘跟党', '吴利成', '林仕军', '王云海', '沈月红'];
-          // 特殊员工处理：许小成
-          let socialSecurity = 0;
-          let providentFund = 0;
-          let housingAllowance = 0;
-          
-          if (employee.name === '许小成') {
-            socialSecurity = 840;
-            providentFund = 500;
-          } else if (socialSecurityEmployees.includes(employee.name)) {
-            socialSecurity = 519.96;
-          } else if (employee.name === '陈淑敏') {
-            socialSecurity = 735;
-          }
-          
-          // 设置房贴
-          if (housingAllowanceEmployees.includes(employee.name)) {
-            housingAllowance = 200;
-          }
-          
-          salaryData.push({
-            id: employee.id,
-            name: employee.name,
-            idCard: employee.idCard,
-            phone: employee.phone,
-            bankCard: employee.bankCard,
-            company: employee.company,
-            basicSalary: 0,
-            performanceBonus: 0,
-            housingAllowance: housingAllowance,
-            otherAllowance: 0,
-            yearEndBonus: 0,
-            socialSecurity: socialSecurity,
-            providentFund: providentFund,
-            loanDeduction: 0,
-            incomeTax: 0,
-            netSalary: 0,
-            remarks: ''
-          });
+          if (housingAllowanceEmployees.includes(employee.name)) row.housingAllowance = 200;
+          salaryData.push(row);
           hasChanges = true;
         }
       });
@@ -6022,6 +5986,7 @@
     var PWD_STORE = '__salary_vault_pwd__'; // sessionStorage 会话口令
     var PBKDF2_ITER = 200000;
     var TAX_PREFIX = 'laborTaxRate|';
+    var FIXED_VALUE_PREFIX = 'personnelFixedValue|';
 
     // 明文键：永不上云（由 CLOUDBASE_EXCLUDE_KEYS 保证）
     var PLAIN_KEYS = ['salaryStorage', 'salary_employees', 'salarySummaryData', 'salary_notes'];
@@ -6058,6 +6023,7 @@
     function isWatchedKey(key) {
       if (PLAIN_KEYS.indexOf(key) >= 0) return true;
       if (key && key.indexOf(TAX_PREFIX) === 0) return true;
+      if (key && key.indexOf(FIXED_VALUE_PREFIX) === 0) return true;
       return false;
     }
 
@@ -6068,13 +6034,17 @@
         bundle[k] = safeParse(localStorage.getItem(k), k === 'salaryStorage' ? {} : []);
       });
       var tax = {};
+      var fixedValues = {};
       for (var i = 0; i < localStorage.length; i++) {
         var lk = localStorage.key(i);
         if (lk && lk.indexOf(TAX_PREFIX) === 0) {
           tax[lk.substring(TAX_PREFIX.length)] = safeParse(localStorage.getItem(lk), null);
+        } else if (lk && lk.indexOf(FIXED_VALUE_PREFIX) === 0) {
+          fixedValues[lk.substring(FIXED_VALUE_PREFIX.length)] = safeParse(localStorage.getItem(lk), null);
         }
       }
       bundle.__tax = tax;
+      bundle.__fixedValues = fixedValues;
       return bundle;
     }
 
@@ -6098,6 +6068,18 @@
           if (lk && lk.indexOf(TAX_PREFIX) === 0 && !keep[lk]) staleTax.push(lk);
         }
         staleTax.forEach(function (lk) { localStorage.removeItem(lk); });
+        var fixedValues = bundle.__fixedValues || {};
+        var keepFixedValues = {};
+        Object.keys(fixedValues).forEach(function (key) {
+          keepFixedValues[FIXED_VALUE_PREFIX + key] = true;
+          localStorage.setItem(FIXED_VALUE_PREFIX + key, JSON.stringify(fixedValues[key]));
+        });
+        var staleFixedValues = [];
+        for (var j = 0; j < localStorage.length; j++) {
+          var fixedKey = localStorage.key(j);
+          if (fixedKey && fixedKey.indexOf(FIXED_VALUE_PREFIX) === 0 && !keepFixedValues[fixedKey]) staleFixedValues.push(fixedKey);
+        }
+        staleFixedValues.forEach(function (lk) { localStorage.removeItem(lk); });
       } finally {
         setTimeout(function () { applyingRemote = false; }, 50);
       }
