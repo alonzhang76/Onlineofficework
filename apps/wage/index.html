@@ -1188,6 +1188,17 @@ table.data-table .del-btn:hover { background: var(--danger); color: #fff; }
       <input type="file" id="hsExcelInput" accept=".xlsx,.xls" style="display:none" onchange="importHousingSocialExcel(this)">
       <button class="btn btn-sm" onclick="addHousingSocialRow()">+ 新增行</button>
       <button class="btn btn-sm" style="background:var(--success-light);color:var(--success-dark);" onclick="pickEmployeeFromMgmt()">从员工管理添加</button>
+      <span style="display:inline-flex;gap:6px;align-items:center;border-left:1px solid var(--border);padding-left:8px;">
+        <span style="font-size:12px;color:var(--text-light);">来源</span>
+        <input type="number" id="hsSrcYear" class="form-control" style="width:78px;padding:2px 6px;font-size:12px;" placeholder="年">
+        <select id="hsSrcMonth" class="form-control" style="width:68px;padding:2px 6px;font-size:12px;">
+          <option value="1">1月</option><option value="2">2月</option><option value="3">3月</option>
+          <option value="4">4月</option><option value="5">5月</option><option value="6">6月</option>
+          <option value="7">7月</option><option value="8">8月</option><option value="9">9月</option>
+          <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
+        </select>
+        <button class="btn btn-sm" onclick="copyHousingSocialFromMonth()" title="把来源年月各员工的房贴 / 代扣社保 / 代扣公积金复制到下表的对应员工">带出房贴社保公积金</button>
+      </span>
       <span style="font-size:12px;color:var(--text-light);margin-left:auto;">导入目标：<b id="hsTargetYM"></b></span>
     </div>
     <div class="table-wrap" style="max-height:50vh;overflow:auto;border:1px solid var(--border);border-radius:6px;">
@@ -2793,6 +2804,13 @@ function openHousingSocialImport() {
   const year = document.getElementById('monthlyYear').value;
   const month = document.getElementById('monthlyMonth').value;
   document.getElementById('hsTargetYM').textContent = `${year}年${month}月`;
+  // 来源年月默认取目标月的上一个月（可手动修改），便于把上月代扣社保带到本月
+  let srcYear = parseInt(year, 10), srcMonth = parseInt(month, 10) - 1;
+  if (srcMonth < 1) { srcMonth = 12; srcYear -= 1; }
+  const srcYearEl = document.getElementById('hsSrcYear');
+  const srcMonthEl = document.getElementById('hsSrcMonth');
+  if (srcYearEl) srcYearEl.value = srcYear;
+  if (srcMonthEl) srcMonthEl.value = String(srcMonth);
   // 预填充：读取当前月份已有的房贴/社保/公积金设置
   const existing = DB.adjustments.filter(a => a.year == year && a.month == month);
   hsData = existing.map(a => ({
@@ -2890,6 +2908,43 @@ function pickEmployeeFromMgmt() {
   selectable.forEach(e => hsData.push({name:e.name, housing:0, socialInsurance:0, housingFund:0}));
   renderHsTable();
   UI.toast(`已添加 ${selectable.length} 名员工，可在表格中填写金额`);
+}
+
+// 把来源年月各员工的房贴 / 代扣社保 / 代扣公积金带到当前导入表：同名员工更新，缺失的新增
+function copyHousingSocialFromMonth() {
+  const sy = parseInt(document.getElementById('hsSrcYear').value, 10);
+  const sm = parseInt(document.getElementById('hsSrcMonth').value, 10);
+  if (!sy || !sm) { UI.toast('请先选择来源年月', 'error'); return; }
+  const src = (DB.adjustments || []).filter(a => Number(a.year) === sy && Number(a.month) === sm);
+  if (!src.length) { UI.toast(`${sy}年${sm}月没有房贴社保记录`, 'error'); return; }
+  // 同一员工可能有多条记录，三项金额分别累加
+  const byName = new Map();
+  src.forEach(a => {
+    const name = String(a.employee || '').trim();
+    if (!name) return;
+    const cur = byName.get(name) || { housing: 0, socialInsurance: 0, housingFund: 0 };
+    cur.housing += parseFloat(a.housing) || 0;
+    cur.socialInsurance += parseFloat(a.socialInsurance) || 0;
+    cur.housingFund += parseFloat(a.housingFund) || 0;
+    byName.set(name, cur);
+  });
+  if (!byName.size) { UI.toast(`${sy}年${sm}月没有可复制的员工`, 'error'); return; }
+  // 先清理空占位行，避免同名匹配落空
+  hsData = hsData.filter(r => r.name || r.housing || r.socialInsurance || r.housingFund);
+  let added = 0, updated = 0;
+  byName.forEach((v, name) => {
+    const row = hsData.find(r => String(r.name || '').trim() === name);
+    if (row) {
+      row.housing = v.housing; row.socialInsurance = v.socialInsurance; row.housingFund = v.housingFund;
+      updated++;
+    } else {
+      hsData.push({ name: name, housing: v.housing, socialInsurance: v.socialInsurance, housingFund: v.housingFund });
+      added++;
+    }
+  });
+  if (!hsData.length) hsData = [{ name: '', housing: 0, socialInsurance: 0, housingFund: 0 }];
+  renderHsTable();
+  UI.toast(`已从 ${sy}年${sm}月带出房贴/社保/公积金：更新 ${updated} 人、新增 ${added} 人`);
 }
 
 function confirmHousingSocialImport() {
