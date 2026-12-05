@@ -1410,6 +1410,8 @@ const DB = {
       window.SupabaseStore.set(storeKey, this[key]);
     }
     if (key === 'orders') window.wageDataVersion = (window.wageDataVersion || 0) + 1;
+    // 员工资料保存后同步推送到 salary-manage 的专用通道，无需再推送整月汇总。
+    if (key === 'employees') syncEmployeesToSalaryManage();
   },
 
   uid() { return Date.now().toString(36) + Math.random().toString(36).substr(2, 5); },
@@ -3050,6 +3052,37 @@ function exportMonthlySummary() {
 }
 
 // ===================== 同步到工资管理系统（salary-manage） =====================
+// 员工资料独立推送：新增、编辑、删除、Excel 导入后都会经过 DB.save('employees')。
+// 队列按保存顺序写入，salary-manage 只更新已存在员工，不会因 wage 删除员工而误删工资档案。
+let wageEmployeePushQueue = Promise.resolve();
+function syncEmployeesToSalaryManage() {
+  const emps = (DB.employees || []).filter(e => e && e.name).map(e => ({
+    wageId: e.id || '', name: e.name, idCard: e.idCard || '', phone: e.phone || '',
+    bank: e.bank || '', bankCard: e.bankCard || '', hireDate: e.hireDate || '',
+    leaveDate: e.leaveDate || '', status: e.status || '1', notes: e.notes || ''
+  }));
+  const payload = { app: 'wage', type: 'employees', exportDate: new Date().toISOString(), emps: emps };
+  wageEmployeePushQueue = wageEmployeePushQueue.catch(() => {}).then(async () => {
+    let sb = null;
+    for (let i = 0; i < 75; i++) {
+      if (window.supabase && window.supabase.auth) { sb = window.supabase; break; }
+      await new Promise(res => setTimeout(res, 200));
+    }
+    if (!sb) throw new Error('云端未就绪');
+    let user = null;
+    try { const ud = await sb.auth.getUser(); user = ud && ud.data ? ud.data.user : null; } catch (e) {}
+    const { error } = await sb.from('app_data_store').upsert({
+      store_key: 'wage_employee_sync', payload: payload, updated_at: new Date().toISOString(),
+      user_id: user ? user.id : null
+    }, { onConflict: 'store_key' });
+    if (error) throw error;
+  }).catch(e => {
+    console.error('员工资料同步到工资管理失败:', e);
+    if (window.UI && UI.toast) UI.toast('员工已保存，但同步到工资管理失败：' + (e.message || e), 'error');
+  });
+  return wageEmployeePushQueue;
+}
+
 // 单向推送：把当前月度汇总写入共享云端表 wage_salary_sync，
 // salary-manage 端在「工资表填写」点「从wage同步」拉取后人工确认入库
 async function syncToSalaryManage() {
@@ -3079,7 +3112,7 @@ async function syncToSalaryManage() {
   const emps = (DB.employees || [])
     .filter(e => e && e.name && summaryNames[String(e.name).trim()])
     .map(e => ({
-      name: e.name, idCard: e.idCard || '', phone: e.phone || '',
+      wageId: e.id || '', name: e.name, idCard: e.idCard || '', phone: e.phone || '',
       bank: e.bank || '', bankCard: e.bankCard || '',
       hireDate: e.hireDate || '', leaveDate: e.leaveDate || '',
       status: e.status || '1', notes: e.notes || ''

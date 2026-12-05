@@ -1121,7 +1121,7 @@
             const headerCompanyElement = document.querySelector('.company-header');
             
             // 使用传入的公司参数，如果没有则默认使用劳务派遣公司（用于测试）
-            const company = params.company || '普利美劳务派遣';
+            const company = params.company || '普利美劳务派遣(公信)';
             
             if (headerCompanyElement) {
                 let fullCompanyName = company;
@@ -1131,7 +1131,7 @@
                     fullCompanyName = '无锡龙力印铁设备制造有限公司';
                 } else if (company === '普利美常州') {
                     fullCompanyName = '普利美（常州）环境工程科技有限公司';
-                } else if (company === '普利美劳务派遣') {
+                } else if (company === '普利美劳务派遣(公信)') {
                     fullCompanyName = '普利美（常州）环境工程科技有限公司（劳务派遣）';
                 }
                 
@@ -1364,17 +1364,18 @@
                 const employees = JSON.parse(storedEmployees);
                 if (!Array.isArray(employees) || employees.length === 0) return data;
 
-                const empById = {};
+                const empByKey = {};
                 employees.forEach(emp => {
-                    if (emp && emp.id) empById[String(emp.id)] = emp;
+                    if (emp && emp.id) empByKey[String(emp.id) + '|' + String(emp.company || '')] = emp;
                 });
 
                 let updatedCount = 0;
                 data.forEach(item => {
                     if (!item || typeof item !== 'object') return;
                     const empId = String(item.employeeId || item.id || item.工号 || '');
-                    // 优先按工号匹配；无工号时才按姓名匹配，避免误覆盖
-                    const emp = empById[empId] || (empId ? null : employees.find(e => e && e.name && String(e.name) === String(item.name || item.姓名 || '')));
+                    const company = String(item.company || item.所属公司 || '');
+                    // 工号可能跨公司重复，必须同时匹配公司；无工号时才按姓名兜底。
+                    const emp = empByKey[empId + '|' + company] || (empId ? null : employees.find(e => e && e.name && String(e.name) === String(item.name || item.姓名 || '')));
                     if (emp) {
                         if (emp.name) item.name = emp.name;
                         if (emp.idCard) item.idCard = emp.idCard;

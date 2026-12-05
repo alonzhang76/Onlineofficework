@@ -204,7 +204,7 @@
             <option value="all">全部公司</option>
             <option value="普利美常州">普利美常州</option>
             <option value="无锡龙力">无锡龙力</option>
-            <option value="普利美劳务派遣">普利美劳务派遣</option>
+            <option value="普利美劳务派遣(公信)">普利美劳务派遣(公信)</option><option value="普利美劳务派遣(雪堰)">普利美劳务派遣(雪堰)</option>
           </select>
         </div>
         
@@ -525,7 +525,7 @@
               <option value="">请选择公司</option>
               <option value="普利美常州">普利美常州</option>
               <option value="无锡龙力">无锡龙力</option>
-              <option value="普利美劳务派遣">普利美劳务派遣</option>
+              <option value="普利美劳务派遣(公信)">普利美劳务派遣(公信)</option><option value="普利美劳务派遣(雪堰)">普利美劳务派遣(雪堰)</option>
             </select>
           </div>
           <div>
@@ -748,6 +748,53 @@
     let currentCompany = 'all'; // 当前选中的公司，默认为全部
     let salaryData = [];
     let isDataModified = false; // 标记数据是否被修改
+
+    // 工号只在公司内连续编号，跨公司可能重复；所有员工/工资关联都必须同时匹配公司与工号。
+    function sameEmployeeIdentity(a, b) {
+      if (!a || !b) return false;
+      const aId = a.id !== undefined ? a.id : a.employeeId;
+      const bId = b.id !== undefined ? b.id : b.employeeId;
+      return String(aId ?? '') === String(bId ?? '') && String(a.company || '') === String(b.company || '');
+    }
+
+    function sameSummaryRecord(item, employeeId, year, month, company) {
+      const id = item && item.employeeId !== undefined ? item.employeeId : item && item.id;
+      return String(id ?? '') === String(employeeId ?? '') && item.year === year && item.month === month &&
+        (company === undefined || String(item.company || '') === String(company || ''));
+    }
+
+    // 原“普利美劳务派遣”更名为“公信”，并新增“雪堰”；历史员工及工资记录随名称一起迁移。
+    function normalizeLaborCompany(company) {
+      return company === '普利美劳务派遣' ? '普利美劳务派遣(公信)' : company;
+    }
+
+    function migrateLaborCompanyData() {
+      const migrateList = list => {
+        let changed = false;
+        if (!Array.isArray(list)) return changed;
+        list.forEach(item => {
+          if (item && item.company === '普利美劳务派遣') {
+            item.company = '普利美劳务派遣(公信)';
+            changed = true;
+          }
+        });
+        return changed;
+      };
+      if (migrateList(employees)) localStorage.setItem('salary_employees', JSON.stringify(employees));
+      let storageChanged = false;
+      Object.keys(salaryStorage).forEach(key => { if (migrateList(salaryStorage[key])) storageChanged = true; });
+      if (storageChanged) localStorage.setItem('salaryStorage', JSON.stringify(salaryStorage));
+      try {
+        const summary = JSON.parse(localStorage.getItem('salarySummaryData') || '[]');
+        if (migrateList(summary)) {
+          localStorage.setItem('salarySummaryData', JSON.stringify(summary));
+          if (paginationState && Array.isArray(paginationState.allData)) paginationState.allData = summary;
+        }
+      } catch (e) {
+        console.error('劳务派遣公司更名迁移失败:', e);
+      }
+      if (currentCompany === '普利美劳务派遣') currentCompany = '普利美劳务派遣(公信)';
+    }
 
     // DOM元素
     const employeeList = document.getElementById('employeeList');
@@ -1070,7 +1117,7 @@
       }
       
       filteredEmployees.forEach(employee => {
-        const isSelected = salaryData.some(item => item.id === employee.id);
+        const isSelected = salaryData.some(item => sameEmployeeIdentity(item, employee));
         // 生成悬停提示内容
         const tooltipContent = `身份证号: ${employee.idCard || '未填写'}\n手机号: ${employee.phone || '未填写'}`;
         
@@ -1079,7 +1126,7 @@
         li.title = tooltipContent;
         li.innerHTML = `
           <input type="checkbox" class="employee-checkbox w-4 h-4 text-primary focus:ring-primary border-gray-300 rounded" 
-                 data-id="${employee.id}" ${isSelected ? 'checked' : ''}>
+                 data-id="${employee.id}" data-company="${employee.company}" ${isSelected ? 'checked' : ''}>
           <div class="ml-3">
             <p class="text-sm font-medium text-gray-900">${employee.name}</p>
             <p class="text-xs text-gray-500">${employee.company} | ${employee.position || '无职位'}</p>
@@ -1145,18 +1192,20 @@
     // 处理员工选择
     function handleEmployeeSelect(e) {
       const employeeId = e.target.dataset.id;
-      const employee = employees.find(emp => emp.id === employeeId);
+      const company = e.target.dataset.company;
+      const employee = employees.find(emp => String(emp.id) === employeeId && emp.company === company);
+      if (!employee) return;
 
       if (e.target.checked) {
         // 添加到工资表
-        if (!salaryData.some(item => item.id === employeeId)) {
+        if (!salaryData.some(item => sameEmployeeIdentity(item, employee))) {
           salaryData.push(buildSalaryRowForEmployee(employee));
 
           isDataModified = true;
         }
       } else {
         // 从工资表中移除
-        salaryData = salaryData.filter(item => item.id !== employeeId);
+        salaryData = salaryData.filter(item => !sameEmployeeIdentity(item, employee));
         
         isDataModified = true;
       }
@@ -1203,6 +1252,7 @@
       filteredSalaryData.forEach((employee, index) => {
         const tr = document.createElement('tr');
         tr.className = index % 2 === 0 ? 'bg-white' : 'bg-gray-50';
+        tr.dataset.company = employee.company || '';
         tr.innerHTML = `
           <td class="px-3 py-2 border border-gray-300 sticky left-[-80px] ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50'} z-0">
             <input type="checkbox" class="salary-table-checkbox w-4 h-4 text-primary focus:ring-primary border-gray-300 rounded" 
@@ -1367,10 +1417,11 @@
     // 处理工资数据变更
     function handleSalaryDataChange(e) {
       const employeeId = e.target.dataset.id;
+      const company = e.target.closest('tr').dataset.company || '';
       const field = e.target.dataset.field;
       const value = field === 'remarks' ? e.target.value : parseFloat(e.target.value) || 0;
       
-      const index = salaryData.findIndex(item => item.id === employeeId);
+      const index = salaryData.findIndex(item => String(item.id) === employeeId && String(item.company || '') === company);
       if (index !== -1) {
         salaryData[index][field] = value;
         calculateNetSalary(index);
@@ -1451,7 +1502,7 @@
       let hasChanges = false;
       
       filteredEmployees.forEach(employee => {
-        if (!salaryData.some(item => item.id === employee.id)) {
+        if (!salaryData.some(item => sameEmployeeIdentity(item, employee))) {
           // 需要自动设置社保的员工名单
           const socialSecurityEmployees = ['吴耀华', '李承武', '姚亚梅', '肖满', '张燕', '顾亚伦', '王云海', '陈凯', '梁浩杰', '吴利成', '林仕军', '于艳芳', '黄澄', '袁瑞平'];
           // 需要自动设置房贴的员工名单
@@ -1512,7 +1563,7 @@
       const filteredEmployees = getFilteredEmployees();
       const initialLength = salaryData.length;
       
-      salaryData = salaryData.filter(item => !filteredEmployees.some(emp => emp.id === item.id));
+      salaryData = salaryData.filter(item => !filteredEmployees.some(emp => sameEmployeeIdentity(emp, item)));
       
       if (salaryData.length !== initialLength) {
         isDataModified = true;
@@ -1588,7 +1639,7 @@
             const basicSalaryInput = row.querySelector('input[data-field="basicSalary"]'); // 获取基本工资输入框
             
             if (employeeId && basicSalaryInput) {
-              const lastBasicSalary = findLastEmployeeBasicSalary(employeeId);
+              const lastBasicSalary = findLastEmployeeBasicSalary(employeeId, row.dataset.company || '');
               if (lastBasicSalary !== null) {
                 // 以提示词方式显示在基本工资输入框中
                 basicSalaryInput.value = lastBasicSalary.toFixed(2);
@@ -1603,7 +1654,7 @@
     }
     
     // 查找员工最后一次录入的基本工资
-    function findLastEmployeeBasicSalary(employeeId) {
+    function findLastEmployeeBasicSalary(employeeId, company) {
       // 从localStorage获取工资汇总数据
       const storedData = localStorage.getItem('salarySummaryData');
       if (!storedData) return null;
@@ -1611,7 +1662,7 @@
       const summaryData = JSON.parse(storedData);
       
       // 筛选该员工的所有工资记录
-      const employeeRecords = summaryData.filter(record => record.employeeId === employeeId);
+      const employeeRecords = summaryData.filter(record => record.employeeId === employeeId && String(record.company || '') === String(company || ''));
       
       if (employeeRecords.length === 0) return null;
       
@@ -1674,9 +1725,9 @@
         return;
       }
       
-      // 验证工号是否已存在
-      if (employees.some(emp => emp.id === id)) {
-        showToast('该工号已存在，请使用其他工号', true);
+      // 工号按公司独立编号，只限制同一公司内重复
+      if (employees.some(emp => emp.id === id && emp.company === company)) {
+        showToast('该公司下该工号已存在，请使用其他工号', true);
         return;
       }
       
@@ -1834,7 +1885,7 @@
       let updateCount = 0;
       
       // 验证公司是否有效
-      const validCompanies = ['普利美常州', '无锡龙力', '普利美劳务派遣'];
+      const validCompanies = ['普利美常州', '无锡龙力', '普利美劳务派遣(公信)', '普利美劳务派遣(雪堰)'];
       
       importData.forEach((item, index) => {
         const rowNum = index + 2; // 行号从2开始（包含表头）
@@ -1846,7 +1897,7 @@
         }
         
         // 验证公司是否有效
-        let company = item['所属公司'].toString().trim();
+        let company = normalizeLaborCompany(item['所属公司'].toString().trim());
         if (!validCompanies.includes(company)) {
           warnings.push(`第${rowNum}行：公司"${company}"无效，已自动设置为"普利美常州"`);
           company = '普利美常州';
@@ -1900,8 +1951,8 @@
           employee.status = '在职';
         }
         
-        // 检查是否已存在该员工
-        const existingIndex = employees.findIndex(emp => emp.id === employee.id);
+        // 同一工号可存在于不同公司，导入时不得跨公司覆盖
+        const existingIndex = employees.findIndex(emp => emp.id === employee.id && emp.company === employee.company);
         
         if (existingIndex >= 0) {
           // 已存在，根据导入模式处理
@@ -2033,6 +2084,8 @@
           console.error('加载工资表数据失败:', e);
         }
       }
+
+      migrateLaborCompanyData();
     }
 
     // 保存工资汇总数据到localStorage
@@ -2149,17 +2202,17 @@
           `<td class="px-3 py-2 border border-gray-300 text-right">
             <input type="number" min="0" step="0.01" value="${data.incomeTax.toFixed(2)}" 
                    class="w-full text-right px-2 py-1 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                   onchange="updateSummaryIncomeTax(this, '${data.id}', ${data.year}, ${data.month})">
+                   onchange="updateSummaryIncomeTax(this, '${data.employeeId}', ${data.year}, ${data.month}, '${data.company || ''}')">
           </td>`,
           `<td class="px-3 py-2 border border-gray-300 text-right font-bold text-primary">${data.netSalary.toFixed(2)}</td>`,
           `<td class="px-3 py-2 border border-gray-300">
             <input type="text" value="${data.remarks}" 
                    class="w-full px-2 py-1 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                   onchange="updateSummaryRemarks(this, '${data.id}', ${data.year}, ${data.month})"></td>`,
+                   onchange="updateSummaryRemarks(this, '${data.employeeId}', ${data.year}, ${data.month}, '${data.company || ''}')"></td>`,
           `<td class="px-3 py-2 border border-gray-300 text-center min-w-[120px]">
-            <button class="px-3 py-1 bg-blue-500 text-white rounded mr-2 hover:bg-blue-600 transition-colors" onclick="viewSalarySummary('${data.id}', ${data.year}, ${data.month})" title="查看"><i class="fa fa-eye"></i></button>
-            <button class="px-3 py-1 bg-green-500 text-white rounded mr-2 hover:bg-green-600 transition-colors" onclick="editSalarySummary('${data.id}', ${data.year}, ${data.month})" title="编辑"><i class="fa fa-pencil"></i></button>
-            <button class="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition-colors" onclick="deleteSalarySummary('${data.id}', ${data.year}, ${data.month})" title="删除"><i class="fa fa-trash"></i></button>
+            <button class="px-3 py-1 bg-blue-500 text-white rounded mr-2 hover:bg-blue-600 transition-colors" onclick="viewSalarySummary('${data.employeeId}', ${data.year}, ${data.month}, '${data.company || ''}')" title="查看"><i class="fa fa-eye"></i></button>
+            <button class="px-3 py-1 bg-green-500 text-white rounded mr-2 hover:bg-green-600 transition-colors" onclick="editSalarySummary('${data.employeeId}', ${data.year}, ${data.month}, '${data.company || ''}')" title="编辑"><i class="fa fa-pencil"></i></button>
+            <button class="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition-colors" onclick="deleteSalarySummary('${data.employeeId}', ${data.year}, ${data.month}, '${data.company || ''}')" title="删除"><i class="fa fa-trash"></i></button>
           </td>`
         ];
         
@@ -2263,7 +2316,7 @@
         if (!row.querySelector('input[data-id]')) return;
         
         const employeeId = row.querySelector('input[data-id]').dataset.id;
-        const employee = employees.find(emp => emp.id === employeeId);
+        const employee = employees.find(emp => String(emp.id) === employeeId && emp.company === (row.dataset.company || ''));
         
         if (employee) {
           // 从工资表行中获取工资数据
@@ -2332,7 +2385,7 @@
             `<td class="px-3 py-2 border border-gray-300 text-right">
               <input type="number" min="0" step="0.01" value="${incomeTax.toFixed(2)}" 
                      class="w-full text-right px-2 py-1 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                     onchange="updateSummaryIncomeTax(this, '${employee.id}', ${year}, ${month})">
+                     onchange="updateSummaryIncomeTax(this, '${employee.id}', ${year}, ${month}, '${employee.company || ''}')">
             </td>`,
             // 实发工资列
             `<td class="px-3 py-2 border border-gray-300 text-right font-bold text-primary">${netSalary.toFixed(2)}</td>`,
@@ -2340,12 +2393,12 @@
             `<td class="px-3 py-2 border border-gray-300">
               <input type="text" value="${remarks}" 
                      class="w-full px-2 py-1 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                     onchange="updateSummaryRemarks(this, '${employee.id}', ${year}, ${month})"></td>`,
+                     onchange="updateSummaryRemarks(this, '${employee.id}', ${year}, ${month}, '${employee.company || ''}')"></td>`,
             // 操作列
             `<td class="px-3 py-2 border border-gray-300 text-center min-w-[120px]">
-              <button class="px-3 py-1 bg-blue-500 text-white rounded mr-2 hover:bg-blue-600 transition-colors" onclick="viewSalarySummary('${employee.id}', ${year}, ${month})" title="查看"><i class="fa fa-eye"></i></button>
-              <button class="px-3 py-1 bg-green-500 text-white rounded mr-2 hover:bg-green-600 transition-colors" onclick="editSalarySummary('${employee.id}', ${year}, ${month})" title="编辑"><i class="fa fa-pencil"></i></button>
-              <button class="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition-colors" onclick="deleteSalarySummary('${employee.id}', ${year}, ${month})" title="删除"><i class="fa fa-trash"></i></button>
+              <button class="px-3 py-1 bg-blue-500 text-white rounded mr-2 hover:bg-blue-600 transition-colors" onclick="viewSalarySummary('${employee.id}', ${year}, ${month}, '${employee.company || ''}')" title="查看"><i class="fa fa-eye"></i></button>
+              <button class="px-3 py-1 bg-green-500 text-white rounded mr-2 hover:bg-green-600 transition-colors" onclick="editSalarySummary('${employee.id}', ${year}, ${month}, '${employee.company || ''}')" title="编辑"><i class="fa fa-pencil"></i></button>
+              <button class="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition-colors" onclick="deleteSalarySummary('${employee.id}', ${year}, ${month}, '${employee.company || ''}')" title="删除"><i class="fa fa-trash"></i></button>
             </td>`
           ];
           
@@ -2391,7 +2444,7 @@
         if (!row.querySelector('input[data-id]')) return;
         
         const employeeId = row.querySelector('input[data-id]').dataset.id;
-        const employee = employees.find(emp => emp.id === employeeId);
+        const employee = employees.find(emp => String(emp.id) === employeeId && emp.company === (row.dataset.company || ''));
         
         if (employee) {
           // 从工资表行中获取工资数据
@@ -2413,7 +2466,7 @@
 
           // 检查是否已存在相同员工、年份和月份的数据，如果存在则替换，不存在则添加
           const existingIndex = existingSummaryData.findIndex(item => 
-            item.employeeId === employee.id && item.year === year && item.month === month
+            sameSummaryRecord(item, employee.id, year, month, employee.company)
           );
           
           const newDataItem = {
@@ -2574,10 +2627,10 @@
   // 更新汇总表中的备注
   
   // 更新汇总表中的备注
-    function updateSummaryRemarks(input, employeeId, year, month) {
+    function updateSummaryRemarks(input, employeeId, year, month, company) {
       const newRemarks = input.value;
       // 更新localStorage中的备注数据
-      updateSummaryDataInStorage(employeeId, year, month, 'remarks', newRemarks);
+      updateSummaryDataInStorage(employeeId, year, month, company, 'remarks', newRemarks);
       
       // 更新合计行
       updateSummaryTotalRow();
@@ -2593,7 +2646,7 @@
     }
   
   // 更新汇总表中的代扣个税并重新计算实发工资
-  function updateSummaryIncomeTax(input, employeeId, year, month) {
+  function updateSummaryIncomeTax(input, employeeId, year, month, company) {
     const newIncomeTax = parseFloat(input.value) || 0;
     const row = input.closest('tr');
     
@@ -2617,7 +2670,7 @@
     netSalaryCell.textContent = newNetSalary.toFixed(2);
     
     // 更新localStorage中的数据
-    updateSummaryDataInStorage(employeeId, year, month, 'incomeTax', newIncomeTax, 'netSalary', newNetSalary);
+    updateSummaryDataInStorage(employeeId, year, month, company, 'incomeTax', newIncomeTax, 'netSalary', newNetSalary);
     
     // 更新合计行
     updateSummaryTotalRow();
@@ -2633,14 +2686,12 @@
   }
   
   // 更新localStorage中的汇总数据
-    function updateSummaryDataInStorage(employeeId, year, month, field1, value1, field2, value2) {
+    function updateSummaryDataInStorage(employeeId, year, month, company, field1, value1, field2, value2) {
       const storedData = localStorage.getItem('salarySummaryData');
       if (!storedData) return;
       
       const summaryData = JSON.parse(storedData);
-      const index = summaryData.findIndex(item => 
-        item.employeeId === employeeId && item.year === year && item.month === month
-      );
+      const index = summaryData.findIndex(item => sameSummaryRecord(item, employeeId, year, month, company));
     
     if (index !== -1) {
       summaryData[index][field1] = value1;
@@ -2714,7 +2765,7 @@
     }
     
     // 删除工资汇总记录
-    function deleteSalarySummary(employeeId, year, month) {
+    function deleteSalarySummary(employeeId, year, month, company) {
       if (confirm('确定要删除这条工资记录吗？')) {
         // 从localStorage获取工资汇总数据
         const storedData = localStorage.getItem('salarySummaryData');
@@ -2722,9 +2773,7 @@
           const summaryData = JSON.parse(storedData);
           
           // 找到要删除的记录索引
-          const index = summaryData.findIndex(item => 
-            item.employeeId === employeeId && item.year === year && item.month === month
-          );
+          const index = summaryData.findIndex(item => sameSummaryRecord(item, employeeId, year, month, company));
           
           if (index !== -1) {
             // 从数据中移除该记录
@@ -2799,15 +2848,14 @@
             const yearMatch = yearMonthText.match(/(\d+)年/);
             const monthMatch = yearMonthText.match(/年(\d+)月/);
             const employeeId = row.querySelector('td:nth-child(3)').textContent;
+            const company = row.querySelector('td:nth-child(8)').textContent.trim();
             
             if (yearMatch && monthMatch) {
               const oldYear = parseInt(yearMatch[1]);
               const oldMonth = parseInt(monthMatch[1]);
               
               // 找到要修改的记录索引
-              const index = summaryData.findIndex(item => 
-                item.employeeId === employeeId && item.year === oldYear && item.month === oldMonth
-              );
+              const index = summaryData.findIndex(item => sameSummaryRecord(item, employeeId, oldYear, oldMonth, company));
               
               if (index !== -1) {
                 // 更新年份和月份
@@ -3054,7 +3102,7 @@
         
         if (confirm(`确定要删除选中的 ${selectedEmployees.length} 名员工吗？`)) {
           selectedEmployees.forEach(employee => {
-            deleteEmployee(employee.id);
+            deleteEmployee(employee.id, employee.company);
           });
           showToast(`成功删除 ${selectedEmployees.length} 名员工`);
           updateEmployeeList();
@@ -3101,13 +3149,13 @@
     
     // 获取选中的员工
     function getSelectedEmployees() {
-      const selectedIds = [];
       const checkboxes = document.querySelectorAll('#employeeList input[type="checkbox"]:checked');
+      const selected = [];
       checkboxes.forEach(checkbox => {
-        selectedIds.push(checkbox.dataset.id);
+        const employee = employees.find(emp => String(emp.id) === checkbox.dataset.id && emp.company === checkbox.dataset.company);
+        if (employee && !selected.includes(employee)) selected.push(employee);
       });
-      
-      return employees.filter(emp => selectedIds.includes(emp.id));
+      return selected;
     }
     
     // 显示员工详情
@@ -3260,7 +3308,7 @@
           };
           
           // 更新员工信息
-          updateEmployee(updatedEmployee);
+          updateEmployee(updatedEmployee, employee.company);
           showToast('员工信息更新成功');
           document.body.removeChild(modal);
           updateEmployeeList();
@@ -3305,8 +3353,8 @@
     }
     
     // 删除员工函数
-    function deleteEmployee(employeeId) {
-      const index = employees.findIndex(emp => emp.id === employeeId);
+    function deleteEmployee(employeeId, company) {
+      const index = employees.findIndex(emp => emp.id === employeeId && emp.company === company);
       if (index !== -1) {
         employees.splice(index, 1);
         saveEmployeesToLocalStorage();
@@ -3314,13 +3362,13 @@
     }
     
     // 更新员工信息
-    function updateEmployee(updatedEmployee) {
-      const index = employees.findIndex(emp => emp.id === updatedEmployee.id);
+    function updateEmployee(updatedEmployee, originalCompany) {
+      const index = employees.findIndex(emp => emp.id === updatedEmployee.id && emp.company === originalCompany);
       if (index !== -1) {
         employees[index] = updatedEmployee;
         saveEmployeesToLocalStorage();
-        // 同步更新工资汇总数据中该员工的基本信息，确保工资明细表显示最新信息
-        syncEmployeeInfoToSummaryData(updatedEmployee);
+        // 同步更新工资填写区及汇总数据中的员工资料
+        syncEmployeeInfoToSummaryData(updatedEmployee, originalCompany);
       }
     }
 
@@ -3329,40 +3377,44 @@
       localStorage.setItem('salary_employees', JSON.stringify(employees));
     }
 
-    // 员工信息变更后，同步更新工资汇总数据中对应员工的基本信息
-    // 确保工资明细表等页面显示的姓名、身份证号、卡号等与最新员工资料一致
-    function syncEmployeeInfoToSummaryData(updatedEmployees) {
-      const list = Array.isArray(updatedEmployees) ? updatedEmployees : [updatedEmployees];
-      if (list.length === 0) return;
-      const storedData = localStorage.getItem('salarySummaryData');
-      if (!storedData) return;
+    // 员工资料变更后，按“公司 + 工号”同步工资填写区及历史汇总，避免同号员工串资料。
+    function syncEmployeeInfoToSummaryData(updatedEmployees, originalCompany) {
+      const list = (Array.isArray(updatedEmployees) ? updatedEmployees : [updatedEmployees]).filter(Boolean);
+      if (list.length === 0) return 0;
+      let updated = 0;
+      const applyInfo = item => {
+        if (!item) return;
+        const id = item.id !== undefined ? item.id : item.employeeId;
+        const emp = list.find(e => String(e.id) === String(id) &&
+          (String(item.company || '') === String(e.company || '') ||
+            (list.length === 1 && originalCompany !== undefined && String(item.company || '') === String(originalCompany || ''))));
+        if (!emp) return;
+        const before = JSON.stringify([item.name, item.idCard, item.phone, item.bankCard, item.company]);
+        item.name = emp.name;
+        item.idCard = emp.idCard;
+        item.phone = emp.phone;
+        item.bankCard = emp.bankCard;
+        item.company = emp.company;
+        if (before !== JSON.stringify([item.name, item.idCard, item.phone, item.bankCard, item.company])) updated++;
+      };
       try {
-        const summaryData = JSON.parse(storedData);
-        if (!Array.isArray(summaryData)) return;
-        const empMap = {};
-        list.forEach(emp => { if (emp && emp.id) empMap[emp.id] = emp; });
-        let updated = 0;
-        summaryData.forEach(item => {
-          const emp = item && empMap[item.employeeId];
-          if (emp) {
-            item.name = emp.name;
-            item.idCard = emp.idCard;
-            item.phone = emp.phone;
-            item.bankCard = emp.bankCard;
-            item.company = emp.company;
-            updated++;
-          }
-        });
-        if (updated > 0) {
+        const summaryData = JSON.parse(localStorage.getItem('salarySummaryData') || '[]');
+        if (Array.isArray(summaryData)) {
+          summaryData.forEach(applyInfo);
           localStorage.setItem('salarySummaryData', JSON.stringify(summaryData));
-          // 同步内存中的汇总数据，避免后续保存操作用旧数据覆盖
-          if (paginationState && Array.isArray(paginationState.allData)) {
-            paginationState.allData = summaryData;
-          }
+          if (paginationState && Array.isArray(paginationState.allData)) paginationState.allData = summaryData;
         }
+        const storage = JSON.parse(localStorage.getItem('salaryStorage') || '{}');
+        Object.keys(storage).forEach(key => { if (Array.isArray(storage[key])) storage[key].forEach(applyInfo); });
+        localStorage.setItem('salaryStorage', JSON.stringify(storage));
+        salaryStorage = storage;
+        const beforeCurrent = updated;
+        salaryData.forEach(applyInfo);
+        if (updated !== beforeCurrent) isDataModified = true;
       } catch (e) {
-        console.error('同步员工信息到工资汇总数据失败:', e);
+        console.error('同步员工信息到工资数据失败:', e);
       }
+      return updated;
     }
 
     // 导出所有数据为JSON文件
@@ -3661,7 +3713,7 @@
             <select id="reportCompany" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" required>
               <option value="普利美常州">普利美常州</option>
               <option value="无锡龙力">无锡龙力</option>
-              <option value="普利美劳务派遣">普利美劳务派遣</option>
+              <option value="普利美劳务派遣(公信)">普利美劳务派遣(公信)</option><option value="普利美劳务派遣(雪堰)">普利美劳务派遣(雪堰)</option>
             </select>
           </div>
         </div>
@@ -4266,9 +4318,9 @@
             <td class="px-2 py-1 border border-gray-300 text-right font-bold text-primary whitespace-nowrap">${(item.netSalary || 0).toFixed(2)}</td>
             <td class="px-2 py-1 border border-gray-300 whitespace-nowrap">${item.remarks || ''}</td>
             <td class="px-2 py-1 border border-gray-300 whitespace-nowrap text-center min-w-[100px]">
-              <button class="px-2 py-0.5 bg-blue-500 text-white text-xs rounded mr-1 hover:bg-blue-600 transition-colors" onclick="viewSalarySummary('${item.employeeId}', ${item.year}, ${item.month})" title="查看"><i class="fa fa-eye"></i></button>
-              <button class="px-2 py-0.5 bg-green-500 text-white text-xs rounded mr-1 hover:bg-green-600 transition-colors" onclick="editSalarySummary('${item.employeeId}', ${item.year}, ${item.month})" title="编辑"><i class="fa fa-pencil"></i></button>
-              <button class="px-2 py-0.5 bg-red-500 text-white text-xs rounded hover:bg-red-600 transition-colors" onclick="deleteSalarySummary('${item.employeeId}', ${item.year}, ${item.month})" title="删除"><i class="fa fa-trash"></i></button>
+              <button class="px-2 py-0.5 bg-blue-500 text-white text-xs rounded mr-1 hover:bg-blue-600 transition-colors" onclick="viewSalarySummary('${item.employeeId}', ${item.year}, ${item.month}, '${item.company || ''}')" title="查看"><i class="fa fa-eye"></i></button>
+              <button class="px-2 py-0.5 bg-green-500 text-white text-xs rounded mr-1 hover:bg-green-600 transition-colors" onclick="editSalarySummary('${item.employeeId}', ${item.year}, ${item.month}, '${item.company || ''}')" title="编辑"><i class="fa fa-pencil"></i></button>
+              <button class="px-2 py-0.5 bg-red-500 text-white text-xs rounded hover:bg-red-600 transition-colors" onclick="deleteSalarySummary('${item.employeeId}', ${item.year}, ${item.month}, '${item.company || ''}')" title="删除"><i class="fa fa-trash"></i></button>
             </td>
           `;
           resultTableBody.appendChild(row);
@@ -4591,10 +4643,10 @@
           const existingData = paginationState.allData || [];
           const mergedMap = new Map();
           existingData.forEach(item => {
-            mergedMap.set(`${item.year}-${item.month}-${item.employeeId}`, item);
+            mergedMap.set(`${item.year}-${item.month}-${item.employeeId}-${item.company || ''}`, item);
           });
           newRecords.forEach(item => {
-            mergedMap.set(`${item.year}-${item.month}-${item.employeeId}`, item);
+            mergedMap.set(`${item.year}-${item.month}-${item.employeeId}-${item.company || ''}`, item);
           });
 
           const mergedData = Array.from(mergedMap.values());
@@ -4655,15 +4707,13 @@
     };
     
     // 更新备注信息
-    function updateRemarks(inputElement, employeeId, year, month) {
+    function updateRemarks(inputElement, employeeId, year, month, company) {
       const remarks = inputElement.value.trim();
       const storedData = localStorage.getItem('salarySummaryData');
       
       if (storedData) {
         const summaryData = JSON.parse(storedData);
-        const targetIndex = summaryData.findIndex(item => 
-          item.employeeId === employeeId && item.year === year && item.month === month
-        );
+        const targetIndex = summaryData.findIndex(item => sameSummaryRecord(item, employeeId, year, month, company));
         
         if (targetIndex !== -1) {
           summaryData[targetIndex].remarks = remarks;
@@ -4739,16 +4789,16 @@
           `<td class="px-3 py-2 border border-gray-300 text-right">
             <input type="number" value="${data.incomeTax.toFixed(2)}" step="0.01" min="0" 
                    class="w-20 text-right border border-gray-300 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
-                   onchange="updateIncomeTax(this, '${data.employeeId}', ${data.year}, ${data.month})"></td>`,
+                   onchange="updateSummaryIncomeTax(this, '${data.employeeId}', ${data.year}, ${data.month}, '${data.company || ''}')"></td>`,
           `<td class="px-3 py-2 border border-gray-300 text-right font-bold">${data.netSalary.toFixed(2)}</td>`,
           `<td class="px-3 py-2 border border-gray-300">
             <input type="text" value="${data.remarks || ''}"
                    class="w-full border border-gray-300 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
-                   onchange="updateRemarks(this, '${data.employeeId}', ${data.year}, ${data.month})"></td>`,
+                   onchange="updateRemarks(this, '${data.employeeId}', ${data.year}, ${data.month}, '${data.company || ''}')"></td>`,
           `<td class="px-3 py-2 border border-gray-300 text-center min-w-[120px]">
-            <button class="px-3 py-1 bg-blue-500 text-white rounded mr-2 hover:bg-blue-600 transition-colors" onclick="viewSalarySummary('${data.employeeId}', ${data.year}, ${data.month})" title="查看"><i class="fa fa-eye"></i></button>
-            <button class="px-3 py-1 bg-green-500 text-white rounded mr-2 hover:bg-green-600 transition-colors" onclick="editSalarySummary('${data.employeeId}', ${data.year}, ${data.month})" title="编辑"><i class="fa fa-pencil"></i></button>
-            <button class="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition-colors" onclick="deleteSalarySummary('${data.employeeId}', ${data.year}, ${data.month})" title="删除"><i class="fa fa-trash"></i></button>
+            <button class="px-3 py-1 bg-blue-500 text-white rounded mr-2 hover:bg-blue-600 transition-colors" onclick="viewSalarySummary('${data.employeeId}', ${data.year}, ${data.month}, '${data.company || ''}')" title="查看"><i class="fa fa-eye"></i></button>
+            <button class="px-3 py-1 bg-green-500 text-white rounded mr-2 hover:bg-green-600 transition-colors" onclick="editSalarySummary('${data.employeeId}', ${data.year}, ${data.month}, '${data.company || ''}')" title="编辑"><i class="fa fa-pencil"></i></button>
+            <button class="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition-colors" onclick="deleteSalarySummary('${data.employeeId}', ${data.year}, ${data.month}, '${data.company || ''}')" title="删除"><i class="fa fa-trash"></i></button>
           </td>`
         ];
         
@@ -5131,13 +5181,13 @@
     }
     
     // 查看工资汇总详情
-    function viewSalarySummary(employeeId, year, month) {
+    function viewSalarySummary(employeeId, year, month, company) {
       // 获取汇总数据
       const storedData = localStorage.getItem('salarySummaryData');
       const summaryData = storedData ? JSON.parse(storedData) : [];
       
       // 查找对应的数据项
-      const dataItem = summaryData.find(item => (item.id === employeeId || item.employeeId === employeeId) && item.year === year && item.month === month);
+      const dataItem = summaryData.find(item => sameSummaryRecord(item, employeeId, year, month, company));
       
       if (dataItem) {
         // 创建详情模态框
@@ -5190,13 +5240,13 @@
     }
     
     // 编辑工资汇总数据
-    function editSalarySummary(employeeId, year, month) {
+    function editSalarySummary(employeeId, year, month, company) {
       // 获取汇总数据
       const storedData = localStorage.getItem('salarySummaryData');
       const summaryData = storedData ? JSON.parse(storedData) : [];
       
       // 查找对应的数据项
-      const dataItem = summaryData.find(item => (item.id === employeeId || item.employeeId === employeeId) && item.year === year && item.month === month);
+      const dataItem = summaryData.find(item => sameSummaryRecord(item, employeeId, year, month, company));
       
       if (dataItem) {
         // 创建编辑模态框
@@ -5269,7 +5319,7 @@
                 <button class="px-4 py-2 bg-gray-200 text-gray-800 rounded hover:bg-gray-300 transition-colors" onclick="document.body.removeChild(this.closest('.fixed'))">
                   取消
                 </button>
-                <button class="px-4 py-2 bg-primary text-white rounded hover:bg-primary/90 transition-colors" onclick="saveEditedSummary('${employeeId}', ${year}, ${month}, this.closest('.fixed'))">
+                <button class="px-4 py-2 bg-primary text-white rounded hover:bg-primary/90 transition-colors" onclick="saveEditedSummary('${employeeId}', ${year}, ${month}, '${dataItem.company || ''}', this.closest('.fixed'))">
                   保存
                 </button>
               </div>
@@ -5308,13 +5358,13 @@
     }
     
     // 保存编辑后的汇总数据
-    function saveEditedSummary(employeeId, year, month, modalElement) {
+    function saveEditedSummary(employeeId, year, month, company, modalElement) {
       // 获取汇总数据
       const storedData = localStorage.getItem('salarySummaryData');
       let summaryData = storedData ? JSON.parse(storedData) : [];
       
       // 查找对应的数据项索引
-      const dataIndex = summaryData.findIndex(item => (item.id === employeeId || item.employeeId === employeeId) && item.year === year && item.month === month);
+      const dataIndex = summaryData.findIndex(item => sameSummaryRecord(item, employeeId, year, month, company));
       
       if (dataIndex !== -1) {
         // 更新数据
@@ -5629,14 +5679,20 @@
       return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    // 缺失员工弹窗：列出姓名，支持一键从 wage 员工资料复制添加，或仅同步已存在
+    // 缺失员工弹窗：逐人选择所属公司，再复制 wage 员工资料；部门仍统一设置。
     function askMissingEmployeesModal(missing, addable) {
       var nonAddable = missing.filter(function (nm) { return addable.indexOf(nm) === -1; });
       return new Promise(function (resolve) {
         var mask = document.createElement('div');
         mask.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4';
-        var rowsHtml = addable.map(function (nm) {
-          return '<div class="py-0.5 text-gray-800"><i class="fa fa-user text-teal-500 mr-1.5"></i>' + escHtml(nm) + '</div>';
+        var companyOptions = '<option value="">请选择公司</option>'
+          + '<option value="普利美常州">普利美常州</option><option value="无锡龙力">无锡龙力</option>'
+          + '<option value="普利美劳务派遣(公信)">普利美劳务派遣(公信)</option><option value="普利美劳务派遣(雪堰)">普利美劳务派遣(雪堰)</option>';
+        var rowsHtml = addable.map(function (nm, index) {
+          return '<div class="flex items-center gap-3 py-1.5">'
+            + '<span class="flex-1 min-w-0 text-gray-800"><i class="fa fa-user text-teal-500 mr-1.5"></i>' + escHtml(nm) + '</span>'
+            + '<select data-wage-employee="' + index + '" class="w-52 px-2 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary">' + companyOptions + '</select>'
+            + '</div>';
         }).join('');
         if (nonAddable.length > 0) {
           rowsHtml += '<div class="border-t border-gray-100 my-1"></div>' + nonAddable.map(function (nm) {
@@ -5644,38 +5700,42 @@
           }).join('');
         }
         mask.innerHTML = ''
-          + '<div class="bg-white rounded-lg shadow-xl w-full max-w-md">'
+          + '<div class="bg-white rounded-lg shadow-xl w-full max-w-lg">'
           + '  <div class="p-6">'
           + '    <div class="flex justify-between items-center mb-3">'
           + '      <h3 class="text-lg font-bold text-gray-800"><i class="fa fa-user-plus text-teal-600 mr-2"></i>发现 ' + missing.length + ' 名缺失员工</h3>'
           + '      <button data-act="cancel" class="text-gray-500 hover:text-gray-700"><i class="fa fa-times text-xl"></i></button>'
           + '    </div>'
-          + '    <div class="text-sm text-gray-600 mb-2">以下员工在本系统不存在，可从 wage 员工资料一键复制添加：</div>'
-          + '    <div class="max-h-36 overflow-y-auto border border-gray-200 rounded-md p-2 mb-3 text-sm">' + rowsHtml + '</div>'
-          + '    <div class="grid grid-cols-2 gap-3 mb-2">'
-          + '      <div><label class="block text-sm font-medium text-gray-700 mb-1">所属公司</label>'
-          + '        <select id="wageSyncEmpCompany" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">'
-          + '          <option value="普利美常州">普利美常州</option><option value="无锡龙力" selected>无锡龙力</option><option value="普利美劳务派遣">普利美劳务派遣</option>'
-          + '        </select></div>'
-          + '      <div><label class="block text-sm font-medium text-gray-700 mb-1">所属部门</label>'
-          + '        <select id="wageSyncEmpDepartment" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">'
-          + '          <option value="行政部">行政部</option><option value="生产部" selected>生产部</option><option value="其它部门">其它部门</option>'
-          + '        </select></div>'
-          + '    </div>'
-          + '    <p class="text-xs text-gray-500 mb-4">工号将按所选公司自动连续生成，公司/部门之后可在「员工信息」中修改。</p>'
+          + '    <div class="text-sm text-gray-600 mb-2">请为每位员工选择所属公司，再从 wage 资料复制添加：</div>'
+          + '    <div class="max-h-56 overflow-y-auto border border-gray-200 rounded-md p-2 mb-3 text-sm">' + rowsHtml + '</div>'
+          + '    <div class="mb-2"><label class="block text-sm font-medium text-gray-700 mb-1">统一所属部门</label>'
+          + '      <select id="wageSyncEmpDepartment" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">'
+          + '        <option value="行政部">行政部</option><option value="生产部" selected>生产部</option><option value="其它部门">其它部门</option>'
+          + '      </select></div>'
+          + '    <p class="text-xs text-gray-500 mb-4">工号将按每人所选公司分别连续生成，公司/部门之后可在「员工信息」中修改。</p>'
           + '    <div class="flex justify-end space-x-2">'
           + '      <button data-act="skip" class="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 transition-colors">仅同步已存在</button>'
           + '      <button data-act="cancel" class="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 transition-colors">取消</button>'
-          + '      <button data-act="add" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-md transition-colors">一键添加 ' + addable.length + ' 人并同步</button>'
+          + '      <button data-act="add" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-md transition-colors">添加 ' + addable.length + ' 人并同步</button>'
           + '    </div>'
           + '  </div>'
           + '</div>';
         document.body.appendChild(mask);
         function close(act) {
           if (act === 'add') {
-            var c = mask.querySelector('#wageSyncEmpCompany');
+            var companies = {};
+            var hasUnassigned = false;
+            mask.querySelectorAll('select[data-wage-employee]').forEach(function (select) {
+              var nm = addable[Number(select.getAttribute('data-wage-employee'))];
+              if (!select.value) hasUnassigned = true;
+              else companies[nm] = select.value;
+            });
+            if (hasUnassigned) {
+              showToast('请为每位员工选择所属公司后再同步', true);
+              return;
+            }
             var d = mask.querySelector('#wageSyncEmpDepartment');
-            resolve({ action: 'add', company: c ? c.value : '无锡龙力', department: d ? d.value : '生产部' });
+            resolve({ action: 'add', companies: companies, department: d ? d.value : '生产部' });
           } else {
             resolve({ action: act === 'skip' ? 'skip' : 'cancel' });
           }
@@ -5689,12 +5749,13 @@
       });
     }
 
-    // 把 wage 员工资料复制进本系统员工信息（与手动添加一致：工号按公司内最大数字工号+1，3 位补零）
-    function addWageEmployees(names, wEmps, company, department) {
+    // 按每位员工所选公司分别复制资料，并在对应公司内生成连续工号。
+    function addWageEmployees(names, wEmps, companies, department) {
       var added = 0;
       names.forEach(function (nm) {
+        var company = companies[nm];
         var w = wEmps.find(function (x) { return String(x.name || '').trim() === nm; });
-        if (!w || employees.some(function (emp) { return emp.name === nm; })) return;
+        if (!company || !w || employees.some(function (emp) { return emp.name === nm; })) return;
         var maxId = 0;
         employees.forEach(function (emp) {
           if (emp.company !== company) return;
@@ -5703,6 +5764,7 @@
         });
         employees.push({
           id: String(maxId + 1).padStart(3, '0'),
+          wageId: w.wageId || '',
           name: nm,
           phone: w.phone || '',
           idCard: w.idCard || '',
@@ -5726,7 +5788,73 @@
       return added;
     }
 
+    // wage 员工资料独立同步：只更新本系统已有员工，不自动新增或删除，保留本系统的公司/部门/职位。
+    async function pullWageEmployeeUpdates(showMessage) {
+      try {
+        var sb = await waitForSupabase();
+        if (!sb) return 0;
+        var res = await sb.from('app_data_store').select('store_key, payload, updated_at').eq('id', 'wage_employee_sync');
+        if (res && res.error) throw res.error;
+        var payload = res && Array.isArray(res.data) && res.data.length ? res.data[0].payload : null;
+        if (!payload || payload.type !== 'employees' || !Array.isArray(payload.emps)) return 0;
+        var changed = [];
+        var nameCounts = {};
+        payload.emps.forEach(function (w) {
+          var name = String(w && w.name || '').trim();
+          if (name) nameCounts[name] = (nameCounts[name] || 0) + 1;
+        });
+        payload.emps.forEach(function (w) {
+          if (!w) return;
+          var wageId = String(w.wageId || '');
+          var name = String(w.name || '').trim();
+          if (!name) return;
+          var matches = wageId ? employees.filter(function (emp) { return String(emp.wageId || '') === wageId; }) : [];
+          // 老数据首次按唯一姓名建立关联；wage 存在同名多条时不猜测，防止互覆盖。
+          if (!matches.length && nameCounts[name] === 1) {
+            matches = employees.filter(function (emp) { return !emp.wageId && String(emp.name || '').trim() === name; });
+          }
+          matches.forEach(function (emp) {
+            var before = JSON.stringify(emp);
+            emp.wageId = wageId || emp.wageId || '';
+            emp.name = name;
+            emp.phone = w.phone || '';
+            emp.idCard = w.idCard || '';
+            emp.bank = w.bank || '';
+            emp.bankCard = w.bankCard || '';
+            emp.hireDate = w.hireDate || '';
+            emp.leaveDate = w.leaveDate || '';
+            emp.status = w.leaveDate || w.status === '0' || w.status === '离职' ? '离职' : '在职';
+            emp.remarks = w.notes || '';
+            if (before !== JSON.stringify(emp) && changed.indexOf(emp) === -1) changed.push(emp);
+          });
+        });
+        if (changed.length) {
+          localStorage.setItem('salary_employees', JSON.stringify(employees));
+          syncEmployeeInfoToSummaryData(changed);
+          renderEmployeeList(getFilteredEmployees());
+          renderSalaryTable();
+          updateEmployeeStats();
+          loadSummaryDataFromStorage();
+          if (showMessage) showToast('已更新 ' + changed.length + ' 名员工的 wage 资料');
+        } else if (showMessage) {
+          showToast('员工资料已是最新');
+        }
+        return changed.length;
+      } catch (e) {
+        console.error('同步 wage 员工资料失败:', e);
+        if (showMessage) showToast('员工资料同步失败：' + (e.message || e), true);
+        return 0;
+      }
+    }
+    window.syncWageEmployeeUpdates = pullWageEmployeeUpdates;
+
+    // 已解锁页面每 30 秒检查一次；wage 桌面端或小程序保存后，无需重推月度汇总。
+    setInterval(function () {
+      if (!document.hidden && sessionStorage.getItem('__salary_vault_pwd__')) pullWageEmployeeUpdates(false);
+    }, 30000);
+
     async function syncFromWage() {
+      await pullWageEmployeeUpdates(false);
       var sb = await waitForSupabase();
       if (!sb) { showToast('云端未就绪，无法读取 wage 推送数据', true); return; }
 
@@ -5776,7 +5904,7 @@
           var choice = await askMissingEmployeesModal(missing, addable);
           if (choice.action === 'cancel') return;
           if (choice.action === 'add') {
-            addedEmpCount = addWageEmployees(addable, wEmps, choice.company, choice.department);
+            addedEmpCount = addWageEmployees(addable, wEmps, choice.companies, choice.department);
           }
         } else {
           // wage 侧没有这些人的员工资料，无法一键复制，退回原提示
@@ -5959,9 +6087,9 @@
     function buildQueryPackage() {
       try {
         var emps = safeParse(localStorage.getItem('salary_employees'), []) || [];
-        var deptById = {};
+        var deptByKey = {};
         var empList = emps.map(function (e) {
-          if (e && e.id !== undefined && e.id !== null) deptById[String(e.id)] = e.department || '';
+          if (e && e.id !== undefined && e.id !== null) deptByKey[String(e.id) + '|' + (e.company || '')] = e.department || '';
           return {
             id: (e && e.id) || '', name: (e && e.name) || '',
             company: (e && e.company) || '', department: (e && e.department) || '',
@@ -5982,7 +6110,7 @@
           rows.push({
             month: mk,
             id: rid || '', name: r.name || '', company: r.company || '',
-            department: deptById[String(rid)] || r.department || '',
+            department: deptByKey[String(rid) + '|' + (r.company || '')] || r.department || '',
             attendanceDays: Number(r.attendanceDays) || 0,
             basicSalary: Number(r.basicSalary) || 0,
             performanceBonus: Number(r.performanceBonus) || 0,
@@ -6204,6 +6332,7 @@
       try { lastBundleSig = JSON.stringify(collectBundle()); } catch (e) {}
       installWrappers();
       refreshAppUI();
+      if (typeof window.syncWageEmployeeUpdates === 'function') window.syncWageEmployeeUpdates(false);
       rebuildNow(); // 保证本地改动一定加密入云（无变化则空操作）
       // 无条件推送一次：即使密文无变化（rebuildNow 空操作），也可能是本机保险库
       // 从未上云（云端行缺失），小程序因此一直提示「请先解锁桌面端」。
