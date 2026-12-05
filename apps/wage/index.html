@@ -1634,7 +1634,14 @@ const UI = {
       try { renderMonthlySummary(); } catch(e) { console.warn('[UI.init] renderMonthlySummary:', e); }
       // 确保 datalist 在所有数据加载后被刷新
       try { getActiveOrderInfoDatalist(); } catch(e) { console.warn('[UI.init] getActiveOrderInfoDatalist:', e); }
+      // 拉取 salary-manage 的员工社保状态，之后定时/回到页面时刷新
+      try { pullSalaryEmployeeSocialStatus(); } catch(e) { console.warn('[UI.init] 社保状态:', e); }
     }).catch(e => { console.warn('[UI.init] 云端加载失败:', e); });
+
+    setInterval(() => { if (!document.hidden) pullSalaryEmployeeSocialStatus(); }, 30000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) pullSalaryEmployeeSocialStatus();
+    });
   },
 
   bindEntryEvents() {
@@ -3051,6 +3058,59 @@ function exportMonthlySummary() {
   UI.toast('已导出月度汇总');
 }
 
+// ===================== 从工资管理（salary-manage）读取员工社保状态 =====================
+// salary-manage 按公司规则推送：普利美常州 / 无锡龙力 有社保，劳务派遣无社保。
+const SALARY_SOCIAL_CACHE_KEY = 'wage_salary_social_status';
+const SALARY_SOCIAL_SYNC_KEY = 'salary_employee_social_sync';
+
+function getSalarySocialRows() {
+  if (Array.isArray(window.__salarySocialRows)) return window.__salarySocialRows;
+  try {
+    const rows = JSON.parse(localStorage.getItem(SALARY_SOCIAL_CACHE_KEY) || '[]');
+    window.__salarySocialRows = Array.isArray(rows) ? rows : [];
+  } catch (e) {
+    window.__salarySocialRows = [];
+  }
+  return window.__salarySocialRows;
+}
+
+// 优先按 wageId 关联；老数据按唯一姓名关联，同名多条不猜测，避免串人。
+function getSalarySocialInfo(emp) {
+  if (!emp) return null;
+  const rows = getSalarySocialRows();
+  if (emp.id) {
+    const byId = rows.filter(r => r && r.wageId && String(r.wageId) === String(emp.id));
+    if (byId.length) return byId[0];
+  }
+  const name = String(emp.name || '').trim();
+  if (!name) return null;
+  const sameName = rows.filter(r => r && String(r.name || '').trim() === name);
+  return sameName.length === 1 ? sameName[0] : null;
+}
+
+async function pullSalaryEmployeeSocialStatus() {
+  try {
+    let sb = null;
+    for (let i = 0; i < 25; i++) {
+      if (window.supabase && window.supabase.auth) { sb = window.supabase; break; }
+      await new Promise(r => setTimeout(r, 200));
+    }
+    if (!sb) return 0;
+    const res = await sb.from('app_data_store').select('payload, updated_at').eq('id', SALARY_SOCIAL_SYNC_KEY);
+    if (res && res.error) throw res.error;
+    const payload = res && Array.isArray(res.data) && res.data.length ? res.data[0].payload : null;
+    if (!payload || payload.type !== 'employeeSocial' || !Array.isArray(payload.emps)) return 0;
+    if (JSON.stringify(getSalarySocialRows()) === JSON.stringify(payload.emps)) return 0;
+    window.__salarySocialRows = payload.emps;
+    try { localStorage.setItem(SALARY_SOCIAL_CACHE_KEY, JSON.stringify(payload.emps)); } catch (e) {}
+    UI.renderEmployeeTable();
+    return payload.emps.length;
+  } catch (e) {
+    console.warn('读取员工社保状态失败:', e);
+    return 0;
+  }
+}
+
 // ===================== 同步到工资管理系统（salary-manage） =====================
 // 员工资料独立推送：新增、编辑、删除、Excel 导入后都会经过 DB.save('employees')。
 // 队列按保存顺序写入，salary-manage 只更新已存在员工，不会因 wage 删除员工而误删工资档案。
@@ -4416,6 +4476,13 @@ UI.renderEmployeeTable = function() {
             <div class="emp-info-row"><span class="emp-info-label">开户行</span><span class="emp-info-val">${e.bank || '-'}</span></div>
             <div class="emp-info-row"><span class="emp-info-label">卡号</span><span class="emp-info-val emp-info-mono">${e.bankCard || '-'}</span></div>
             <div class="emp-info-row"><span class="emp-info-label">身份</span><span class="emp-info-val emp-info-mono">${e.idCard || '-'}</span></div>
+            ${(() => {
+              const social = getSalarySocialInfo(e);
+              if (!social) return '<div class="emp-info-row"><span class="emp-info-label">社保</span><span class="emp-info-val" style="color:var(--text-light)">未同步</span></div>';
+              const statusText = social.socialSecurity ? '有社保' : '无社保';
+              const statusColor = social.socialSecurity ? 'var(--success)' : 'var(--text-light)';
+              return `<div class="emp-info-row"><span class="emp-info-label">社保</span><span class="emp-info-val"><b style="color:${statusColor}">${statusText}</b>${social.company ? `<span style="color:var(--text-light);font-size:11px;margin-left:6px">${social.company}</span>` : ''}</span></div>`;
+            })()}
             ${e.notes ? `<div class="emp-info-row"><span class="emp-info-label">备注</span><span class="emp-info-val">${e.notes}</span></div>` : ''}
           </div>
           <div class="emp-card-footer">

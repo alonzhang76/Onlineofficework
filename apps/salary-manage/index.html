@@ -780,7 +780,7 @@
         });
         return changed;
       };
-      if (migrateList(employees)) localStorage.setItem('salary_employees', JSON.stringify(employees));
+      if (migrateList(employees)) persistEmployees();
       let storageChanged = false;
       Object.keys(salaryStorage).forEach(key => { if (migrateList(salaryStorage[key])) storageChanged = true; });
       if (storageChanged) localStorage.setItem('salaryStorage', JSON.stringify(salaryStorage));
@@ -1715,8 +1715,8 @@
       // 添加到员工列表
       employees.push(newEmployee);
       
-      // 保存到本地存储
-      localStorage.setItem('salary_employees', JSON.stringify(employees));
+      // 保存到本地存储并推送社保状态
+      persistEmployees();
       
       // 刷新员工列表
       renderEmployeeList(getFilteredEmployees());
@@ -1940,8 +1940,8 @@
       // 添加新员工到员工列表
       employees = importMode === 'replace' ? newEmployees : [...employees, ...newEmployees];
       
-      // 保存员工数据到本地存储
-      localStorage.setItem('salary_employees', JSON.stringify(employees));
+      // 保存员工数据到本地存储并推送社保状态
+      persistEmployees();
 
       // 同步更新工资汇总数据中员工的基本信息，确保工资明细表显示最新信息
       syncEmployeeInfoToSummaryData(employees);
@@ -3360,9 +3360,15 @@
       }
     }
 
+    // 员工保存统一入口：写本地并触发社保状态推送（wage 员工信息表实时读取）。
+    function persistEmployees() {
+      localStorage.setItem('salary_employees', JSON.stringify(employees));
+      if (typeof window.pushEmployeeSocialStatus === 'function') window.pushEmployeeSocialStatus();
+    }
+
     // 保存员工数据到本地存储
     function saveEmployeesToLocalStorage() {
-      localStorage.setItem('salary_employees', JSON.stringify(employees));
+      persistEmployees();
     }
 
     // 员工资料变更后，按“公司 + 工号”同步工资填写区及历史汇总，避免同号员工串资料。
@@ -5663,6 +5669,66 @@
       return null;
     }
 
+    // ===== 员工社保状态推送（salary-manage → wage 员工信息表）=====
+    // 规则：普利美常州、无锡龙力员工有社保；劳务派遣员工不交社保。
+    var SOCIAL_SYNC_KEY = 'salary_employee_social_sync';
+    var SOCIAL_COMPANY_SET = { '普利美常州': true, '无锡龙力': true };
+    var socialPushTimer = null;
+    var socialPushQueue = Promise.resolve();
+
+    function hasSocialSecurity(emp) {
+      return !!(emp && SOCIAL_COMPANY_SET[emp.company]);
+    }
+
+    // 员工新增/编辑/删除/导入后防抖推送，避免连续保存产生多次请求。
+    function pushEmployeeSocialStatus() {
+      clearTimeout(socialPushTimer);
+      socialPushTimer = setTimeout(doPushEmployeeSocialStatus, 800);
+    }
+
+    function doPushEmployeeSocialStatus() {
+      if (typeof employees === 'undefined' || !Array.isArray(employees) || employees.length === 0) return socialPushQueue;
+      var rows = employees.filter(function (emp) {
+        return emp && String(emp.name || '').trim();
+      }).map(function (emp) {
+        return {
+          salaryId: emp.id || '',
+          wageId: emp.wageId || '',
+          name: String(emp.name).trim(),
+          company: emp.company || '',
+          department: emp.department || '',
+          position: emp.position || '',
+          socialSecurity: hasSocialSecurity(emp)
+        };
+      });
+      var payload = {
+        app: 'salary-manage', type: 'employeeSocial',
+        updatedAt: new Date().toISOString(), emps: rows
+      };
+      socialPushQueue = socialPushQueue.catch(function () {}).then(async function () {
+        var sb = await waitForSupabase();
+        if (!sb) throw new Error('云端未就绪');
+        var user = null;
+        try { var ud = await sb.auth.getUser(); user = ud && ud.data ? ud.data.user : null; } catch (e) {}
+        var res = await sb.from('app_data_store').upsert({
+          store_key: SOCIAL_SYNC_KEY, payload: payload, updated_at: new Date().toISOString(),
+          user_id: user ? user.id : null
+        }, { onConflict: 'store_key' });
+        if (res && res.error) throw res.error;
+      }).catch(function (e) {
+        console.error('推送员工社保状态失败:', e);
+      });
+      return socialPushQueue;
+    }
+
+    window.pushEmployeeSocialStatus = pushEmployeeSocialStatus;
+    window.pushEmployeeSocialStatusNow = doPushEmployeeSocialStatus;
+
+    // 页面打开后主动推送一次，确保 wage 侧能拿到最新状态（员工列表为空时不会覆盖云端）。
+    window.addEventListener('DOMContentLoaded', function () {
+      setTimeout(doPushEmployeeSocialStatus, 1200);
+    });
+
     function escHtml(s) {
       return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
@@ -5769,7 +5835,7 @@
         added++;
       });
       if (added > 0) {
-        try { localStorage.setItem('salary_employees', JSON.stringify(employees)); } catch (e) {}
+        try { persistEmployees(); } catch (e) {}
         renderEmployeeList(getFilteredEmployees());
         updateEmployeeStats();
       }
@@ -5817,7 +5883,7 @@
           });
         });
         if (changed.length) {
-          localStorage.setItem('salary_employees', JSON.stringify(employees));
+          persistEmployees();
           syncEmployeeInfoToSummaryData(changed);
           renderEmployeeList(getFilteredEmployees());
           renderSalaryTable();
@@ -6339,6 +6405,8 @@
       installWrappers();
       refreshAppUI();
       if (typeof window.syncWageEmployeeUpdates === 'function') window.syncWageEmployeeUpdates(false);
+      // 解锁后员工资料才完整加载，立即把最新社保状态推给 wage。
+      if (typeof window.pushEmployeeSocialStatus === 'function') window.pushEmployeeSocialStatus();
       rebuildNow(); // 保证本地改动一定加密入云（无变化则空操作）
       // 无条件推送一次：即使密文无变化（rebuildNow 空操作），也可能是本机保险库
       // 从未上云（云端行缺失），小程序因此一直提示「请先解锁桌面端」。
