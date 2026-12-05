@@ -3527,10 +3527,13 @@ function renderOrderStats(colors) {
   const months = [];
   for (let m = 1; m <= 12; m++) months.push(m);
   const maxMonthVal = Math.max(...monthTotals.slice(1), 1);
+  // 数量统一取整，避免浮点尾数显示成科学计数法
+  const qtyNum = v => Math.round(parseFloat(v) || 0);
+  const qtyText = v => { const n = qtyNum(v); return n === 0 ? '-' : String(n); };
 
   let kpiHtml = `
     <div class="stats-grid">
-      <div class="stat-card"><div class="stat-label">年度总产出</div><div class="stat-value">${yearTotal}</div><div class="stat-sub">${year}年（按工资记录）</div></div>
+      <div class="stat-card"><div class="stat-label">年度总产出</div><div class="stat-value">${qtyNum(yearTotal)}</div><div class="stat-sub">${year}年（按工资记录）</div></div>
       <div class="stat-card stat-success"><div class="stat-label">订单号数</div><div class="stat-value">${yearOrders.length}</div><div class="stat-sub">按订单号唯一</div></div>
       <div class="stat-card stat-success"><div class="stat-label">炉架类型数</div><div class="stat-value">${Object.keys(typeMap).length}</div><div class="stat-sub">不同类型</div></div>
       <div class="stat-card stat-warn"><div class="stat-label">图纸号数</div><div class="stat-value">${Object.keys(drawingMap).length}</div><div class="stat-sub">不同图号</div></div>
@@ -3543,7 +3546,7 @@ function renderOrderStats(colors) {
     const pct = maxMonthVal > 0 ? (v / maxMonthVal * 100).toFixed(1) : 0;
     return `<td style="text-align:center;">${v > 0 ? `<div style="background:var(--primary-light);border-radius:3px;height:${Math.max(4, pct/2)}px;width:80%;margin:0 auto 2px;"></div>${v}` : '-'}</td>`;
   }).join('');
-  const monthTotalRow = months.map(m => `<td style="text-align:center;font-weight:600;color:var(--primary);">${monthTotals[m] || '-'}</td>`).join('');
+  const monthTotalRow = months.map(m => `<td style="text-align:center;font-weight:600;color:var(--primary);">${qtyText(monthTotals[m])}</td>`).join('');
 
   let monthlyHtml = `
     <div class="card" style="margin-bottom:16px;">
@@ -3552,7 +3555,7 @@ function renderOrderStats(colors) {
         <table class="data-table summary-table" style="font-size:12px;">
           <thead><tr><th style="width:100px;">类别</th>${monthHeader}<th style="text-align:center;">合计</th></tr></thead>
           <tbody>
-            <tr><td style="font-weight:600;">产出数量</td>${monthTotalRow}<td style="text-align:center;font-weight:700;color:var(--danger);">${yearTotal}</td></tr>
+            <tr><td style="font-weight:600;">产出数量</td>${monthTotalRow}<td style="text-align:center;font-weight:700;color:var(--danger);">${qtyNum(yearTotal)}</td></tr>
             <tr><td style="font-size:11px;color:var(--text-light);">占比</td>${months.map(m => {
               const v = monthTotals[m];
               const pct = yearTotal > 0 ? (v / yearTotal * 100).toFixed(1) : 0;
@@ -3573,12 +3576,12 @@ function renderOrderStats(colors) {
     const color = colors[colorIdx % colors.length];
     let rows = entries.map(([name, arr]) => {
       const sum = arr.slice(1).reduce((s, v) => s + v, 0);
-      const cells = months.map(m => `<td style="text-align:center;">${arr[m] > 0 ? arr[m] : '-'}</td>`).join('');
+      const cells = months.map(m => `<td style="text-align:center;">${qtyText(arr[m])}</td>`).join('');
       const pct = yearTotal > 0 ? (sum / yearTotal * 100).toFixed(1) : 0;
-      return `<tr><td style="font-weight:600;color:${color};">${name}</td>${cells}<td style="text-align:center;font-weight:600;">${sum}</td><td style="text-align:center;font-size:11px;color:var(--text-light);">${pct}%</td></tr>`;
+      return `<tr><td style="font-weight:600;color:${color};">${name}</td>${cells}<td style="text-align:center;font-weight:600;">${qtyNum(sum)}</td><td style="text-align:center;font-size:11px;color:var(--text-light);">${pct}%</td></tr>`;
     }).join('');
     const totalByType = months.map(m => entries.reduce((s, [_, arr]) => s + arr[m], 0));
-    const totalRow = `<tr style="background:var(--primary-light);"><td style="font-weight:700;">合计</td>${totalByType.map(v => `<td style="text-align:center;font-weight:600;">${v > 0 ? v : '-'}</td>`).join('')}<td style="text-align:center;font-weight:700;color:var(--danger);">${yearTotal}</td><td style="text-align:center;font-weight:700;">100%</td></tr>`;
+    const totalRow = `<tr style="background:var(--primary-light);"><td style="font-weight:700;">合计</td>${totalByType.map(v => `<td style="text-align:center;font-weight:600;">${qtyText(v)}</td>`).join('')}<td style="text-align:center;font-weight:700;color:var(--danger);">${qtyNum(yearTotal)}</td><td style="text-align:center;font-weight:700;">100%</td></tr>`;
     return `
       <div class="card" style="margin-bottom:16px;">
         <div class="card-title">${title}</div>
@@ -3597,10 +3600,10 @@ function renderOrderStats(colors) {
   const orderRows = orderEntries.map(o => {
     const total = sumArr(o.arr);
     const crossBadge = crossSet.has(o.orderNo) ? ' <span style="display:inline-block;padding:1px 6px;border-radius:8px;font-size:10px;background:#fef3c7;color:#b45309;">跨年</span>' : '';
-    const cells = months.map(m => `<td style="text-align:center;">${o.arr[m] > 0 ? o.arr[m] : '-'}</td>`).join('');
-    return `<tr><td style="font-weight:600;">${o.orderNo}${crossBadge}</td><td>${o.customer || '-'}</td><td>${o.type || '-'}</td>${cells}<td style="text-align:center;font-weight:600;color:var(--primary);">${total}</td></tr>`;
+    const cells = months.map(m => `<td style="text-align:center;">${qtyText(o.arr[m])}</td>`).join('');
+    return `<tr><td style="font-weight:600;">${o.orderNo}${crossBadge}</td><td>${o.customer || '-'}</td><td>${o.type || '-'}</td>${cells}<td style="text-align:center;font-weight:600;color:var(--primary);">${qtyNum(total)}</td></tr>`;
   }).join('');
-  const orderTotalRow = `<tr style="background:var(--primary-light);"><td style="font-weight:700;">合计</td><td colspan="2"></td>${months.map(m => `<td style="text-align:center;font-weight:600;">${monthTotals[m] || '-'}</td>`).join('')}<td style="text-align:center;font-weight:700;color:var(--danger);">${yearTotal}</td></tr>`;
+  const orderTotalRow = `<tr style="background:var(--primary-light);"><td style="font-weight:700;">合计</td><td colspan="2"></td>${months.map(m => `<td style="text-align:center;font-weight:600;">${qtyText(monthTotals[m])}</td>`).join('')}<td style="text-align:center;font-weight:700;color:var(--danger);">${qtyNum(yearTotal)}</td></tr>`;
   const orderTableHtml = `
     <div class="card" style="margin-bottom:16px;">
       <div class="card-title">按订单号产出统计（按工资记录汇总）</div>
@@ -3622,7 +3625,7 @@ function renderOrderStats(colors) {
           <tbody>${crossYear.map(c => `<tr>
             <td style="font-weight:600;">${c.orderNo}</td><td>${c.customer || '-'}</td>
             <td><span style="display:inline-block;padding:1px 8px;border-radius:8px;font-size:11px;background:#fef3c7;color:#b45309;">${c.years.join(' → ')}</span></td>
-            <td style="text-align:center;">${c.yearQty}</td><td style="text-align:center;">${c.totalQty}</td>
+            <td style="text-align:center;">${qtyNum(c.yearQty)}</td><td style="text-align:center;">${qtyNum(c.totalQty)}</td>
           </tr>`).join('')}</tbody>
         </table>
       </div>
@@ -4521,6 +4524,8 @@ function exportOrderStats() {
 
   const months = [];
   for (let m = 1; m <= 12; m++) months.push(m);
+  // 导出数量取整，避免 Excel 中出现小数或科学计数法
+  const qty = v => { const n = Math.round(parseFloat(v) || 0); return n === 0 ? '' : n; };
 
   const wb = XLSX.utils.book_new();
   const buildSheet = (title, map, hasPct) => {
@@ -4534,12 +4539,12 @@ function exportOrderStats() {
     });
     entries.forEach(([name, arr]) => {
       const sum = arr.slice(1).reduce((s, v) => s + v, 0);
-      const row = [name, ...months.map(m => arr[m] || ''), sum];
+      const row = [name, ...months.map(m => qty(arr[m])), Math.round(sum)];
       if (hasPct) row.push(yearTotal > 0 ? (sum / yearTotal * 100).toFixed(1) + '%' : '0%');
       rows.push(row);
     });
     const totalArr = months.map(m => entries.reduce((s, [_, arr]) => s + arr[m], 0));
-    const totalRow = ['合计', ...totalArr.map(v => v || ''), yearTotal];
+    const totalRow = ['合计', ...totalArr.map(v => qty(v)), Math.round(yearTotal)];
     if (hasPct) totalRow.push('100%');
     rows.push(totalRow);
     return XLSX.utils.aoa_to_sheet(rows);
@@ -4547,7 +4552,7 @@ function exportOrderStats() {
 
   const ws1 = XLSX.utils.aoa_to_sheet([
     ['类别', ...months.map(m => m + '月'), '合计'],
-    ['产出数量', ...months.map(m => monthTotals[m] || ''), monthTotals.slice(1).reduce((s, v) => s + v, 0)]
+    ['产出数量', ...months.map(m => qty(monthTotals[m])), Math.round(monthTotals.slice(1).reduce((s, v) => s + v, 0))]
   ]);
   XLSX.utils.book_append_sheet(wb, ws1, '月度产出');
   XLSX.utils.book_append_sheet(wb, buildSheet('按炉架类型', typeMap, true), '炉架类型');
@@ -4560,14 +4565,14 @@ function exportOrderStats() {
   const orderEntries = Object.values(orderMap).sort((a, b) => sumArr(b.arr) - sumArr(a.arr));
   const orderRows = [['订单号', '客户', '类型', ...months.map(m => m + '月'), '合计', '跨年度']];
   orderEntries.forEach(o => {
-    orderRows.push([o.orderNo, o.customer || '', o.type || '', ...months.map(m => o.arr[m] || ''), sumArr(o.arr), crossSet.has(o.orderNo) ? '是' : '']);
+    orderRows.push([o.orderNo, o.customer || '', o.type || '', ...months.map(m => qty(o.arr[m])), Math.round(sumArr(o.arr)), crossSet.has(o.orderNo) ? '是' : '']);
   });
-  orderRows.push(['合计', '', '', ...months.map(m => monthTotals[m] || ''), yearTotal, '']);
+  orderRows.push(['合计', '', '', ...months.map(m => qty(monthTotals[m])), Math.round(yearTotal), '']);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(orderRows), '按订单号');
 
   if (crossYear.length) {
     const crossRows = [['订单号', '客户', '跨年度', `${year}年数量`, '全部年度数量']];
-    crossYear.forEach(c => crossRows.push([c.orderNo, c.customer || '', c.years.join(' → '), c.yearQty, c.totalQty]));
+    crossYear.forEach(c => crossRows.push([c.orderNo, c.customer || '', c.years.join(' → '), Math.round(c.yearQty), Math.round(c.totalQty)]));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(crossRows), '跨年度订单');
   }
 
