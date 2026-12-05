@@ -3489,6 +3489,7 @@ function buildOrderStatsReport(year) {
   const itemOf = key => {
     const meta = orderMeta[key];
     const ym = yearMap[key] || { months: new Set(), recordCount: 0, rawNo: key, customer: '' };
+    const months = Array.from(ym.months).sort((a, b) => a - b);
     return {
       key,
       orderNo: meta ? norm(meta.orderNo) : ym.rawNo,
@@ -3497,7 +3498,8 @@ function buildOrderStatsReport(year) {
       drawingNo: meta ? (meta.drawingNo || '') : '',
       qty: meta ? (parseInt(meta.qty) || 0) : null,
       matched: !!meta,
-      months: Array.from(ym.months).sort((a, b) => a - b),
+      months,
+      firstMonth: months[0] || null,
       recordCount: ym.recordCount
     };
   };
@@ -3526,7 +3528,6 @@ function renderOrderStatsReport() {
   const months = [];
   for (let m = 1; m <= 12; m++) months.push(m);
   const qtyText = o => o.matched ? String(Math.round(o.qty)) : '未匹配';
-  const qtyTotalOf = list => list.reduce((s, o) => s + (o.matched ? o.qty : 0), 0);
 
   const kpiHtml = `
     <div class="stats-grid">
@@ -3536,30 +3537,39 @@ function renderOrderStatsReport() {
       <div class="stat-card"><div class="stat-label">跨年度订单</div><div class="stat-value">${stats.crossYear.length}</div><div class="stat-sub">多个年度都有生产记录</div></div>
     </div>`;
 
-  const chip = o => {
-    const bg = o.matched ? '#e0f2fe' : '#fee2e2';
-    const color = o.matched ? '#0369a1' : '#b91c1c';
-    return `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 7px;border-radius:10px;font-size:11px;background:${bg};color:${color};" title="${o.matched ? '客户：' + (o.customer || '-') : '订单管理中未找到该订单号'}">${o.orderNo} <b>×${qtyText(o)}</b>${o.matched ? '' : ' 未匹配'}</span>`;
+  const chip = (o, m) => {
+    const isFirst = o.firstMonth === m;
+    const bg = !o.matched ? '#fee2e2' : isFirst ? '#e0f2fe' : '#f1f5f9';
+    const color = !o.matched ? '#b91c1c' : isFirst ? '#0369a1' : '#64748b';
+    const title = !o.matched
+      ? '订单管理中未找到该订单号'
+      : isFirst
+        ? `客户：${o.customer || '-'}；订单数量 ${qtyText(o)}，计入本月`
+        : `客户：${o.customer || '-'}；订单数量 ${qtyText(o)}，已计入 ${o.firstMonth} 月`;
+    const text = !o.matched ? `${o.orderNo} 未匹配` : isFirst ? `${o.orderNo} <b>×${qtyText(o)}</b>` : `${o.orderNo}（延续）`;
+    return `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 7px;border-radius:10px;font-size:11px;background:${bg};color:${color};" title="${title}">${text}</span>`;
   };
 
   const monthlyRows = months.map(m => {
     const list = stats.monthOrders[m];
-    const sum = qtyTotalOf(list);
+    const firstList = list.filter(o => o.matched && o.firstMonth === m);
+    const sum = firstList.reduce((s, o) => s + o.qty, 0);
     return `<tr>
       <td style="font-weight:600;">${m}月</td>
       <td style="text-align:center;">${list.length || '-'}</td>
-      <td style="text-align:center;font-weight:600;color:var(--primary);">${list.length ? Math.round(sum) : '-'}</td>
-      <td>${list.length ? list.map(chip).join('') : '<span style="color:var(--text-light)">-</span>'}</td>
+      <td style="text-align:center;">${firstList.length || '-'}</td>
+      <td style="text-align:center;font-weight:600;color:var(--primary);">${firstList.length ? Math.round(sum) : '-'}</td>
+      <td>${list.length ? list.map(o => chip(o, m)).join('') : '<span style="color:var(--text-light)">-</span>'}</td>
     </tr>`;
   }).join('');
 
   const monthlyHtml = `
     <div class="card" style="margin-bottom:16px;">
       <div class="card-title">月度订单统计（${year}年）</div>
-      <div style="font-size:12px;color:var(--text-light);margin-bottom:8px;">订单号来自工资汇总表，订单数量取订单管理中对应订单；同一订单跨月生产会在各月出现。</div>
+      <div style="font-size:12px;color:var(--text-light);margin-bottom:8px;">订单号来自工资汇总表，订单数量取订单管理中对应订单；同一订单跨月生产时，订单数量只在首次生产月计入一次，后续月份标注“延续”。</div>
       <div class="table-wrap">
         <table class="data-table summary-table" style="font-size:12px;">
-          <thead><tr><th style="width:70px;">月份</th><th style="width:70px;">订单数</th><th style="width:110px;">订单数量合计</th><th>订单明细（订单号 × 订单数量）</th></tr></thead>
+          <thead><tr><th style="width:70px;">月份</th><th style="width:80px;">本月订单数</th><th style="width:80px;">首次生产</th><th style="width:110px;">订单数量合计</th><th>订单明细（订单号 × 订单数量）</th></tr></thead>
           <tbody>${monthlyRows}</tbody>
         </table>
       </div>
@@ -3576,6 +3586,7 @@ function renderOrderStatsReport() {
       <td>${o.type || '-'}</td>
       <td>${o.drawingNo || '-'}</td>
       <td style="text-align:center;font-weight:600;color:${o.matched ? 'var(--primary)' : 'var(--danger)'};">${o.matched ? Math.round(o.qty) : '未匹配'}</td>
+      <td style="text-align:center;">${o.firstMonth ? o.firstMonth + '月' : '-'}</td>
       <td>${o.months.map(m => m + '月').join('、')}</td>
       <td style="text-align:center;">${o.recordCount}</td>
       <td>${marks.join(' ') || '-'}</td>
@@ -3587,7 +3598,7 @@ function renderOrderStatsReport() {
       <div class="card-title">年度订单明细（${year}年）</div>
       <div class="table-wrap">
         <table class="data-table" style="font-size:12px;">
-          <thead><tr><th>订单号</th><th>客户</th><th>炉架类型</th><th>图纸号</th><th style="text-align:center;">订单数量</th><th>生产月份</th><th style="text-align:center;">记录数</th><th>备注</th></tr></thead>
+          <thead><tr><th>订单号</th><th>客户</th><th>炉架类型</th><th>图纸号</th><th style="text-align:center;">订单数量</th><th style="text-align:center;">计入月份</th><th>生产月份</th><th style="text-align:center;">记录数</th><th>备注</th></tr></thead>
           <tbody>${detailRows}</tbody>
         </table>
       </div>
@@ -3630,18 +3641,23 @@ function exportOrderStatsReport() {
   for (let m = 1; m <= 12; m++) months.push(m);
   const wb = XLSX.utils.book_new();
 
-  const monthRows = [['月份', '订单数', '订单数量合计', '订单明细（订单号×订单数量）']];
+  const monthRows = [['月份', '本月订单数', '首次生产订单数', '订单数量合计（首次计入）', '订单明细（订单号×订单数量）']];
   months.forEach(m => {
     const list = stats.monthOrders[m];
-    const sum = list.reduce((s, o) => s + (o.matched ? o.qty : 0), 0);
-    monthRows.push([`${m}月`, list.length, Math.round(sum), list.map(o => `${o.orderNo}×${o.matched ? Math.round(o.qty) : ''}`).join('；')]);
+    const firstList = list.filter(o => o.matched && o.firstMonth === m);
+    const sum = firstList.reduce((s, o) => s + o.qty, 0);
+    const detail = list.map(o => {
+      if (!o.matched) return `${o.orderNo}(未匹配)`;
+      return o.firstMonth === m ? `${o.orderNo}×${Math.round(o.qty)}` : `${o.orderNo}(延续)`;
+    }).join('；');
+    monthRows.push([`${m}月`, list.length, firstList.length, Math.round(sum), detail]);
   });
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(monthRows), '月度订单');
 
   const crossSet = new Set(stats.crossYear.map(c => c.key));
-  const detailRows = [['订单号', '客户', '炉架类型', '图纸号', '订单数量', '生产月份', '记录数', '跨年度', '匹配状态']];
+  const detailRows = [['订单号', '客户', '炉架类型', '图纸号', '订单数量', '计入月份', '生产月份', '记录数', '跨年度', '匹配状态']];
   stats.yearOrders.forEach(o => {
-    detailRows.push([o.orderNo, o.customer || '', o.type || '', o.drawingNo || '', o.matched ? Math.round(o.qty) : '', o.months.map(m => m + '月').join('、'), o.recordCount, crossSet.has(o.key) ? '是' : '', o.matched ? '已匹配' : '未匹配']);
+    detailRows.push([o.orderNo, o.customer || '', o.type || '', o.drawingNo || '', o.matched ? Math.round(o.qty) : '', o.firstMonth ? o.firstMonth + '月' : '', o.months.map(m => m + '月').join('、'), o.recordCount, crossSet.has(o.key) ? '是' : '', o.matched ? '已匹配' : '未匹配']);
   });
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(detailRows), '年度订单明细');
 
