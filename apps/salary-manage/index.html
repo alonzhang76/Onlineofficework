@@ -3203,6 +3203,12 @@
         { label: '开户行', value: employee.bank || '', field: 'bank' },
         { label: '卡号', value: employee.bankCard || '', field: 'bankCard' }
       ];
+
+      const selectFields = {
+        company: { placeholder: '请选择公司', options: ['普利美常州', '无锡龙力', '普利美劳务派遣(公信)', '普利美劳务派遣(雪堰)'] },
+        department: { placeholder: '请选择部门', options: ['行政部', '生产部', '其它部门'] },
+        position: { placeholder: '请选择职位', options: ['经理', '生产主管', '技术员', '操作工', '保洁', '其他'] }
+      };
       
       fields.forEach(field => {
         const fieldContainer = document.createElement('div');
@@ -3233,6 +3239,24 @@
                      class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100 cursor-not-allowed"
                      value="${field.value || '在职'}" readonly>
             `;
+          } else if (selectFields[field.field]) {
+            const config = selectFields[field.field];
+            const select = document.createElement('select');
+            select.id = `editEmp${field.field.charAt(0).toUpperCase() + field.field.slice(1)}`;
+            select.className = 'w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent';
+            const addOption = (value, label) => {
+              const option = document.createElement('option');
+              option.value = value;
+              option.textContent = label;
+              select.appendChild(option);
+            };
+            addOption('', config.placeholder);
+            const options = config.options.slice();
+            // 兼容历史自定义值，确保编辑时仍能选中并保留原资料。
+            if (field.value && options.indexOf(field.value) === -1) options.push(field.value);
+            options.forEach(value => addOption(value, value));
+            select.value = field.value || '';
+            fieldValue.appendChild(select);
           } else {
             fieldValue.innerHTML = `
               <input type="text" id="editEmp${field.field.charAt(0).toUpperCase() + field.field.slice(1)}" 
