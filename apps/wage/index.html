@@ -3563,6 +3563,15 @@ function renderOrderStatsReport() {
     </tr>`;
   }).join('');
 
+  const matchedCount = stats.yearOrders.filter(o => o.matched).length;
+  const yearTotalRow = `<tr class="total-row">
+    <td>全年合计</td>
+    <td style="text-align:center;">—</td>
+    <td style="text-align:center;">${matchedCount}</td>
+    <td style="text-align:center;">${Math.round(stats.orderQtyTotal)}</td>
+    <td>全年唯一订单 ${stats.orderCount} 个${stats.unmatched.length ? `，其中未匹配 ${stats.unmatched.length} 个未计入数量` : ''}</td>
+  </tr>`;
+
   const monthlyHtml = `
     <div class="card" style="margin-bottom:16px;">
       <div class="card-title">月度订单统计（${year}年）</div>
@@ -3570,7 +3579,7 @@ function renderOrderStatsReport() {
       <div class="table-wrap">
         <table class="data-table summary-table" style="font-size:12px;">
           <thead><tr><th style="width:70px;">月份</th><th style="width:80px;">本月订单数</th><th style="width:80px;">首次生产</th><th style="width:110px;">订单数量合计</th><th>订单明细（订单号 × 订单数量）</th></tr></thead>
-          <tbody>${monthlyRows}</tbody>
+          <tbody>${monthlyRows}${yearTotalRow}</tbody>
         </table>
       </div>
     </div>`;
@@ -3652,6 +3661,8 @@ function exportOrderStatsReport() {
     }).join('；');
     monthRows.push([`${m}月`, list.length, firstList.length, Math.round(sum), detail]);
   });
+  const matchedCount = stats.yearOrders.filter(o => o.matched).length;
+  monthRows.push(['全年合计', '', matchedCount, Math.round(stats.orderQtyTotal), `全年唯一订单 ${stats.orderCount} 个${stats.unmatched.length ? `，其中未匹配 ${stats.unmatched.length} 个未计入数量` : ''}`]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(monthRows), '月度订单');
 
   const crossSet = new Set(stats.crossYear.map(c => c.key));
