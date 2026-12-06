@@ -356,6 +356,25 @@
     return false;
   }
 
+  // 本地为空（或只剩墓碑）时，不应以"本地版本更新"阻止云端数据下载
+  function isLocalEffectivelyEmpty(origKey) {
+    try {
+      var raw = nativeGet(toLocalKey(origKey));
+      if (raw === null || raw === undefined || raw === '') return true;
+      var val;
+      try { val = JSON.parse(raw); } catch (e) { return false; }
+      if (isEmptyValue(val)) return true;
+      if (origKey === 'container_loading_records_v1' && Array.isArray(val)) {
+        return val.length === 0 || val.every(function (r) { return r && r._deleted; });
+      }
+      return false;
+    } catch (e) { return false; }
+  }
+  function effectiveLocalVersion(origKey) {
+    if (isLocalEffectivelyEmpty(origKey)) return 0;
+    return localVersions[origKey] || 0;
+  }
+
   function prefixKey(key) { return APP_ID + '__' + key; }
   function unprefixKey(storeKey) {
     var prefix = APP_ID + '__';
@@ -761,7 +780,7 @@
         return;
       }
       // ===== LWW 版本比较：本地版本号 vs 云端 updated_at，取较新者 =====
-      var cloudTime = 0, localTime = localVersions[origKey] || 0;
+      var cloudTime = 0, localTime = effectiveLocalVersion(origKey);
       try { cloudTime = new Date(row.updated_at).getTime(); } catch (e) {}
       // 本地比云端新 → 保留本地，不用云端覆盖
       if (localTime > cloudTime) {
@@ -1492,7 +1511,7 @@
         var cloudTs = row.updated_at;
 
         // ===== LWW：本地版本号 vs 云端 updated_at，取较新者 =====
-        var cloudTime = 0, localVer = localVersions[origKey] || 0;
+        var cloudTime = 0, localVer = effectiveLocalVersion(origKey);
         try { cloudTime = new Date(cloudTs).getTime(); } catch (e) {}
         if (localVer > cloudTime) {
           // 本地比云端新 → 保留本地
@@ -1838,7 +1857,7 @@
         if (!origKey) return;
         var cloudTime = 0;
         try { cloudTime = new Date(row.updated_at).getTime(); } catch (e) {}
-        var localTime = localVersions[origKey] || 0;
+        var localTime = effectiveLocalVersion(origKey);
         if (localTime > cloudTime) localNewer.push({ key: origKey, localTime: localTime, cloudTime: cloudTime });
         else if (cloudTime > localTime) cloudNewer.push({ key: origKey, localTime: localTime, cloudTime: cloudTime, row: row });
         else same.push({ key: origKey, time: cloudTime });
@@ -1947,6 +1966,39 @@
     } catch (e) {}
   }
 
+  // 忽略版本比较，强制用云端某一键的数据覆盖本地（供"从云端覆盖"使用）
+  async function forcePullKey(origKey) {
+    try {
+      if (!sb) await ensureClient();
+      if (!sb) return { ok: false, msg: '同步层未就绪（云端模块加载失败）' };
+      var rows = await fetchAppRows();
+      if (!rows) {
+        try {
+          var fb = await withTimeout(sb.from(TABLE).select('store_key, payload, updated_at'), 30000);
+          rows = (fb && fb.data) ? fb.data : [];
+        } catch (e) { rows = []; }
+      }
+      var want = prefixKey(origKey), target = null;
+      for (var i = 0; i < (rows || []).length; i++) {
+        var rw = rows[i];
+        if (!rw || !rw.store_key) continue;
+        if (rw.store_key !== want && rw.store_key.slice(-(origKey.length + 2)) !== ('__' + origKey)) continue;
+        if (!target || new Date(rw.updated_at).getTime() > new Date(target.updated_at).getTime()) target = rw;
+      }
+      if (!target) return { ok: false, msg: '云端没有该档案' };
+      var val = target.payload;
+      if (isEmptyValue(val)) return { ok: false, msg: '云端档案为空' };
+      nativeSet(toLocalKey(origKey), typeof val === 'string' ? val : JSON.stringify(val));
+      localVersions[origKey] = Date.now();
+      saveLocalVersions();
+      cache[origKey] = val;
+      try { cacheTs[origKey] = target.updated_at; } catch (e) {}
+      return { ok: true, count: Array.isArray(val) ? val.length : 0, updatedAt: target.updated_at };
+    } catch (e) {
+      return { ok: false, msg: e && e.message ? e.message : String(e) };
+    }
+  }
+
   // 暴露状态供调试 / 手动同步按钮调用
   window.CloudbaseSync = {
     appId: APP_ID,
@@ -1954,6 +2006,7 @@
     cache: cache,
     reload: retryAuthAndReload,
     pullAll: pullAll,
+    forcePullKey: forcePullKey,
     pushAll: pushAll,
     // 立即把某个本地键上传云端（键名用原始 localStorage 键，如 'pis_receipts'）。
     // 用途：桌面端处于"Excel 保存模式"（本地编辑不自动上传），「确认到货」这类关键写操作

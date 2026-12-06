@@ -133,6 +133,9 @@ header { height: 58px; flex: none; background: #fff; border-bottom: 1px solid va
 .rv-title { min-width: 220px; }
 .rv-title h2 { margin: 0; font-size: 19px; color: var(--text); }
 .rv-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.rv-cloud { font-size: 11px; color: #475569; background: #f1f5f9; border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; white-space: nowrap; }
+.rv-pull { padding: 8px 12px; border: 1px solid #bfdbfe; background: #eff6ff; border-radius: 7px; font-size: 12px; cursor: pointer; color: #1d4ed8; white-space: nowrap; }
+.rv-pull:hover { background: #dbeafe; }
 .rv-search { flex: 1; min-width: 200px; max-width: 460px; }
 .rv-search input { width: 100%; padding: 8px 11px; border: 1px solid var(--line); border-radius: 7px; font-size: 12.5px; background: #fff; outline: none; }
 .rv-search input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,.12); }
@@ -326,6 +329,8 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
       <h2>装柜档案</h2>
       <div class="rv-sub" id="rvSub">共 0 条 · 可按客户、任意订单号或货物名称搜索</div>
     </div>
+    <div class="rv-cloud" id="rvCloud">本地 0 / 云端 —</div>
+    <button class="rv-pull" id="rvPull" title="忽略版本比较，直接用云端档案覆盖本地">☁ 从云端覆盖</button>
     <div class="rv-search"><input id="recSearch" type="text" placeholder="搜索客户 / 订单号 / 货物名称"></div>
     <button class="rv-back" id="rvClose">← 返回装柜</button>
   </div>
@@ -1335,20 +1340,6 @@ function uploadKeyWithRetry(key){
     }
   },500);
 }
-// 页面启动后尽快登记本地版本（不上传），防止初始云端加载覆盖刚保存的数据
-(function protectLocalVersion(){
-  let tries=0;
-  const tick=()=>{
-    const sync=hostWindow.CloudbaseSync;
-    if(!sync||typeof sync.uploadKey!=='function') return false;
-    [STORE_KEY,SPEC_KEY].forEach(k=>{
-      try{ const raw=recordStorage.getItem(k); if(raw!=null&&raw!=='') recordStorage.setItem(k,raw); }catch(err){}
-    });
-    return true;
-  };
-  if(tick()) return;
-  const t=setInterval(()=>{ if(tick()||++tries>160) clearInterval(t); },300);
-})();
 function saveRecords(recs){
   try{ recordStorage.setItem(STORE_KEY,JSON.stringify(recs)); uploadKeyWithRetry(STORE_KEY); return true; }
   catch(err){ toast('保存失败：浏览器存储不可用'); return false; }
@@ -1581,6 +1572,31 @@ function exportRecordPDF(id){
   loadRecord(id);
   setTimeout(()=>exportPDF(), 500);
 }
+function updateCloudCount(){
+  const el=$('rvCloud'); if(!el) return;
+  let cloud=null;
+  try{
+    const sync=hostWindow.CloudbaseSync;
+    if(sync&&typeof sync.getRecordCounts==='function'){
+      const item=(sync.getRecordCounts().perKey||[]).find(x=>x.key===STORE_KEY);
+      if(item&&item.cloud!=null) cloud=item.cloud;
+    }
+  }catch(err){}
+  el.textContent='本地 '+loadRecords().length+' / 云端 '+(cloud==null?'—':cloud);
+}
+async function pullRecordsFromCloud(){
+  const sync=hostWindow.CloudbaseSync;
+  if(!sync||typeof sync.forcePullKey!=='function'){ toast('同步层未就绪，请刷新页面后重试'); return; }
+  if(!confirm('将用云端档案覆盖本地档案（本地未上传的档案会丢失），继续？')) return;
+  const r=await sync.forcePullKey(STORE_KEY);
+  if(r&&r.ok){
+    try{ recordStorage.removeItem(JOURNAL_KEY); }catch(err){}
+    renderRecords();
+    toast('已从云端覆盖，当前共 '+loadRecords().length+' 条档案');
+  }else{
+    toast('云端下载失败：'+((r&&r.msg)||'未知错误'));
+  }
+}
 function renderRecords(){
   const all=loadRecords();
   const kw=($('recSearch').value||'').trim().toLowerCase();
@@ -1592,6 +1608,7 @@ function renderRecords(){
   const countEl=$('recCount'); if(countEl) countEl.textContent=all.length+' 条';
   const sub=$('rvSub');
   if(sub) sub.textContent='共 '+all.length+' 条'+(kw?' · 匹配 '+recs.length+' 条':'')+' · 可按客户、任意订单号或货物名称搜索';
+  updateCloudCount();
   const box=$('recordList'); box.innerHTML='';
   if(!recs.length){
     box.innerHTML='<div class="empty-tip" style="grid-column:1/-1;padding:40px 0;text-align:center">'
@@ -1794,6 +1811,7 @@ $('recSave').onclick=saveCurrentRecord;
 $('recNew').onclick=newRecord;
 $('recOpen').onclick=openRecordsView;
 $('rvClose').onclick=closeRecordsView;
+$('rvPull').onclick=pullRecordsFromCloud;
 $('recSearch').oninput=renderRecords;
 $('specSave').onclick=saveCurrentSpec;
 window.addEventListener('keydown',e=>{
