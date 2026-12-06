@@ -1269,6 +1269,12 @@ function loadRawRecords(){
   }catch(err){ return []; }
 }
 // 最近保存日志：万一云端旧数据回灌覆盖本地，可从这里恢复
+function recTime(r){
+  if(!r) return 0;
+  if(r.updatedAt){ const t=Date.parse(r.updatedAt); if(!isNaN(t)) return t; }
+  if(r.savedAt){ const t=Date.parse(r.savedAt); if(!isNaN(t)) return t; }
+  return 0;
+}
 function journalMerge(recs){
   const list=readStoredJson(JOURNAL_KEY,[]);
   if(!Array.isArray(list)||!list.length) return {recs, changed:false};
@@ -1278,9 +1284,19 @@ function journalMerge(recs){
     if(!j||j._deleted) return;
     if(Date.now()-(j._j||0)>JOURNAL_TTL) return;
     const id=String(j.id);
-    if(map.has(id)) return;
-    const rec={...j}; delete rec._j;
-    map.set(id,rec); changed=true;
+    const exist=map.get(id);
+    if(!exist){
+      const rec={...j}; delete rec._j;
+      map.set(id,rec); changed=true; return;
+    }
+    // 同一档案：云端旧版本回灌（如另一台电脑把旧整包上传）时，
+    // 只要日志里的版本更新时间更晚，就用日志版恢复，保住刚保存的内容。
+    if(recTime(j)>recTime(exist)){
+      const rec={...exist,...j};
+      delete rec._j;
+      if(!rec.preview3d&&exist.preview3d) rec.preview3d=exist.preview3d;
+      map.set(id,rec); changed=true;
+    }
   });
   return {recs:changed?[...map.values()]:recs, changed};
 }
@@ -1312,6 +1328,42 @@ function recoverJournal(upload){
   if(upload) uploadKeyWithRetry(STORE_KEY);
   return true;
 }
+// ============ 上传前逐条合并（云端最终数据保障） ============
+// 装柜档案在云端是"整包数组"，若直接整包覆盖，另一台仍持有旧数据的设备
+// 一上传就会把较新的档案盖回去。注册合并函数后，任何设备的"上传云端"/
+// 保存自动上传都会先与云端当前档案逐条比较：同一条档案保留 updatedAt
+// 较新的版本（删除墓碑也参与比较），从而保证云端始终是最终数据。
+function mergeRecordSets(localVal, cloudVal){
+  const local=Array.isArray(localVal)?localVal:[];
+  const cloud=Array.isArray(cloudVal)?cloudVal:[];
+  const cloudMap=new Map(cloud.filter(r=>r&&r.id!=null).map(r=>[String(r.id),r]));
+  const map=new Map();
+  let localAhead=false;
+  // 先放云端版本，再放本地版本：本地必须"更新时间更晚"才覆盖云端
+  cloud.forEach(r=>{ if(r&&r.id!=null) map.set(String(r.id),r); });
+  local.forEach(r=>{
+    if(!r||r.id==null) return;
+    const id=String(r.id), c=cloudMap.get(id);
+    if(!c){ map.set(id,r); localAhead=true; return; }
+    if(recTime(r)>recTime(c)){ map.set(id,r); localAhead=true; }
+  });
+  return {value:[...map.values()], localAhead};
+}
+(function registerMergeHook(){
+  let tries=0;
+  const tick=()=>{
+    try{
+      const sync=hostWindow.CloudbaseSync;
+      if(sync&&typeof sync.registerMergeHook==='function'){
+        sync.registerMergeHook(STORE_KEY, mergeRecordSets);
+        return true;
+      }
+    }catch(err){}
+    return false;
+  };
+  if(tick()) return;
+  const t=setInterval(()=>{ if(tick()||++tries>200) clearInterval(t); },300);
+})();
 // 同步层未就绪时轮询重试，避免“保存时还没加载完云同步 → 没有上传/没有本地版本”
 function tryUploadKey(key){
   const sync=hostWindow.CloudbaseSync;
@@ -1548,6 +1600,9 @@ function deleteRecord(id){
 }
 if(hostWindow!==window){
   hostWindow.addEventListener('cloud-data-updated',e=>{
+    // 手动"上传云端"刚把本地整包推上去，此时不要再用日志补录/补传，
+    // 否则日志里遗留的旧档案（旧编号）会被重新复活并上传。
+    if(e.detail&&e.detail.source==='manual-push'){ renderRecords(); return; }
     const keys=e.detail&&e.detail.keys;
     if(!keys||keys.indexOf(STORE_KEY)>=0){
       recoverJournal(true);
@@ -2227,7 +2282,9 @@ function animate(){ requestAnimationFrame(animate); renderer.render(scene,camera
 
 // ============ 初始化 ============
 function init(){
-  resize(); updateDoorNote(); buildContainer(); frameContainer(); renderCargoList(); renderManifest(); updateStats(); renderSpecs(); recoverJournal(false); renderRecords(); animate();
+  // 启动时若发现"最近保存日志"里有比本地更新的档案（通常是云端旧整包回灌造成），
+  // 立即恢复并补传云端，避免云端长期停留在旧版本。
+  resize(); updateDoorNote(); buildContainer(); frameContainer(); renderCargoList(); renderManifest(); updateStats(); renderSpecs(); recoverJournal(true); renderRecords(); animate();
 }
 init();
 </script>

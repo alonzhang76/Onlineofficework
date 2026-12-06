@@ -1268,6 +1268,59 @@
   var _consecutiveFails = 0;   // 连续失败计数（用于触发自动重登）
   var _reauthing = false;      // 是否正在强制重登
   var _lastReauthAt = 0;       // 上次强制重登时间（60s 冷却）
+
+  // ===== 上传合并钩子 =====
+  // 某些数据集是"整包数组"（如装柜档案），若直接整包覆盖，另一台仍持有旧数据的设备
+  // 一上传就会把较新的档案盖回旧版本。应用可为这类 key 注册合并函数：
+  //   fn(localVal, cloudVal) => mergedVal
+  // 所有上传路径（手动"上传云端"、保存自动上传）都会先与云端当前值合并，
+  // 再把合并结果写回本地并上传，保证云端始终保持"每条记录的最新版本"。
+  var mergeHooks = {};
+  function registerMergeHook(key, fn) {
+    if (key && typeof fn === 'function') mergeHooks[key] = fn;
+  }
+  function getMergeHook(key) { return mergeHooks[key] || null; }
+
+  // 读取云端某个键的最新 payload；null = 云端无该键或读取失败（调用方按原值上传）
+  async function fetchCloudValueForKey(origKey) {
+    try {
+      var rows = await fetchAppRows();
+      if (!rows) return null;
+      var want = prefixKey(origKey), target = null;
+      for (var i = 0; i < rows.length; i++) {
+        var rw = rows[i];
+        if (!rw || !rw.store_key) continue;
+        if (rw.store_key !== want && rw.store_key.slice(-(origKey.length + 2)) !== ('__' + origKey)) continue;
+        if (!target || new Date(rw.updated_at).getTime() > new Date(target.updated_at).getTime()) target = rw;
+      }
+      return target ? target.payload : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // 上传前调用：有合并钩子则与云端当前值合并，并把合并结果写回本地
+  async function mergeValueBeforeUpload(key, value) {
+    var hook = getMergeHook(key);
+    if (!hook || isEmptyValue(value)) return value;
+    var cloudVal = await fetchCloudValueForKey(key);
+    if (cloudVal === null || cloudVal === undefined || isEmptyValue(cloudVal)) return value;
+    if (typeof cloudVal === 'string') { try { cloudVal = JSON.parse(cloudVal); } catch (e) { return value; } }
+    try {
+      var res = hook(value, cloudVal);
+      var merged = (res && res.value !== undefined) ? res.value : res;
+      if (merged === undefined || merged === null) return value;
+      nativeSet(toLocalKey(key), JSON.stringify(merged));
+      cache[key] = merged;
+      localVersions[key] = Date.now();
+      saveLocalVersions();
+      return merged;
+    } catch (e) {
+      console.warn('[CloudbaseSync] 上传合并失败，按原值上传:', key, e && e.message ? e.message : e);
+      return value;
+    }
+  }
+
   function processUploadQueue() {
     if (_isUploading) return;
     if (_reauthing) return; // 重登期间暂停出队，重登完成后自动恢复
@@ -1287,7 +1340,11 @@
     // 检查是否有更新的值已入队（跳过旧值）
     var hasNewer = _uploadQueue.some(function (it) { return it.key === key; });
 
-    withTimeout(doUpload(key, value), _uploadTimeoutMs).then(function () {
+    withTimeout((async function () {
+      var uploadVal = value;
+      try { uploadVal = await mergeValueBeforeUpload(key, value); } catch (e) {}
+      return doUpload(key, uploadVal);
+    })(), _uploadTimeoutMs).then(function () {
       _isUploading = false;
       _currentUploadKey = null;
       _consecutiveFails = 0;
@@ -1511,9 +1568,11 @@
         var cloudTs = row.updated_at;
 
         // ===== LWW：本地版本号 vs 云端 updated_at，取较新者 =====
+        // 整包型数据集（注册了合并钩子）不走整包 LWW，改在下面按记录逐条合并
+        var _hook = getMergeHook(origKey);
         var cloudTime = 0, localVer = effectiveLocalVersion(origKey);
         try { cloudTime = new Date(cloudTs).getTime(); } catch (e) {}
-        if (localVer > cloudTime) {
+        if (localVer > cloudTime && !_hook) {
           // 本地比云端新 → 保留本地
           return;
         }
@@ -1550,13 +1609,46 @@
           } catch (e) { isChanged = true; }
         }
 
+        // ===== 整包型数据集：按记录逐条合并，避免整包 LWW 把新档案盖回旧版 =====
+        // 云端与本地不一致时，逐条保留"更新时间较新"的版本：
+        //  - 本地有更新的记录 → 写回本地并补传云端（云端最终也是最新数据）
+        //  - 否则以云端为准写入本地
+        var _cloudArr = newVal;
+        if (typeof _cloudArr === 'string') { try { _cloudArr = JSON.parse(_cloudArr); } catch (e0) {} }
+        if (isChanged && _hook && Array.isArray(_cloudArr)) {
+          var _localVal = null;
+          try {
+            var _lraw = nativeGet(toLocalKey(origKey));
+            if (_lraw !== null && _lraw !== undefined && _lraw !== '') _localVal = JSON.parse(_lraw);
+          } catch (e3) {}
+          if (Array.isArray(_localVal) && _localVal.length) {
+            try {
+              var _res = _hook(_localVal, _cloudArr);
+              var _merged = (_res && _res.value !== undefined) ? _res.value : _res;
+              if (Array.isArray(_merged)) {
+                var _ahead = !!(_res && _res.localAhead);
+                cache[origKey] = _merged;
+                cacheTs[origKey] = cloudTs;
+                nativeSet(toLocalKey(origKey), JSON.stringify(_merged));
+                localVersions[origKey] = _ahead ? Date.now() : (cloudTime || Date.now());
+                saveLocalVersions();
+                changedKeys.push(origKey);
+                if (_ahead) {
+                  try { syncToCloud(origKey, _merged); } catch (e4) {}
+                }
+                return;
+              }
+            } catch (e5) {}
+          }
+        }
+
         if (isChanged) {
           // === 诊断日志：追踪云端覆盖 ===
           try {
             var _valPreview = JSON.stringify(newVal);
             if (_valPreview && _valPreview.length > 80) _valPreview = _valPreview.substring(0, 80) + '...';
             console.warn('[CloudbaseSync] ⚠️ 云端覆盖本地 key=' + origKey +
-              ' cloudTs=' + cloudTs + ' localTs=' + localTs +
+              ' cloudTs=' + cloudTs + ' localTs=' + localVer +
               ' paused=' + isCloudWritePaused() + ' importProtected=' + isImportProtected() +
               ' val=' + _valPreview);
             console.trace('[CloudbaseSync] 覆盖调用栈');
@@ -1699,6 +1791,10 @@
       var item = keysToUpload[j];
       var value;
       try { value = JSON.parse(item.raw); } catch (e) { value = item.raw; }
+      // 整包型数据集（如装柜档案）：先与云端逐条合并，旧设备整包上传不会盖掉新记录
+      if (getMergeHook(item.key)) {
+        try { value = await mergeValueBeforeUpload(item.key, value); } catch (e) {}
+      }
       var uploaded = false;
       // 最多尝试 2 次：第 1 次失败且疑似登录态失效（token 过期 FetchError）→
       // 强制重登后重试一次。队列路径(processUploadQueue)有自动重登，
@@ -1999,6 +2095,53 @@
     }
   }
 
+  // 忽略版本比较，用云端最新数据覆盖本机全部已注册数据集（供"以云端覆盖本地"使用）
+  // 只覆盖云端有非空数据的键；本机独有的键保持不动，需要用户另行上传。
+  async function forcePullAll() {
+    try {
+      if (!sb) await ensureClient();
+      if (!sb) return { ok: false, msg: '同步层未就绪（云端模块加载失败）' };
+      var rows = await fetchAppRows();
+      if (!rows) {
+        try {
+          var fb = await withTimeout(sb.from(TABLE).select('store_key, payload, updated_at'), 30000);
+          rows = (fb && fb.data) ? fb.data : [];
+        } catch (e) { rows = []; }
+      }
+      var newest = {};
+      for (var i = 0; i < (rows || []).length; i++) {
+        var rw = rows[i];
+        if (!rw || !rw.store_key) continue;
+        var prev = newest[rw.store_key];
+        if (!prev || new Date(rw.updated_at).getTime() > new Date(prev.updated_at).getTime()) {
+          newest[rw.store_key] = rw;
+        }
+      }
+      ingestCloudCounts(rows);
+      var items = [], skipped = [];
+      Object.keys(newest).forEach(function (sk) {
+        var origKey = cloudKeyToOurs(sk);
+        if (!origKey) return;
+        var row = newest[sk];
+        var val = row.payload;
+        if (isEmptyValue(val)) { skipped.push(origKey); return; }
+        nativeSet(toLocalKey(origKey), typeof val === 'string' ? val : JSON.stringify(val));
+        var ct = 0;
+        try { ct = new Date(row.updated_at).getTime(); } catch (e) {}
+        localVersions[origKey] = ct || Date.now();
+        cache[origKey] = val;
+        try { cacheTs[origKey] = row.updated_at; } catch (e) {}
+        items.push({ key: origKey, count: countValue(val) });
+      });
+      saveLocalVersions();
+      var total = 0;
+      items.forEach(function (it) { total += it.count; });
+      return { ok: true, items: items, total: total, skipped: skipped };
+    } catch (e) {
+      return { ok: false, msg: e && e.message ? e.message : String(e) };
+    }
+  }
+
   // 暴露状态供调试 / 手动同步按钮调用
   window.CloudbaseSync = {
     appId: APP_ID,
@@ -2007,6 +2150,10 @@
     reload: retryAuthAndReload,
     pullAll: pullAll,
     forcePullKey: forcePullKey,
+    forcePullAll: forcePullAll,
+    // 整包型数据集注册"上传前合并"函数（如装柜档案按记录 updatedAt 合并），
+    // 保证任何设备上传都不会用旧数据覆盖云端已保存的新版本
+    registerMergeHook: registerMergeHook,
     pushAll: pushAll,
     // 立即把某个本地键上传云端（键名用原始 localStorage 键，如 'pis_receipts'）。
     // 用途：桌面端处于"Excel 保存模式"（本地编辑不自动上传），「确认到货」这类关键写操作

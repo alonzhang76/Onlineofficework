@@ -1021,7 +1021,7 @@
 
     if (_cntOpen && _cntPanel) {
       var html = '<div style="padding:2px 14px 8px;color:#6b7280;line-height:1.5;">'
-        + '当前应用各数据集的记录条数。<br>不一致时点页首「保存」上传本机数据，或「云端下载」拉取云端数据。</div>'
+        + '当前应用各数据集的记录条数。<br>云端明显多于本地时，用下方按钮把云端数据覆盖到本机；确认本机数据更全时才点页首「保存」上传。</div>'
         + '<table style="width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;">'
         + '<tr style="color:#9ca3af;"><td style="padding:3px 14px;">数据集</td><td style="padding:3px 6px;text-align:right;">本地</td><td style="padding:3px 14px 3px 6px;text-align:right;">云端</td></tr>';
       (c.perKey || []).forEach(function (r) {
@@ -1038,8 +1038,52 @@
         + '<td style="padding:6px 6px;text-align:right;">' + c.localTotal + '</td>'
         + '<td style="padding:6px 14px 6px 6px;text-align:right;">' + (c.cloudLoaded ? c.cloudTotal : '…') + '</td></tr>';
       html += '</table>';
+      html += '<div style="padding:9px 14px 10px;border-top:1px solid #e5e7eb;">'
+        + '<button id="cbForcePull" style="width:100%;padding:7px 10px;border:none;border-radius:6px;'
+        + 'background:#2563eb;color:#fff;font-size:12px;cursor:pointer;">☁ 以云端数据覆盖本机（全部数据集）</button>'
+        + '<div style="color:#9ca3af;font-size:11px;line-height:1.5;margin-top:6px;">'
+        + '本机未上传的修改会被云端数据覆盖，操作前建议先「📥 备份到电脑」。</div>'
+        + '</div>';
       _cntPanel.innerHTML = html;
+      var fp = document.getElementById('cbForcePull');
+      if (fp) fp.addEventListener('click', function (e) { e.stopPropagation(); forcePullAllLocal(); });
     }
+  }
+
+  // 忽略版本比较，用云端最新数据覆盖本机全部数据集（修复"本地条数远少于云端"）
+  async function forcePullAllLocal() {
+    if (_busy) { toast('上一个同步操作还在进行中，请稍候', 'error'); return; }
+    if (!window.CloudbaseSync || typeof window.CloudbaseSync.forcePullAll !== 'function') {
+      toast('当前同步层不支持该操作，请刷新页面后重试', 'error');
+      return;
+    }
+    var c = getCounts();
+    var msg = '⚠️ 将用云端数据覆盖本机全部数据集。\n\n';
+    msg += '本机：' + (c ? c.localTotal : '—') + ' 条\n';
+    msg += '云端：' + (c && c.cloudLoaded ? c.cloudTotal : '—') + ' 条\n\n';
+    msg += '本机未上传的修改会被覆盖（建议先点「📥 备份到电脑」）。\n确定继续？';
+    if (!window.confirm(msg)) return;
+    _busy = true;
+    showProgress('☁ 以云端覆盖本机');
+    updateProgress(0, 0, '正在读取云端数据…');
+    try {
+      var r = await window.CloudbaseSync.forcePullAll();
+      if (!r || !r.ok) {
+        var m = '覆盖失败：' + ((r && r.msg) || '未知错误');
+        finishProgress(false, m);
+        toast(m, 'error');
+        _busy = false;
+        return;
+      }
+      finishProgress(true, '已覆盖 ' + r.items.length + ' 个数据集，共 ' + r.total + ' 条');
+      toast('✅ 已用云端数据覆盖本机，页面即将刷新…');
+      setTimeout(function () { location.reload(); }, 1000);
+    } catch (e) {
+      var m2 = '覆盖异常：' + (e && e.message ? e.message : e);
+      finishProgress(false, m2);
+      toast(m2, 'error');
+    }
+    _busy = false;
   }
 
   function startTopBar() {
