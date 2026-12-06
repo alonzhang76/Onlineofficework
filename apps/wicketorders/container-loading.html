@@ -37,6 +37,10 @@ header { height: 58px; flex: none; background: #fff; border-bottom: 1px solid va
 .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
 .field input, .field select { width: 100%; height: 32px; border: 1px solid var(--line); border-radius: 6px; padding: 0 9px; font-size: 12.5px; color: var(--text); background: #fff; outline: none; }
 .field input:focus, .field select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,.1); }
+/* 必填项：客户、订单号 */
+.field input.req { background: #e9f8ef; border-color: #9fd8b4; }
+.field input.req:focus { background: #f2fcf6; border-color: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,.14); }
+.field input.req::placeholder { color: #5f8f72; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
 .unit { position: relative; }
@@ -105,25 +109,41 @@ header { height: 58px; flex: none; background: #fff; border-bottom: 1px solid va
 .remain-label.hide { display: none; }
 .toast { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); background: #111827; color: #fff; padding: 9px 16px; border-radius: 8px; font-size: 12px; z-index: 20; display: none; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .toast.show { display: block; }
-.rec-item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 9px; margin-bottom: 6px; background: #fafcff; }
-.rec-item .r1 { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.rec-item .r1 .cust { font-weight: 700; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rec-item .r1 .ord { color: var(--primary); font-size: 11px; }
-.rec-item .r2 { font-size: 10.5px; color: var(--muted); margin: 3px 0 5px; }
-.rec-item .r3 { display: flex; gap: 6px; }
-.rec-item .r3 button { flex: 1; font-size: 10.5px; padding: 4px 3px; }
-/* 档案较多时列表内部滚动，避免右侧整栏被拉得过长 */
-#recordList { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; margin-top: 8px; padding: 8px 2px 0 0; border-top: 1px dashed var(--line); }
-#recordList::-webkit-scrollbar { width: 6px; }
-#recordList::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
-#recordList::-webkit-scrollbar-track { background: transparent; }
+/* ===== 装柜档案子页面 ===== */
+.records-view { position: fixed; inset: 0; z-index: 60; background: #f4f7fb; display: none; flex-direction: column; padding: 16px 20px 18px; }
+.records-view.show { display: flex; }
+.rv-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.rv-title { min-width: 220px; }
+.rv-title h2 { margin: 0; font-size: 19px; color: var(--text); }
+.rv-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.rv-search { flex: 1; min-width: 200px; max-width: 460px; }
+.rv-search input { width: 100%; padding: 8px 11px; border: 1px solid var(--line); border-radius: 7px; font-size: 12.5px; background: #fff; outline: none; }
+.rv-search input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,.12); }
+.rv-back { padding: 8px 14px; border: 1px solid var(--line); background: #fff; border-radius: 7px; font-size: 12px; cursor: pointer; color: var(--text); }
+.rv-back:hover { background: #eef3fa; }
+.rv-body { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; align-content: start; padding: 14px 4px 4px 0; }
+.rv-body::-webkit-scrollbar { width: 8px; }
+.rv-body::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+.rec-page-item { border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 1px 3px rgba(15,23,42,.04); }
+.rec-page-item:hover { border-color: #b9cdf0; box-shadow: 0 4px 14px rgba(15,23,42,.08); }
+.rp-thumb { height: 152px; background: #0f141c; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 11px; overflow: hidden; }
+.rp-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rp-main { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 5px; }
+.rp-cust { font-size: 13px; font-weight: 700; line-height: 1.4; word-break: break-word; }
+.rp-ord { font-size: 11px; color: var(--primary); line-height: 1.5; word-break: break-all; }
+.rp-meta { font-size: 10.5px; color: var(--muted); line-height: 1.65; }
+.rp-actions { display: flex; gap: 6px; margin-top: 3px; }
+.rp-actions button { flex: 1; font-size: 11px; padding: 6px 4px; }
+
 .array-box { background: #f0f6ff; border: 1px solid #c7dbf7; border-radius: 8px; padding: 9px 10px; margin: 10px 0; }
 .array-title { font-size: 11.5px; font-weight: 700; color: var(--primary); margin-bottom: 8px; }
 .array-hint { font-size: 10.5px; color: #475569; margin-top: 3px; line-height: 1.5; }
 .array-actions { display: flex; gap: 6px; margin-top: 7px; }
 .array-actions .mini { flex: 1; padding: 6px 4px; }
-.no-spin::-webkit-outer-spin-button, .no-spin::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.no-spin { -moz-appearance: textfield; appearance: textfield; }
+/* 所有数值输入框隐藏浏览器自带的上下微调按钮 */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .door-note { background: #fffbeb; border: 1px solid #fde68a; border-radius: 7px; padding: 8px 10px; margin-bottom: 11px; font-size: 11px; color: #92400e; line-height: 1.6; }
 .door-note b { font-variant-numeric: tabular-nums; color: #b45309; }
 .door-warn { display: block; font-size: 10px; color: #a16207; margin-top: 2px; }
@@ -179,10 +199,23 @@ header { height: 58px; flex: none; background: #fff; border-bottom: 1px solid va
     </div>
 
     <div class="sec">
+      <h3>装柜信息 Record</h3>
+      <div class="field"><label>客户 Customer</label><input class="req" id="recCustomer" type="text" placeholder="必填，如：ABC Company"></div>
+      <div class="field"><label>出货日期 Ship Date</label><input id="recDate" type="date"></div>
+      <div class="card-actions">
+        <button class="mini solid" id="recSave">💾 保存当前方案</button>
+        <button class="mini" id="recNew">➕ 新增记录</button>
+      </div>
+      <button class="mini" id="recOpen" style="width:100%;margin-top:8px;padding:8px 6px">📁 查看已保存档案 <span class="badge" id="recCount">0 条</span></button>
+      <div class="note">订单号在每组货物中填写；保存后自动合并，可在档案页按任意订单号搜索。</div>
+    </div>
+
+    <div class="sec">
       <h3>货物类型 Cargo <span class="badge" id="typeCount">0 种</span></h3>
       <div id="cargoList"></div>
       <div class="add-row">
         <button id="addWood">＋ 木箱</button>
+        <button id="addBigWood">＋ 大木箱</button>
         <button id="addCarton">＋ 纸箱</button>
       </div>
       <div class="note">填写尺寸与数量后点击「放入柜内」，系统会按层自动排列，之后可在 3D 视图中自由拖动调整。</div>
@@ -256,20 +289,20 @@ header { height: 58px; flex: none; background: #fff; border-bottom: 1px solid va
       <h3>货物清单 Manifest</h3>
       <div id="manifest"></div>
     </div>
-
-    <div class="sec">
-      <h3>装柜档案 Records <span class="badge" id="recCount">0 条</span></h3>
-      <div class="field"><label>客户 Customer</label><input id="recCustomer" type="text" placeholder="如：ABC Company"></div>
-      <div class="field"><label>订单号 Order No.</label><input id="recOrder" type="text" placeholder="如：PO-2026-001"></div>
-      <div class="field"><label>出货日期 Ship Date</label><input id="recDate" type="date"></div>
-      <div class="card-actions">
-        <button class="mini solid" id="recSave">💾 保存当前方案</button>
-        <button class="mini" id="recNew">➕ 新增记录</button>
-      </div>
-      <div class="field" style="margin-top:12px"><label>搜索（客户 / 订单号）</label><input id="recSearch" type="text" placeholder="输入关键词筛选"></div>
-      <div id="recordList"></div>
-    </div>
   </aside>
+</div>
+
+<!-- 已保存档案（子页面） -->
+<div class="records-view" id="recordsView">
+  <div class="rv-head">
+    <div class="rv-title">
+      <h2>装柜档案</h2>
+      <div class="rv-sub" id="rvSub">共 0 条 · 可按客户、任意订单号或货物名称搜索</div>
+    </div>
+    <div class="rv-search"><input id="recSearch" type="text" placeholder="搜索客户 / 订单号 / 货物名称"></div>
+    <button class="rv-back" id="rvClose">← 返回装柜</button>
+  </div>
+  <div class="rv-body" id="recordList"></div>
 </div>
 
 <script src="lib/three.min.js?v=0.128.0"></script>
@@ -870,12 +903,12 @@ function renderCargoList(){
       </div>
       <div class="cargo-body">
         <div class="field"><label>名称</label><input data-f="name" value="${t.name}"></div>
-        <div class="field"><label>订单号</label><input data-f="orderNo" value="${t.orderNo||''}" placeholder="选填，如：PO-2026-001"></div>
+        <div class="field"><label>订单号</label><input class="req" data-f="orderNo" value="${t.orderNo||''}" placeholder="必填，如：PO-2026-001"></div>
         <div class="field"><label>颜色</label><input data-f="color" type="color" value="${t.color}" style="height:30px;padding:2px"></div>
         <div class="grid3">
-          <div class="field unit"><label>长 L</label><input class="no-spin" data-f="L" type="number" value="${t.L}"></div>
-          <div class="field unit"><label>宽 W</label><input class="no-spin" data-f="W" type="number" value="${t.W}"></div>
-          <div class="field unit"><label>高 H</label><input class="no-spin" data-f="H" type="number" value="${t.H}"></div>
+          <div class="field unit"><label>长 L</label><input data-f="L" type="number" value="${t.L}"></div>
+          <div class="field unit"><label>宽 W</label><input data-f="W" type="number" value="${t.W}"></div>
+          <div class="field unit"><label>高 H</label><input data-f="H" type="number" value="${t.H}"></div>
         </div>
         <div class="field unit"><label>数量</label><input data-f="qty" type="number" value="${t.qty}"></div>
         <div class="toggle-row"><span>带托盘（长宽随货物尺寸）</span>
@@ -947,16 +980,21 @@ function renderCargoList(){
 
 function addType(kind){
   const id=uid++;
-  const isWood = kind==='wood';
-  const L = isWood?975:400, W = isWood?750:300, H = isWood?725:150;
+  const SPECS={
+    wood:   {L:975,  W:750,  H:725,  prefix:'木箱',   color:'#b8824a', pallet:true},
+    bigwood:{L:2280, W:1070, H:1160, prefix:'大木箱', color:'#a9793f', pallet:true},
+    carton: {L:400,  W:300,  H:150,  prefix:'纸箱',   color:'#c99f6e', pallet:false}
+  };
+  const sp=SPECS[kind]||SPECS.carton;
+  const seq=state.types.filter(t=>t.kind===kind).length+1;
   // 新增货物时自动折叠已有货物，只展开新卡片（点击卡片标题可手动展开）
   state.types.forEach(t=>{ t._open=false; });
   state.types.push({
-    id, name: isWood?'木箱 '+(state.types.length+1):'纸箱 '+(state.types.length+1),
-    orderNo:'', rot:1,
-    kind, L, W, H, qty: isWood?12:12,
-    color: isWood?'#b8824a':'#c99f6e',
-    pallet: {on:isWood, L:L, W:W, H:160},
+    id, name:sp.prefix+' '+seq,
+    orderNo:'', rot:1, kind,
+    L:sp.L, W:sp.W, H:sp.H, qty:12,
+    color:sp.color,
+    pallet:{on:sp.pallet, L:sp.L, W:sp.W, H:100},
     nx:1, nz:1, ny:1, _open:true
   });
   renderCargoList();
@@ -1162,14 +1200,44 @@ function capturePreview(){
     return data;
   }catch(err){ console.warn('[container-loading] 3D 预览截图失败:', err); return ''; }
 }
+let activeRecordId=null, activeRecordOrder='';
+// 合并各组货物的订单号，去重后用逗号连接，供档案搜索与 PDF 使用
+function mergedOrders(){
+  const seen=new Set(), out=[];
+  state.types.forEach(t=>{
+    String(t.orderNo||'').split(/[,，;；]+/).forEach(o=>{
+      o=o.trim();
+      if(o && !seen.has(o)){ seen.add(o); out.push(o); }
+    });
+  });
+  return out.join('，');
+}
 function saveCurrentRecord(){
   const customer=$('recCustomer').value.trim();
-  const order=$('recOrder').value.trim();
   const date=$('recDate').value;
-  if(!customer && !order){ toast('请至少填写客户或订单号'); return; }
+  if(!customer){ toast('请填写客户名称'); $('recCustomer').focus(); return; }
+  const merged=mergedOrders();
+  if(!merged){
+    const card=document.querySelector('.cargo-card');
+    if(!card){ toast('请先添加货物并填写订单号'); return; }
+    toast('请至少在一组货物中填写订单号');
+    const tid=card.getAttribute('data-type-id');
+    const t=state.types.find(x=>String(x.id)===String(tid));
+    if(t){
+      state.types.forEach(x=>{ x._open=false; });
+      t._open=true; renderCargoList();
+      setTimeout(()=>{
+        const el=document.querySelector('.cargo-card[data-type-id="'+t.id+'"] [data-f="orderNo"]');
+        if(el) el.focus();
+      },60);
+    }
+    return;
+  }
   const recs=loadRecords();
+  const prev=activeRecordId!=null?recs.find(r=>String(r.id)===String(activeRecordId)):null;
+  const order=merged;
   const rec={
-    id:Date.now(),
+    id: prev?prev.id:Date.now(),
     schemaVersion:2,
     customer, order, date,
     savedAt:new Date().toLocaleString('zh-CN'),
@@ -1181,21 +1249,24 @@ function saveCurrentRecord(){
     stats:{count:state.instances.length, rate:$('sRate').textContent.trim()},
     preview3d:capturePreview()
   };
-  // 同客户+订单号覆盖旧记录
-  const idx=recs.findIndex(r=>r.customer===customer && r.order===order);
+  // 优先更新当前载入的档案；否则按“客户 + 合并订单号”覆盖
+  let idx=prev?recs.findIndex(r=>String(r.id)===String(prev.id)):-1;
+  if(idx<0 && order) idx=recs.findIndex(r=>r.customer===customer && r.order===order);
   if(idx>=0) recs[idx]=rec;
   else recs.unshift(rec);
   if(saveRecords(recs)){
+    activeRecordId=rec.id;
+    activeRecordOrder=order;
     renderRecords();
-    toast((idx>=0?'已更新档案：':'档案已保存：')+(customer||order));
+    toast((prev?'已更新档案：':'档案已保存：')+customer);
   }
 }
 function newRecord(){
-  const hasWork = state.types.length || state.instances.length ||
-    $('recCustomer').value.trim() || $('recOrder').value.trim();
-  if(hasWork && !confirm('将清空当前客户、订单、日期和全部货物，并恢复默认 20GP 箱型，开始一条新记录。确定继续吗？')) return;
+  const hasWork = state.types.length || state.instances.length || $('recCustomer').value.trim();
+  if(hasWork && !confirm('将清空当前客户、日期和全部货物，并恢复默认 20GP 箱型，开始一条新记录。确定继续吗？')) return;
+  activeRecordId=null; activeRecordOrder='';
   // 清空档案抬头
-  $('recCustomer').value=''; $('recOrder').value=''; $('recDate').value='';
+  $('recCustomer').value=''; $('recDate').value='';
   // 清空货物类型与三维实例
   state.types=[]; state.instances=[]; state.selectedId=null;
   // 恢复默认箱型与柜门参数
@@ -1210,7 +1281,8 @@ function newRecord(){
   toast('已清空，开始新记录');
 }
 function loadRecord(id){
-  const rec=loadRecords().find(r=>r.id===id); if(!rec) return;
+  const rec=loadRecords().find(r=>String(r.id)===String(id)); if(!rec) return;
+  activeRecordId=rec.id; activeRecordOrder=rec.order||'';
   // 恢复集装箱
   state.container={...rec.container};
   $('cL').value=rec.container.L; $('cW').value=rec.container.W;
@@ -1222,7 +1294,7 @@ function loadRecord(id){
   state.instances=rec.instances.map(i=>({...i,group:null,helper:null}));
   state.selectedId=null;
   uid=Math.max(uid, ...state.instances.map(i=>i.id+1), ...state.types.map(t=>t.id+1));
-  $('recCustomer').value=rec.customer; $('recOrder').value=rec.order; $('recDate').value=rec.date||'';
+  $('recCustomer').value=rec.customer||''; $('recDate').value=rec.date||'';
   updateDoorNote();
   buildContainer(); rebuildInstances(); renderCargoList(); renderManifest(); updateStats(); frameContainer();
   // 旧档案没有 3D 预览时，载入后自动补一张并同步云端，供小程序 PDF 使用
@@ -1241,9 +1313,10 @@ function backfillPreview(rec){
 }
 function deleteRecord(id){
   const raw=loadRawRecords();
-  const target=raw.find(r=>r.id===id&&!r._deleted);
+  const target=raw.find(r=>String(r.id)===String(id)&&!r._deleted);
   if(!target) return;
-  const recs=raw.filter(r=>r.id!==id);
+  if(String(activeRecordId)===String(id)) activeRecordId=null;
+  const recs=raw.filter(r=>String(r.id)!==String(id));
   // 通用同步层会拦截空数组上传；零档案时保留墓碑以传播最后一条删除。
   if(!recs.some(r=>r&&!r._deleted)){
     recs.unshift({...target,_deleted:true,deletedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
@@ -1256,24 +1329,61 @@ if(hostWindow!==window){
     if(!keys||keys.indexOf(STORE_KEY)>=0) renderRecords();
   });
 }
+function escHtml(s){
+  return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function openRecordsView(){
+  renderRecords();
+  $('recordsView').classList.add('show');
+  setTimeout(()=>{ try{ $('recSearch').focus(); }catch(err){} },80);
+}
+function closeRecordsView(){ $('recordsView').classList.remove('show'); }
+function exportRecordPDF(id){
+  const rec=loadRecords().find(r=>String(r.id)===String(id)); if(!rec) return;
+  const hasWork=state.types.length||state.instances.length;
+  if(hasWork && String(activeRecordId)!==String(id) && !confirm('生成 PDF 前会载入该档案，当前编辑内容将被替换。确定继续吗？')) return;
+  closeRecordsView();
+  loadRecord(id);
+  setTimeout(()=>exportPDF(), 500);
+}
 function renderRecords(){
   const all=loadRecords();
-  const kw=$('recSearch').value.trim().toLowerCase();
-  const recs=kw?all.filter(r=>(r.customer||'').toLowerCase().includes(kw)||(r.order||'').toLowerCase().includes(kw)):all;
-  $('recCount').textContent=all.length+' 条';
+  const kw=($('recSearch').value||'').trim().toLowerCase();
+  const haystack=r=>[
+    r.customer||'', r.order||'', r.date||'', r.preset||'',
+    (r.types||[]).map(t=>[t.name,t.orderNo,t.kind,t.L+'x'+t.W+'x'+t.H].join(' ')).join(' ')
+  ].join(' ').toLowerCase();
+  const recs=kw?all.filter(r=>haystack(r).includes(kw)):all;
+  const countEl=$('recCount'); if(countEl) countEl.textContent=all.length+' 条';
+  const sub=$('rvSub');
+  if(sub) sub.textContent='共 '+all.length+' 条'+(kw?' · 匹配 '+recs.length+' 条':'')+' · 可按客户、任意订单号或货物名称搜索';
   const box=$('recordList'); box.innerHTML='';
-  if(!recs.length){ box.innerHTML='<div class="empty-tip">暂无档案'+(kw?'（无匹配结果）':'')+'</div>'; return; }
+  if(!recs.length){
+    box.innerHTML='<div class="empty-tip" style="grid-column:1/-1;padding:40px 0;text-align:center">'
+      +(kw?'没有匹配的档案，试试其它订单号':'暂无档案，保存当前方案后会出现在这里')+'</div>';
+    return;
+  }
   recs.forEach(r=>{
-    const el=document.createElement('div'); el.className='rec-item';
+    const el=document.createElement('div'); el.className='rec-page-item';
+    const thumb=r.preview3d
+      ? '<img src="'+r.preview3d+'" alt="3D 预览" loading="lazy">'
+      : '<span>暂无 3D 预览<br>载入后自动生成</span>';
+    const stats=r.stats||{};
     el.innerHTML=`
-      <div class="r1"><span class="cust">${r.customer||'（无客户）'}</span><span class="ord">${r.order||''}</span></div>
-      <div class="r2">出货 ${r.date||'—'} · ${r.stats.count} 件 · ${r.stats.rate} · 存于 ${r.savedAt}</div>
-      <div class="r3">
-        <button class="mini solid" data-act="load">载入</button>
-        <button class="mini red" data-act="del">删除</button>
+      <div class="rp-thumb">${thumb}</div>
+      <div class="rp-main">
+        <div class="rp-cust">${escHtml(r.customer||'（无客户）')}</div>
+        <div class="rp-ord">${escHtml(r.order||'未填写订单号')}</div>
+        <div class="rp-meta">出货 ${escHtml(r.date||'—')} · ${escHtml(r.preset||'自定义')} · ${stats.count||0} 件 · 载率 ${escHtml(stats.rate||'—')}<br>保存于 ${escHtml(r.savedAt||'')}</div>
+        <div class="rp-actions">
+          <button class="mini solid" data-act="load">载入编辑</button>
+          <button class="mini" data-act="pdf">生成 PDF</button>
+          <button class="mini red" data-act="del">删除</button>
+        </div>
       </div>`;
-    el.querySelector('[data-act="load"]').onclick=()=>loadRecord(r.id);
-    el.querySelector('[data-act="del"]').onclick=()=>deleteRecord(r.id);
+    el.querySelector('[data-act="load"]').onclick=()=>{ closeRecordsView(); loadRecord(r.id); };
+    el.querySelector('[data-act="pdf"]').onclick=()=>exportRecordPDF(r.id);
+    el.querySelector('[data-act="del"]').onclick=()=>{ if(confirm('确定删除该档案？删除后不可恢复。')) deleteRecord(r.id); };
     box.appendChild(el);
   });
 }
@@ -1429,6 +1539,7 @@ function onContainerChange(){
 });
 
 $('addWood').onclick=()=>addType('wood');
+$('addBigWood').onclick=()=>addType('bigwood');
 $('addCarton').onclick=()=>addType('carton');
 $('btnAuto').onclick=()=>{ autoArrange(); renderManifest(); };
 $('btnClear').onclick=()=>{ state.instances=[]; state.selectedId=null; rebuildInstances(); renderManifest();
@@ -1445,7 +1556,12 @@ $('btnMeasure').onclick=toggleMeasure;
 $('btnExport').onclick=exportPDF;
 $('recSave').onclick=saveCurrentRecord;
 $('recNew').onclick=newRecord;
+$('recOpen').onclick=openRecordsView;
+$('rvClose').onclick=closeRecordsView;
 $('recSearch').oninput=renderRecords;
+window.addEventListener('keydown',e=>{
+  if(e.key==='Escape' && $('recordsView').classList.contains('show')) closeRecordsView();
+});
 
 const views=[
   ()=>{orbit.theta=0.9;orbit.phi=1.05;}, ()=>{orbit.theta=0;orbit.phi=0.02;},
@@ -1693,7 +1809,7 @@ function exportPDF(){
   let y=196;
   g.font=F(26,true); g.fillStyle='#1F3864';
   g.fillText('一、集装箱与装载概况 / Container & Loading Overview',M,y); y+=48;
-  const cust=$('recCustomer').value.trim()||'—', order=$('recOrder').value.trim()||'—', ship=$('recDate').value||'—';
+  const cust=$('recCustomer').value.trim()||'—', order=(mergedOrders()||activeRecordOrder||'—'), ship=$('recDate').value||'—';
   // 醒目信息卡：绿底白字，突出客户 / 订单号 / 出货日期
   const cardY=y, cardH=86, cardGap=24;
   const cardW=(PW-2*M-cardGap*2)/3;
@@ -1826,7 +1942,7 @@ function finishPDF(canvas){
     return v||fallback;
   };
   const customer=clean($('recCustomer').value,'客户未填');
-  const order=clean($('recOrder').value,'订单未填');
+  const order=clean(mergedOrders()||activeRecordOrder,'订单未填');
   const ship=$('recDate').value;
   const date=/^\d{4}-\d{2}-\d{2}$/.test(ship)?ship:new Date().toISOString().slice(0,10);
   const name=customer+'_'+order+'_装箱示意图_'+date+'.pdf';
