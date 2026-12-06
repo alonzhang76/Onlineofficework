@@ -5,7 +5,7 @@
     <script>window.AUTO_SCALE_WIDE_BASE=2048;window.AUTO_SCALE_WIDE_CAP=1.5;</script>
     <script src="../auto-scale.js?v=20260926a"></script>
 	<script>window.SUPABASE_APP_ID='wicketorders';</script>
-        <script src="../cloudbase-sync.js?v=20261206a"></script>
+        <script src="../cloudbase-sync.js?v=20261206b"></script>
         <script src="../cloudbase-admin.js?v=20260924a"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -1885,7 +1885,7 @@
             <!-- 集装箱装箱模拟器（独立页面，保留完整 Three.js 交互） -->
             <div id="containerLoadingTab" class="tab-content hidden">
                 <iframe id="containerLoadingFrame" title="集装箱装箱模拟器"
-                        data-src="container-loading.html?v=20261206j"
+                        data-src="container-loading.html?v=20261206k"
                         style="width:100%;height:calc(100vh - 72px);min-height:560px;border:0;border-radius:12px;background:#fff;"></iframe>
             </div>
 
@@ -3470,6 +3470,7 @@
                     orderLabelsData: JSON.parse(localStorage.getItem('orderLabelsData') || '[]'),
                     businessRecords: JSON.parse(localStorage.getItem('businessRecords') || '[]'),
                     container_loading_records_v1: JSON.parse(localStorage.getItem('container_loading_records_v1') || '[]'),
+                    container_loading_specs_v1: JSON.parse(localStorage.getItem('container_loading_specs_v1') || '[]'),
                     // 报价系统数据
                     quotationRecords: JSON.parse(localStorage.getItem('quotationRecords') || '[]'),
                     productDetails: JSON.parse(localStorage.getItem('productDetails') || '[]'),
@@ -3551,6 +3552,7 @@
                             orderLabelsData: dd.orderLabelsData,
                             businessRecords: dd.businessRecords,
                             container_loading_records_v1: dd.container_loading_records_v1,
+                            container_loading_specs_v1: dd.container_loading_specs_v1,
                             // 报价系统数据
                             quotationRecords: dd.quotationRecords,
                             productDetails: dd.productDetails,
@@ -3576,6 +3578,8 @@
                                 restored.push(key);
                             }
                         });
+                        // 恢复备份时清空装柜档案的最近保存日志，避免旧记录被重新带回
+                        try { localStorage.removeItem('container_loading_recent_saves_v1'); } catch (e) {}
 
                         // 非数组类型的设置项单独条件恢复
                         if (dd.shipmentDetailConsignee && typeof dd.shipmentDetailConsignee === 'object') {

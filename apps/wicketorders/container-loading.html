@@ -110,6 +110,22 @@ header { height: 58px; flex: none; background: #fff; border-bottom: 1px solid va
 .remain-label.hide { display: none; }
 .toast { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); background: #111827; color: #fff; padding: 9px 16px; border-radius: 8px; font-size: 12px; z-index: 20; display: none; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .toast.show { display: block; }
+/* ===== 常用规格 ===== */
+.spec-list { display: flex; flex-direction: column; gap: 5px; max-height: 156px; overflow-y: auto; margin-bottom: 8px; }
+.spec-list::-webkit-scrollbar { width: 6px; }
+.spec-list::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+.spec-item { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: #fafcff; }
+.spec-item .si { flex: 1; min-width: 0; }
+.spec-item b { display: block; font-size: 11px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spec-item span { display: block; font-size: 9.5px; color: var(--muted); margin-top: 1px; }
+.spec-item button { font-size: 9.5px; padding: 3px 6px; border: 1px solid var(--line); background: #fff; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.spec-item button.ap { color: var(--primary); border-color: #b9cdf0; }
+.spec-item button.del { color: #b91c1c; }
+.spec-add { display: flex; gap: 6px; }
+.spec-add input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; outline: none; }
+.spec-add input:focus { border-color: var(--primary); }
+.spec-add button { padding: 6px 8px; font-size: 10.5px; white-space: nowrap; }
+.spec-empty { font-size: 10.5px; color: var(--muted); padding: 2px 0 4px; }
 /* ===== 装柜档案子页面 ===== */
 .records-view { position: fixed; inset: 0; z-index: 60; background: #f4f7fb; display: none; flex-direction: column; padding: 16px 20px 18px; }
 .records-view.show { display: flex; }
@@ -209,6 +225,16 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
       </div>
       <button class="mini" id="recOpen" style="width:100%;margin-top:8px;padding:8px 6px">📁 查看已保存档案 <span class="badge" id="recCount">0 条</span></button>
       <div class="note">订单号在每组货物中填写；保存后自动合并，可在档案页按任意订单号搜索。</div>
+    </div>
+
+    <div class="sec">
+      <h3>常用规格 Specs <span class="badge" id="specCount">0 条</span></h3>
+      <div id="specList" class="spec-list"></div>
+      <div class="spec-add">
+        <input id="specName" type="text" placeholder="规格名称（可选）">
+        <button class="mini" id="specSave">保存当前货物</button>
+      </div>
+      <div class="note">保存当前展开货物的尺寸与托盘，之后点“应用”一键新建同类货物。</div>
     </div>
 
     <div class="sec">
@@ -1041,7 +1067,7 @@ function addType(kind){
   // 新增货物时自动折叠已有货物，只展开新卡片（点击卡片标题可手动展开）
   state.types.forEach(t=>{ t._open=false; });
   state.types.push({
-    id, name:psp.prefix+' '+seq,
+    id, name: src?src.name:psp.prefix+' '+seq,
     orderNo: src?(src.orderNo||''):'',
     rot: src?(src.rot===0?0:1):1,
     kind: finalKind,
@@ -1215,6 +1241,9 @@ function renderManifest(){
 
 // ============ 装柜档案（复用 wicketorders 父页面存储与云同步） ============
 const STORE_KEY='container_loading_records_v1';
+const SPEC_KEY='container_loading_specs_v1';
+const JOURNAL_KEY='container_loading_recent_saves_v1';
+const JOURNAL_TTL=7*86400000;
 const hostWindow=(()=>{
   try{
     if(window.parent&&window.parent!==window&&window.parent.location.origin===location.origin) return window.parent;
@@ -1222,23 +1251,159 @@ const hostWindow=(()=>{
   return window;
 })();
 const recordStorage=(()=>{ try{return hostWindow.localStorage;}catch(err){return localStorage;} })();
+function readStoredJson(key,fallback){
+  try{
+    const raw=recordStorage.getItem(key), val=raw?JSON.parse(raw):fallback;
+    return val==null?fallback:val;
+  }catch(err){ return fallback; }
+}
 function loadRawRecords(){
   try{
     const raw=recordStorage.getItem(STORE_KEY), parsed=raw?JSON.parse(raw):[];
     return Array.isArray(parsed)?parsed:[];
   }catch(err){ return []; }
 }
-function loadRecords(){ return loadRawRecords().filter(r=>r&&!r._deleted); }
-function uploadRecords(){
-  try{
-    if(hostWindow.CloudbaseSync&&typeof hostWindow.CloudbaseSync.uploadKey==='function'){
-      hostWindow.CloudbaseSync.uploadKey(STORE_KEY);
-    }
-  }catch(err){ console.warn('[container-loading] cloud upload failed',err); }
+// 最近保存日志：万一云端旧数据回灌覆盖本地，可从这里恢复
+function journalMerge(recs){
+  const list=readStoredJson(JOURNAL_KEY,[]);
+  if(!Array.isArray(list)||!list.length) return {recs, changed:false};
+  const map=new Map(recs.map(r=>[String(r.id),r]));
+  let changed=false;
+  list.forEach(j=>{
+    if(!j||j._deleted) return;
+    if(Date.now()-(j._j||0)>JOURNAL_TTL) return;
+    const id=String(j.id);
+    if(map.has(id)) return;
+    const rec={...j}; delete rec._j;
+    map.set(id,rec); changed=true;
+  });
+  return {recs:changed?[...map.values()]:recs, changed};
 }
+function loadRecords(){
+  // 先合并（含墓碑，防止已删档案被日志复活），再过滤墓碑
+  return journalMerge(loadRawRecords()).recs.filter(r=>r&&!r._deleted);
+}
+function journalPush(rec){
+  try{
+    const slim=JSON.parse(JSON.stringify(rec)); slim.preview3d='';
+    const list=readStoredJson(JOURNAL_KEY,[]);
+    const out=[{...slim,_j:Date.now()}, ...(Array.isArray(list)?list:[]).filter(x=>String(x.id)!==String(rec.id))]
+      .filter(x=>Date.now()-(x._j||0)<JOURNAL_TTL).slice(0,40);
+    recordStorage.setItem(JOURNAL_KEY,JSON.stringify(out));
+  }catch(err){}
+}
+function journalRemove(id){
+  try{
+    const list=readStoredJson(JOURNAL_KEY,[]);
+    if(!Array.isArray(list)) return;
+    const out=list.filter(x=>String(x.id)!==String(id));
+    if(out.length!==list.length) recordStorage.setItem(JOURNAL_KEY,JSON.stringify(out));
+  }catch(err){}
+}
+function recoverJournal(upload){
+  const merged=journalMerge(loadRawRecords());
+  if(!merged.changed) return false;
+  try{ recordStorage.setItem(STORE_KEY,JSON.stringify(merged.recs)); }catch(err){ return false; }
+  if(upload) uploadKeyWithRetry(STORE_KEY);
+  return true;
+}
+// 同步层未就绪时轮询重试，避免“保存时还没加载完云同步 → 没有上传/没有本地版本”
+function tryUploadKey(key){
+  const sync=hostWindow.CloudbaseSync;
+  if(!sync||typeof sync.uploadKey!=='function') return false;
+  try{
+    const raw=recordStorage.getItem(key);
+    if(raw==null||raw==='') return true;
+    // 重新写一次，让父页面的 Storage 补丁登记本地版本，防止云端旧数据回灌
+    recordStorage.setItem(key,raw);
+    sync.uploadKey(key);
+    return true;
+  }catch(err){ return false; }
+}
+const _pendingUploadKeys=new Set();
+let _uploadRetryTimer=null, _uploadRetryTries=0;
+function uploadKeyWithRetry(key){
+  if(tryUploadKey(key)) return;
+  _pendingUploadKeys.add(key);
+  if(_uploadRetryTimer) return;
+  _uploadRetryTries=0;
+  _uploadRetryTimer=setInterval(()=>{
+    _pendingUploadKeys.forEach(k=>{ if(tryUploadKey(k)) _pendingUploadKeys.delete(k); });
+    if(!_pendingUploadKeys.size || ++_uploadRetryTries>160){
+      clearInterval(_uploadRetryTimer); _uploadRetryTimer=null;
+      if(_pendingUploadKeys.size) toast('云端同步未完成，请检查登录状态后重新保存');
+    }
+  },500);
+}
+// 页面启动后尽快登记本地版本（不上传），防止初始云端加载覆盖刚保存的数据
+(function protectLocalVersion(){
+  let tries=0;
+  const tick=()=>{
+    const sync=hostWindow.CloudbaseSync;
+    if(!sync||typeof sync.uploadKey!=='function') return false;
+    [STORE_KEY,SPEC_KEY].forEach(k=>{
+      try{ const raw=recordStorage.getItem(k); if(raw!=null&&raw!=='') recordStorage.setItem(k,raw); }catch(err){}
+    });
+    return true;
+  };
+  if(tick()) return;
+  const t=setInterval(()=>{ if(tick()||++tries>160) clearInterval(t); },300);
+})();
 function saveRecords(recs){
-  try{ recordStorage.setItem(STORE_KEY,JSON.stringify(recs)); uploadRecords(); return true; }
+  try{ recordStorage.setItem(STORE_KEY,JSON.stringify(recs)); uploadKeyWithRetry(STORE_KEY); return true; }
   catch(err){ toast('保存失败：浏览器存储不可用'); return false; }
+}
+
+// ============ 常用规格 ============
+function loadSpecs(){ const list=readStoredJson(SPEC_KEY,[]); return Array.isArray(list)?list:[]; }
+function saveSpecs(list){
+  try{ recordStorage.setItem(SPEC_KEY,JSON.stringify(list)); uploadKeyWithRetry(SPEC_KEY); return true; }
+  catch(err){ toast('规格保存失败：浏览器存储不可用'); return false; }
+}
+function renderSpecs(){
+  const box=$('specList'); if(!box) return;
+  const list=loadSpecs();
+  const cnt=$('specCount'); if(cnt) cnt.textContent=list.length+' 条';
+  box.innerHTML='';
+  if(!list.length){ box.innerHTML='<div class="spec-empty">暂无常用规格，展开一组货物后点“保存当前货物”。</div>'; return; }
+  list.forEach(sp=>{
+    const el=document.createElement('div'); el.className='spec-item';
+    const pallet=(sp.pallet&&sp.pallet.on)?' · 托盘 '+sp.pallet.H+' mm':'';
+    el.innerHTML=`<div class="si"><b>${escHtml(sp.name)}</b><span>${sp.L} × ${sp.W} × ${sp.H} mm${pallet}</span></div>
+      <button class="ap" data-act="apply">应用</button><button class="del" data-act="del">删除</button>`;
+    el.querySelector('[data-act="apply"]').onclick=()=>applySpec(sp);
+    el.querySelector('[data-act="del"]').onclick=()=>{
+      if(!confirm('删除常用规格“'+sp.name+'”？')) return;
+      saveSpecs(loadSpecs().filter(x=>String(x.id)!==String(sp.id)));
+      renderSpecs();
+    };
+    box.appendChild(el);
+  });
+}
+function saveCurrentSpec(){
+  const t=state.types.find(x=>x._open)||state.types[state.types.length-1];
+  if(!t){ toast('请先添加并展开一组货物'); return; }
+  const name=$('specName').value.trim() || (t.name+' '+t.L+'×'+t.W+'×'+t.H);
+  const pallet=JSON.parse(JSON.stringify(t.pallet||{on:false,L:t.L,W:t.W,H:100}));
+  const sp={ id:Date.now(), name, kind:t.kind||'carton', L:t.L, W:t.W, H:t.H, color:t.color, pallet,
+    createdAt:new Date().toISOString() };
+  const list=loadSpecs();
+  const idx=list.findIndex(x=>x.kind===sp.kind&&x.L===sp.L&&x.W===sp.W&&x.H===sp.H&&JSON.stringify(x.pallet)===JSON.stringify(pallet));
+  if(idx>=0) list[idx]={...list[idx],name}; else list.unshift(sp);
+  if(saveSpecs(list)){ $('specName').value=''; renderSpecs(); toast('常用规格已保存'); }
+}
+function applySpec(sp){
+  const id=uid++;
+  state.types.forEach(t=>{ t._open=false; });
+  state.types.push({
+    id, name:sp.name, orderNo:'', rot:1, kind:sp.kind||'carton',
+    L:sp.L, W:sp.W, H:sp.H, qty:12,
+    color:sp.color||'#c99f6e',
+    pallet:JSON.parse(JSON.stringify(sp.pallet||{on:false,L:sp.L,W:sp.W,H:100})),
+    nx:1, nz:1, ny:1, _open:true
+  });
+  renderCargoList();
+  toast('已应用规格：'+sp.name);
 }
 function capturePreview(){
   try{
@@ -1298,8 +1463,9 @@ function saveCurrentRecord(){
     }
     return;
   }
-  const recs=loadRecords();
-  const prev=activeRecordId!=null?recs.find(r=>String(r.id)===String(activeRecordId)):null;
+  // 保留墓碑记录，避免保存时把已删除项重新带回
+  const recs=journalMerge(loadRawRecords()).recs;
+  const prev=activeRecordId!=null?recs.find(r=>String(r.id)===String(activeRecordId)&&!r._deleted):null;
   const order=merged;
   const rec={
     id: prev?prev.id:Date.now(),
@@ -1316,12 +1482,13 @@ function saveCurrentRecord(){
   };
   // 优先更新当前载入的档案；否则按“客户 + 合并订单号”覆盖
   let idx=prev?recs.findIndex(r=>String(r.id)===String(prev.id)):-1;
-  if(idx<0 && order) idx=recs.findIndex(r=>r.customer===customer && r.order===order);
+  if(idx<0 && order) idx=recs.findIndex(r=>!r._deleted && r.customer===customer && r.order===order);
   if(idx>=0) recs[idx]=rec;
   else recs.unshift(rec);
   if(saveRecords(recs)){
     activeRecordId=rec.id;
     activeRecordOrder=order;
+    journalPush(rec);
     renderRecords();
     toast((prev?'已更新档案：':'档案已保存：')+customer);
   }
@@ -1382,16 +1549,17 @@ function deleteRecord(id){
   if(!target) return;
   if(String(activeRecordId)===String(id)) activeRecordId=null;
   const recs=raw.filter(r=>String(r.id)!==String(id));
-  // 通用同步层会拦截空数组上传；零档案时保留墓碑以传播最后一条删除。
-  if(!recs.some(r=>r&&!r._deleted)){
-    recs.unshift({...target,_deleted:true,deletedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
-  }
-  if(saveRecords(recs)){ renderRecords(); toast('档案已删除'); }
+  // 始终保留墓碑：既传播删除，也防止本地最近保存日志把已删档案复活
+  recs.unshift({...target,_deleted:true,deletedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
+  if(saveRecords(recs)){ journalRemove(id); renderRecords(); toast('档案已删除'); }
 }
 if(hostWindow!==window){
   hostWindow.addEventListener('cloud-data-updated',e=>{
     const keys=e.detail&&e.detail.keys;
-    if(!keys||keys.indexOf(STORE_KEY)>=0) renderRecords();
+    if(!keys||keys.indexOf(STORE_KEY)>=0){
+      recoverJournal(true);
+      renderRecords();
+    }
   });
 }
 function escHtml(s){
@@ -1625,6 +1793,7 @@ $('recNew').onclick=newRecord;
 $('recOpen').onclick=openRecordsView;
 $('rvClose').onclick=closeRecordsView;
 $('recSearch').oninput=renderRecords;
+$('specSave').onclick=saveCurrentSpec;
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape' && $('recordsView').classList.contains('show')) closeRecordsView();
 });
@@ -2038,7 +2207,7 @@ function animate(){ requestAnimationFrame(animate); renderer.render(scene,camera
 
 // ============ 初始化 ============
 function init(){
-  resize(); updateDoorNote(); buildContainer(); frameContainer(); renderCargoList(); renderManifest(); updateStats(); renderRecords(); animate();
+  resize(); updateDoorNote(); buildContainer(); frameContainer(); renderCargoList(); renderManifest(); updateStats(); renderSpecs(); recoverJournal(false); renderRecords(); animate();
 }
 init();
 </script>
