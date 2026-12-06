@@ -5,7 +5,7 @@
     <script>window.AUTO_SCALE_WIDE_BASE=2048;window.AUTO_SCALE_WIDE_CAP=1.5;</script>
     <script src="../auto-scale.js?v=20260926a"></script>
 	<script>window.SUPABASE_APP_ID='wicketorders';</script>
-        <script src="../cloudbase-sync.js?v=20261203a"></script>
+        <script src="../cloudbase-sync.js?v=20261206a"></script>
         <script src="../cloudbase-admin.js?v=20260924a"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -1303,6 +1303,10 @@
                     <span class="mr-2">📚</span>
                     外贸速查
                 </button>
+                <button class="nav-tab" data-tab="containerLoading">
+                    <span class="mr-2">3D</span>
+                    装柜模拟
+                </button>
                 <button class="nav-tab" data-tab="memo">
                     <span class="mr-2">📝</span>
                     备忘录
@@ -1876,6 +1880,13 @@
                     <!-- 分页容器 -->
                     <div id="invoicePagination"></div>
                 </div>
+            </div>
+
+            <!-- 集装箱装箱模拟器（独立页面，保留完整 Three.js 交互） -->
+            <div id="containerLoadingTab" class="tab-content hidden">
+                <iframe id="containerLoadingFrame" title="集装箱装箱模拟器"
+                        data-src="container-loading.html?v=20261206a"
+                        style="width:100%;height:calc(100vh - 72px);min-height:560px;border:0;border-radius:12px;background:#fff;"></iframe>
             </div>
 
             <!-- 备忘录模块（macOS Notes 风格三栏，独立共享页 apps/memo/memo.html） -->
@@ -3458,6 +3469,7 @@
                     memoRecords: JSON.parse(localStorage.getItem('memoRecords') || '[]'),
                     orderLabelsData: JSON.parse(localStorage.getItem('orderLabelsData') || '[]'),
                     businessRecords: JSON.parse(localStorage.getItem('businessRecords') || '[]'),
+                    container_loading_records_v1: JSON.parse(localStorage.getItem('container_loading_records_v1') || '[]'),
                     // 报价系统数据
                     quotationRecords: JSON.parse(localStorage.getItem('quotationRecords') || '[]'),
                     productDetails: JSON.parse(localStorage.getItem('productDetails') || '[]'),
@@ -3538,6 +3550,7 @@
                             memoRecords: dd.memoRecords,
                             orderLabelsData: dd.orderLabelsData,
                             businessRecords: dd.businessRecords,
+                            container_loading_records_v1: dd.container_loading_records_v1,
                             // 报价系统数据
                             quotationRecords: dd.quotationRecords,
                             productDetails: dd.productDetails,
@@ -5398,7 +5411,7 @@
     </div>
 
     <!-- JavaScript文件 -->
-    <script src="app.js?v=20261202a"></script>
+    <script src="app.js?v=20261206a"></script>
     <!-- 日历记事功能（交货日期同步） -->
     <script src="calendar-notes.js?v=20261203b"></script>
     <!-- enhanced-payment.js 已并入 app.js：移除 cloneNode 破坏性替换和重复监听器注册 -->

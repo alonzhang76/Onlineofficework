@@ -555,6 +555,10 @@ class PageController {
             initCustomerSearch();
             // 重新初始化标签筛选功能
             initCustomerTagFilter();
+        } else if (tabName === 'containerLoading') {
+            // 装箱模拟器（独立页面），首次切换时懒加载并复用父页面云同步
+            const containerLoadingFrame = document.getElementById('containerLoadingFrame');
+            if (containerLoadingFrame && !containerLoadingFrame.src) containerLoadingFrame.src = containerLoadingFrame.dataset.src;
         } else if (tabName === 'memo') {
             // 备忘录三栏页（独立共享页），首次切换时懒加载，避免每次进应用都起一套云同步
             const memoFrame = document.getElementById('memoFrame');

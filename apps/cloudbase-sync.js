@@ -184,6 +184,7 @@
     orderschedule: ['production_orders_data', 'calendarNotes', 'memos'],
     wicketorders: ['orderRecords', 'exportRecords', 'receiptRecords', 'invoiceRecords',
       'indexPaymentRecords', 'customerRecords', 'memoRecords', 'businessRecords',
+      'container_loading_records_v1',
       'highlightedFollowupNos', 'deliveryNoticeRecords', 'orderLabelsData',
       'deliveryNoticePhotos', 'cdg_companies', 'cdg_records', 'cdg_details',
       'cdg_shipments', 'cdg_shipment_page_size', 'cdg_products', 'cdg_records_page_size',
