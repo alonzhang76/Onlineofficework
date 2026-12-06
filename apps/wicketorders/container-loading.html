@@ -255,6 +255,7 @@ header { height: 58px; flex: none; background: #fff; border-bottom: 1px solid va
       <div class="field"><label>出货日期 Ship Date</label><input id="recDate" type="date"></div>
       <div class="card-actions">
         <button class="mini solid" id="recSave">💾 保存当前方案</button>
+        <button class="mini" id="recNew">➕ 新增记录</button>
       </div>
       <div class="field" style="margin-top:12px"><label>搜索（客户 / 订单号）</label><input id="recSearch" type="text" placeholder="输入关键词筛选"></div>
       <div id="recordList"></div>
@@ -500,7 +501,9 @@ function topCovered(inst, type){
 function addTopLabel(g, inst, type){
   if(!state.showLabels || topCovered(inst, type)) return;
   const f = footprint(inst, type);
-  const tex = getLabelTexture(type.name, type.color);
+  // 箱顶文字：名称 + 订单号（同一客户多订单时可区分）
+  const labelText = type.orderNo ? (type.name + ' ' + type.orderNo) : type.name;
+  const tex = getLabelTexture(labelText, type.color);
   // 铭牌宽度取货物较短边的 92%，过长时封顶 1.8 m
   const pw = Math.max(0.12, Math.min(Math.min(f.x, f.z)*SCALE*0.92, 1.8));
   const ph = pw * (224/1024);
@@ -843,6 +846,7 @@ function renderCargoList(){
       </div>
       <div class="cargo-body">
         <div class="field"><label>名称</label><input data-f="name" value="${t.name}"></div>
+        <div class="field"><label>订单号</label><input data-f="orderNo" value="${t.orderNo||''}" placeholder="选填，如：PO-2026-001"></div>
         <div class="field"><label>颜色</label><input data-f="color" type="color" value="${t.color}" style="height:30px;padding:2px"></div>
         <div class="grid3">
           <div class="field unit"><label>长 L</label><input data-f="L" type="number" value="${t.L}"></div>
@@ -890,7 +894,7 @@ function renderCargoList(){
       el.onchange=()=>{
         if(f==='palletOn') t.pallet.on=el.checked;
         else if(f==='pH') t.pallet.H = parseFloat(el.value)||0;
-        else t[f] = (f==='name'||f==='color') ? el.value : (parseFloat(el.value)||0);
+        else t[f] = (f==='name'||f==='color'||f==='orderNo') ? el.value : (parseFloat(el.value)||0);
         // 托盘长宽始终跟随货物尺寸
         t.pallet.L = t.L; t.pallet.W = t.W;
         renderCargoList();
@@ -917,6 +921,7 @@ function addType(kind){
   const L = isWood?975:400, W = isWood?750:300, H = isWood?725:150;
   state.types.push({
     id, name: isWood?'木箱 '+state.types.length+1:'纸箱 '+state.types.length+1,
+    orderNo:'',
     kind, L, W, H, qty: isWood?12:12,
     color: isWood?'#b8824a':'#c99f6e',
     pallet: {on:isWood, L:L, W:W, H:160},
@@ -1103,14 +1108,26 @@ function capturePreview(){
   try{
     renderer.render(scene,camera);
     const src=renderer.domElement;
-    if(!src.width||!src.height) return '';
-    const scale=Math.min(1,1200/Math.max(src.width,src.height));
-    const cn=document.createElement('canvas');
-    cn.width=Math.max(1,Math.round(src.width*scale));
-    cn.height=Math.max(1,Math.round(src.height*scale));
-    cn.getContext('2d').drawImage(src,0,0,cn.width,cn.height);
-    return cn.toDataURL('image/jpeg',0.85);
-  }catch(err){ return ''; }
+    let source=src, W=src.width, H=src.height, tmpRenderer=null;
+    // 画布尚未布局（窄屏、iframe 未铺开等）时，用离屏渲染器按固定尺寸生成
+    if(!W || !H || Math.max(W,H) < 640){
+      W=1200; H=675;
+      const cn=document.createElement('canvas'); cn.width=W; cn.height=H;
+      tmpRenderer=new THREE.WebGLRenderer({canvas:cn, antialias:true, preserveDrawingBuffer:true});
+      tmpRenderer.setPixelRatio(1); tmpRenderer.setSize(W,H,false);
+      const cam=camera.clone(); cam.aspect=W/H; cam.updateProjectionMatrix();
+      tmpRenderer.render(scene,cam);
+      source=cn;
+    }
+    const scale=Math.min(1,1200/Math.max(W,H));
+    const cn2=document.createElement('canvas');
+    cn2.width=Math.max(1,Math.round(W*scale));
+    cn2.height=Math.max(1,Math.round(H*scale));
+    cn2.getContext('2d').drawImage(source,0,0,cn2.width,cn2.height);
+    const data=cn2.toDataURL('image/jpeg',0.85);
+    if(tmpRenderer) tmpRenderer.dispose();
+    return data;
+  }catch(err){ console.warn('[container-loading] 3D 预览截图失败:', err); return ''; }
 }
 function saveCurrentRecord(){
   const customer=$('recCustomer').value.trim();
@@ -1140,6 +1157,25 @@ function saveCurrentRecord(){
     toast((idx>=0?'已更新档案：':'档案已保存：')+(customer||order));
   }
 }
+function newRecord(){
+  const hasWork = state.types.length || state.instances.length ||
+    $('recCustomer').value.trim() || $('recOrder').value.trim();
+  if(hasWork && !confirm('将清空当前客户、订单、日期和全部货物，并恢复默认 20GP 箱型，开始一条新记录。确定继续吗？')) return;
+  // 清空档案抬头
+  $('recCustomer').value=''; $('recOrder').value=''; $('recDate').value='';
+  // 清空货物类型与三维实例
+  state.types=[]; state.instances=[]; state.selectedId=null;
+  // 恢复默认箱型与柜门参数
+  const p=PRESETS['20GP'];
+  state.container={L:p.L, W:p.W, H:p.H, door:0, doorH:p.doorH, doorW:p.doorW};
+  $('preset').value='20GP'; $('containerName').textContent='20GP';
+  $('cL').value=p.L; $('cW').value=p.W; $('cH').value=p.H; $('cDoor').value=0;
+  $('doorW').value=p.doorW; $('doorH').value=p.doorH;
+  $('stageTip').style.display='block';
+  updateDoorNote();
+  buildContainer(); rebuildInstances(); renderCargoList(); renderManifest(); updateStats(); frameContainer();
+  toast('已清空，开始新记录');
+}
 function loadRecord(id){
   const rec=loadRecords().find(r=>r.id===id); if(!rec) return;
   // 恢复集装箱
@@ -1156,7 +1192,19 @@ function loadRecord(id){
   $('recCustomer').value=rec.customer; $('recOrder').value=rec.order; $('recDate').value=rec.date||'';
   updateDoorNote();
   buildContainer(); rebuildInstances(); renderCargoList(); renderManifest(); updateStats(); frameContainer();
+  // 旧档案没有 3D 预览时，载入后自动补一张并同步云端，供小程序 PDF 使用
+  if(!rec.preview3d) backfillPreview(rec);
   toast('已载入档案：'+(rec.customer||rec.order));
+}
+function backfillPreview(rec){
+  const preview=capturePreview();
+  if(!preview) return;
+  const raw=loadRawRecords();
+  const idx=raw.findIndex(r=>String(r.id)===String(rec.id));
+  if(idx<0) return;
+  raw[idx].preview3d=preview;
+  raw[idx].updatedAt=new Date().toISOString();
+  if(saveRecords(raw)) renderRecords();
 }
 function deleteRecord(id){
   const raw=loadRawRecords();
@@ -1363,6 +1411,7 @@ $('btnLabels').onclick=e=>{
 $('btnMeasure').onclick=toggleMeasure;
 $('btnExport').onclick=exportPDF;
 $('recSave').onclick=saveCurrentRecord;
+$('recNew').onclick=newRecord;
 $('recSearch').oninput=renderRecords;
 
 const views=[
