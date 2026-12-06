@@ -3681,7 +3681,73 @@ function renderOrderStatsReport() {
       </div>
     </div>`;
 
-  return `<div id="orderStatResult">${kpiHtml + crossHtml + unmatchedHtml + monthlyHtml + typeHtml + detailHtml}</div>`;
+  // 按客户汇总（订单数量仍为全年唯一订单数量；点击客户行可展开查看该客户各产品的订单数量）
+  const custStats = {};
+  stats.yearOrders.forEach(o => {
+    const cname = o.matched ? (o.customer || '未指定客户') : '未匹配客户';
+    if (!custStats[cname]) custStats[cname] = { name: cname, count: 0, qty: 0, products: {}, orders: [] };
+    const c = custStats[cname];
+    c.count++;
+    if (o.matched) c.qty += o.qty;
+    c.orders.push(o.orderNo);
+    const pname = o.matched ? (o.type || '未分类') : '未匹配类型';
+    if (!c.products[pname]) c.products[pname] = { name: pname, count: 0, qty: 0, orders: [] };
+    c.products[pname].count++;
+    if (o.matched) c.products[pname].qty += o.qty;
+    c.products[pname].orders.push(o.orderNo);
+  });
+  const custList = Object.values(custStats).map(c => {
+    const products = Object.values(c.products)
+      .map(p => ({ name: p.name, count: p.count, qty: Math.round(p.qty), orders: p.orders,
+        pct: c.qty > 0 ? (p.qty / c.qty * 100).toFixed(1) : '0.0' }))
+      .sort((a, b) => b.qty - a.qty || b.count - a.count);
+    return { name: c.name, count: c.count, qty: Math.round(c.qty), orders: c.orders, products,
+      pct: stats.orderQtyTotal > 0 ? (c.qty / stats.orderQtyTotal * 100).toFixed(1) : '0.0' };
+  }).sort((a, b) => b.qty - a.qty || b.count - a.count);
+  const custRows = custList.map((c, idx) => {
+    const search = [c.name].concat(c.products.map(p => p.name), c.orders).join(' ');
+    const prodRows = c.products.map(p => `<tr>
+      <td style="padding-left:28px;color:var(--text-light);">${p.name}</td>
+      <td style="text-align:center;">${p.count}</td>
+      <td style="text-align:center;color:var(--primary);">${p.qty}</td>
+      <td style="text-align:center;">${p.pct}%</td>
+      <td style="font-size:11px;color:var(--text-light);">${p.orders.join('、')}</td>
+    </tr>`).join('');
+    const orderPreview = c.orders.slice(0, 6).join('、') + (c.orders.length > 6 ? ` 等${c.orders.length}个` : '');
+    return `<tr data-search="${search}" data-cust-idx="${idx}" style="cursor:pointer;" onclick="toggleCustDetail(${idx})">
+      <td style="font-weight:600;"><span style="display:inline-block;width:14px;color:var(--text-light);">▶</span>${c.name}</td>
+      <td style="text-align:center;">${c.count}</td>
+      <td style="text-align:center;font-weight:600;color:var(--primary);">${c.qty}</td>
+      <td style="text-align:center;">${c.pct}%</td>
+      <td style="font-size:11px;color:var(--text-light);">${orderPreview}</td>
+    </tr>
+    <tr id="custDetail_${idx}" data-cust-detail style="display:none;"><td colspan="5" style="padding:0;background:#fafafa;">
+      <table class="data-table" style="font-size:12px;margin:0;border:none;box-shadow:none;">
+        <thead><tr><th style="width:40%;">产品（炉架类型）</th><th style="text-align:center;width:80px;">订单数</th><th style="text-align:center;width:120px;">订单数量</th><th style="text-align:center;width:80px;">占客户比</th><th>订单号</th></tr></thead>
+        <tbody>${prodRows}</tbody>
+      </table>
+    </td></tr>`;
+  }).join('');
+  const custTotalRow = `<tr class="total-row"><td>合计</td><td style="text-align:center;">${stats.orderCount}</td><td style="text-align:center;">${Math.round(stats.orderQtyTotal)}</td><td style="text-align:center;">100%</td><td></td></tr>`;
+  const custHtml = `
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-title">按客户汇总（${year}年）<span style="font-size:12px;color:var(--text-light);font-weight:normal;">（点击客户行展开该客户各产品的订单数量）</span></div>
+      <div class="table-wrap">
+        <table class="data-table" style="font-size:12px;">
+          <thead><tr><th>客户</th><th style="text-align:center;width:80px;">订单数</th><th style="text-align:center;width:120px;">订单数量合计</th><th style="text-align:center;width:80px;">占比</th><th>订单号</th></tr></thead>
+          <tbody>${custRows}${custTotalRow}</tbody>
+        </table>
+      </div>
+    </div>`;
+
+  return `<div id="orderStatResult">${kpiHtml + crossHtml + unmatchedHtml + monthlyHtml + typeHtml + custHtml + detailHtml}</div>`;
+}
+
+/** 展开/收起“按客户汇总”中某客户的产品明细。 */
+function toggleCustDetail(idx) {
+  const el = document.getElementById('custDetail_' + idx);
+  if (!el) return;
+  el.style.display = el.style.display === 'none' ? '' : 'none';
 }
 
 /** 订单统计搜索：只过滤显示行，不改动合计。 */
@@ -3692,6 +3758,14 @@ function filterOrderStats(keyword) {
   root.querySelectorAll('[data-search]').forEach(el => {
     const hit = !kw || el.getAttribute('data-search').toLowerCase().indexOf(kw) >= 0;
     el.style.display = hit ? '' : 'none';
+  });
+  // 按客户明细行：跟随其客户主行的显隐；有搜索词时自动展开命中的客户
+  root.querySelectorAll('tr[data-cust-idx]').forEach(tr => {
+    const idx = tr.getAttribute('data-cust-idx');
+    const detail = document.getElementById('custDetail_' + idx);
+    if (!detail) return;
+    if (tr.style.display === 'none') detail.style.display = 'none';
+    else if (kw) detail.style.display = '';
   });
   root.querySelectorAll('tr[data-month-row]').forEach(tr => {
     const chips = tr.querySelectorAll('[data-order-chip]');
@@ -3747,6 +3821,31 @@ function exportOrderStatsReport() {
   });
   typeRows.push(['合计', stats.orderCount, Math.round(stats.orderQtyTotal), '100%', '']);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(typeRows), '按炉架类型');
+
+  // 按客户（含该客户各产品的订单数量明细，缩进展示）
+  const custStatsExp = {};
+  stats.yearOrders.forEach(o => {
+    const cname = o.matched ? (o.customer || '未指定客户') : '未匹配客户';
+    if (!custStatsExp[cname]) custStatsExp[cname] = { name: cname, count: 0, qty: 0, products: {}, orders: [] };
+    const c = custStatsExp[cname];
+    c.count++;
+    if (o.matched) c.qty += o.qty;
+    c.orders.push(o.orderNo);
+    const pname = o.matched ? (o.type || '未分类') : '未匹配类型';
+    if (!c.products[pname]) c.products[pname] = { name: pname, count: 0, qty: 0, orders: [] };
+    c.products[pname].count++;
+    if (o.matched) c.products[pname].qty += o.qty;
+    c.products[pname].orders.push(o.orderNo);
+  });
+  const custRowsExp = [['客户', '订单数', '订单数量合计', '占比', '订单号']];
+  Object.values(custStatsExp).sort((a, b) => b.qty - a.qty || b.count - a.count).forEach(c => {
+    custRowsExp.push([c.name, c.count, Math.round(c.qty), stats.orderQtyTotal > 0 ? (c.qty / stats.orderQtyTotal * 100).toFixed(1) + '%' : '0.0%', c.orders.join('、')]);
+    Object.values(c.products).sort((a, b) => b.qty - a.qty || b.count - a.count).forEach(p => {
+      custRowsExp.push(['  - ' + p.name, p.count, Math.round(p.qty), c.qty > 0 ? (p.qty / c.qty * 100).toFixed(1) + '%' : '0.0%', p.orders.join('、')]);
+    });
+  });
+  custRowsExp.push(['合计', stats.orderCount, Math.round(stats.orderQtyTotal), '100%', '']);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(custRowsExp), '按客户');
 
   if (stats.crossYear.length) {
     const crossRows = [['订单号', '客户', '订单数量', '跨年度', `${year}年生产月份`]];
