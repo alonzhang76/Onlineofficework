@@ -241,6 +241,7 @@ table.data-table .col-actions button { margin-right: 4px; }
 .badge-warn { background: #fef3c7; color: #d97706; }
 .badge-info { background: #dbeafe; color: #2563eb; }
 .badge-shipped { background: var(--success); color: #fff; }
+.badge-pending { background: #f1f5f9; color: #64748b; }
 
 /* Toast */
 .toast {
@@ -1161,23 +1162,16 @@ table.data-table .del-btn:hover { background: var(--danger); color: #fff; }
         <datalist id="dlDrawings"></datalist>
         <div class="form-group"><label>规格</label><input type="text" class="form-control" id="ordSpec" list="dlSpecs"></div>
         <datalist id="dlSpecs"></datalist>
-        <div class="form-group"><label>订单数量</label><input type="number" step="1" class="form-control" id="ordQty" oninput="calcOrderOutput()"></div>
+        <div class="form-group"><label>订单数量</label><input type="number" step="1" class="form-control" id="ordQty"></div>
         <div class="form-group"><label>电镀</label><input type="text" class="form-control" id="ordPlating" list="dlPlating"></div>
         <datalist id="dlPlating"></datalist>
         <div class="form-group"><label>蝴蝶结</label><input type="text" class="form-control" id="ordBow" list="dlBow"></div>
         <datalist id="dlBow"></datalist>
         <div class="form-group" style="grid-column:1/-1;"><label>备注</label><input type="text" class="form-control" id="ordNotes" placeholder="订单备注信息"></div>
-        <div class="form-group"><label>库存</label><input type="number" step="1" class="form-control" id="ordStock" readonly style="background:#f1f5f9;"></div>
         <div class="form-group"><label>交期</label><input type="date" class="form-control" id="ordDelivery"></div>
-        <div class="form-group"><label>投料日期</label><input type="date" class="form-control" id="ordMaterialDate" onchange="updateOrderStatus()"></div>
-        <div class="form-group"><label>包装结束</label><input type="date" class="form-control" id="ordPackDate" onchange="updateOrderStatus()"></div>
-        <div class="form-group"><label>出货日期</label><input type="date" class="form-control" id="ordShipDate" onchange="updateOrderStatus()"></div>
-        <div class="form-group"><label>状态</label><input type="text" class="form-control" id="ordStatus" readonly style="background:#f1f5f9;"></div>
-      </div>
-      <div style="margin:10px 0;padding:10px;background:#f8fafc;border-radius:8px;">
-        <div style="font-size:13px;font-weight:600;margin-bottom:8px;">月度产出（产出数量 = 全年合计）</div>
-        <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;" id="ordMonths"></div>
-        <div style="margin-top:8px;font-size:13px;color:var(--text-light);">产出数量：<b id="ordOutputCalc">0</b></div>
+        <div class="form-group"><label>投料日期</label><input type="date" class="form-control" id="ordMaterialDate"></div>
+        <div class="form-group"><label>包装结束</label><input type="date" class="form-control" id="ordPackDate"></div>
+        <div class="form-group"><label>出货日期</label><input type="date" class="form-control" id="ordShipDate"></div>
       </div>
       <div class="form-actions">
         <button class="btn btn-primary" onclick="saveOrder()">保存</button>
@@ -1399,6 +1393,9 @@ const DB = {
         const fixed = sanitizeDateValue(v);
         if (fixed !== v) o[f] = fixed;
       });
+      // 产出数量不再人工录入，统一等于订单数量；库存 = 产出 - 订单数量 = 0
+      o.output = +o.qty || 0;
+      o.stock = 0;
     });
   },
 
@@ -1418,6 +1415,7 @@ const DB = {
       window.SupabaseStore.set(storeKey, this[key]);
     }
     if (key === 'orders') window.wageDataVersion = (window.wageDataVersion || 0) + 1;
+    if (key === 'records') window.wageRecordsVersion = (window.wageRecordsVersion || 0) + 1;
     // 员工资料保存后同步推送到 salary-manage 的专用通道，无需再推送整月汇总。
     if (key === 'employees') syncEmployeesToSalaryManage();
   },
@@ -2009,9 +2007,9 @@ function updateBatchTotal() {
 function getActiveOrderInfoDatalist() {
   const dl = document.getElementById('orderInfoDatalist');
   if (!dl) return;
-  // 只显示未出货且未包装结束的订单（已出货/包装结束的记录不进入下拉提示），按下单日期倒序
+  // 只显示未出货且未生产结束的订单（已出货/生产结束的不进入下拉提示），按下单日期倒序
   // 推送自 orderschedule 的多产品订单已拆成多条 wage_orders，每行都是独立产品条目
-  const activeOrders = DB.orders.filter(o => getOrderStatus(o) !== '已出货' && !o.packDate)
+  const activeOrders = DB.orders.filter(o => { const st = getOrderStatus(o); return st !== '已出货' && st !== '生产结束'; })
     .sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
   dl.innerHTML = activeOrders.map(o => {
     const label = `${o.customer || ''} | ${o.orderNo || ''} | ${o.type || ''} | ${o.drawingNo || ''} | ${o.spec || ''} | 订单数:${o.qty || 0}`;
@@ -5264,7 +5262,7 @@ function renderOrderTablePage() {
   if (sumEl) sumEl.textContent = `共 ${data.length} 条 | 订单数量合计：${totalQty} | 产出数量合计：${totalOutput}`;
 
   const statusBadge = (s) => {
-    const map = { '已出货': 'badge-shipped', '生产中': 'badge-warn', '生产结束': 'badge-info', '待生产': 'badge-inactive' };
+    const map = { '已出货': 'badge-shipped', '生产中': 'badge-warn', '生产结束': 'badge-info', '待生产': 'badge-pending' };
     return `<span class="badge ${map[s] || 'badge-inactive'}">${s}</span>`;
   };
 
@@ -5339,32 +5337,38 @@ function refreshOrderFilters() {
   }
 }
 
+// 订单→工资记录索引：按归一化订单号聚合，记录"是否有任意工序 / 是否有装箱工序"，
+// 供 getOrderStatus 判断状态；带版本缓存，避免每次渲染逐订单全表扫描上万条记录。
+let _orderWageIndex = null;
+let _orderWageIndexSig = null;
+function getOrderWageIndex() {
+  const sig = (window.wageRecordsVersion || 0) + ':' + (DB.records ? DB.records.length : 0);
+  if (_orderWageIndex && _orderWageIndexSig === sig) return _orderWageIndex;
+  const idx = new Map();
+  (DB.records || []).forEach(r => {
+    const ono = normalizeWageOrderNo(r && r.orderNo);
+    if (!ono) return;
+    let e = idx.get(ono);
+    if (!e) { e = { count: 0, packing: false }; idx.set(ono, e); }
+    e.count++;
+    if (!e.packing && String(r.process || '').indexOf('装箱') !== -1) e.packing = true;
+  });
+  _orderWageIndex = idx;
+  _orderWageIndexSig = sig;
+  return idx;
+}
+
 function getOrderStatus(o) {
-  // 外贸出口管理已登记该订单号（可逗号分隔多个）时，同样视为已出货。
+  if (!o) return '待生产';
+  // (1) 已出货：外贸出口管理（wicketorders）已登记该订单号，或订单已填写出货日期
   if (o.shipDate || isOrderShippedByExport(o)) return '已出货';
-  if (o.packDate) return '生产结束';
-  if (o.materialDate) return '生产中';
+  const e = getOrderWageIndex().get(normalizeWageOrderNo(o.orderNo));
+  // (2) 生产结束：工资汇总表中存在"装箱"工序
+  if (e && e.packing) return '生产结束';
+  // (3) 生产中：工资汇总表中存在任意一道工序
+  if (e && e.count > 0) return '生产中';
+  // (4) 待生产：工资汇总表中无该订单号的任何工序
   return '待生产';
-}
-
-function updateOrderStatus() {
-  const data = {
-    shipDate: document.getElementById('ordShipDate').value,
-    packDate: document.getElementById('ordPackDate').value,
-    materialDate: document.getElementById('ordMaterialDate').value
-  };
-  document.getElementById('ordStatus').value = getOrderStatus(data);
-}
-
-function calcOrderOutput() {
-  let sum = 0;
-  for (let m = 1; m <= 12; m++) {
-    const v = parseInt(document.getElementById('ordMonth' + m).value) || 0;
-    sum += v;
-  }
-  document.getElementById('ordOutputCalc').textContent = sum;
-  const qty = parseInt(document.getElementById('ordQty').value) || 0;
-  document.getElementById('ordStock').value = sum - qty;
 }
 
 function refreshOrderDatalists() {
@@ -5382,27 +5386,13 @@ function refreshOrderDatalists() {
   setHTML('dlBow', build('bow'));
 }
 
-function buildOrderMonthInputs() {
-  const container = document.getElementById('ordMonths');
-  if (!container) return;
-  container.innerHTML = '';
-  for (let m = 1; m <= 12; m++) {
-    const div = document.createElement('div');
-    div.style.cssText = 'display:flex;align-items:center;gap:4px;';
-    div.innerHTML = `<label style="font-size:12px;width:32px;">${m}月</label><input type="number" step="1" class="form-control" id="ordMonth${m}" style="width:60px;padding:4px 6px;font-size:12px;" oninput="calcOrderOutput()">`;
-    container.appendChild(div);
-  }
-}
-
 function showOrderModal() {
   document.getElementById('orderModalTitle').textContent = '新增订单';
   document.getElementById('ordId').value = '';
   document.getElementById('ordDate').value = new Date().toISOString().slice(0, 10);
-  ['ordCustomer','ordNo','ordType','ordDrawingNo','ordSpec','ordQty','ordPlating','ordBow','ordStock','ordDelivery','ordMaterialDate','ordPackDate','ordShipDate','ordStatus'].forEach(id => {
+  ['ordCustomer','ordNo','ordType','ordDrawingNo','ordSpec','ordQty','ordPlating','ordBow','ordDelivery','ordMaterialDate','ordPackDate','ordShipDate'].forEach(id => {
     const el = document.getElementById(id); if (el) el.value = '';
   });
-  buildOrderMonthInputs();
-  calcOrderOutput();
   document.getElementById('orderModal').classList.add('show');
 }
 
@@ -5425,13 +5415,6 @@ function editOrder(id) {
   document.getElementById('ordMaterialDate').value = UI.fmtDate(o.materialDate);
   document.getElementById('ordPackDate').value = UI.fmtDate(o.packDate);
   document.getElementById('ordShipDate').value = UI.fmtDate(o.shipDate);
-  buildOrderMonthInputs();
-  for (let m = 1; m <= 12; m++) {
-    const el = document.getElementById('ordMonth' + m);
-    if (el) el.value = o['m' + m] || '';
-  }
-  calcOrderOutput();
-  updateOrderStatus();
   document.getElementById('orderModal').classList.add('show');
 }
 
@@ -5440,30 +5423,23 @@ function saveOrder() {
   const customer = document.getElementById('ordCustomer').value.trim();
   const orderNo = document.getElementById('ordNo').value.trim();
   if (!customer || !orderNo) { UI.toast('请填写客户和订单号', 'error'); return; }
-  let output = 0;
-  const months = {};
-  for (let m = 1; m <= 12; m++) {
-    const v = parseInt(document.getElementById('ordMonth' + m).value) || 0;
-    months['m' + m] = v;
-    output += v;
-  }
+  const qty = parseInt(document.getElementById('ordQty').value) || 0;
   const data = {
     customer, orderNo,
     orderDate: document.getElementById('ordDate').value,
     type: document.getElementById('ordType').value.trim(),
     drawingNo: document.getElementById('ordDrawingNo').value.trim(),
     spec: document.getElementById('ordSpec').value.trim(),
-    qty: parseInt(document.getElementById('ordQty').value) || 0,
-    output,
-    stock: output - (parseInt(document.getElementById('ordQty').value) || 0),
+    qty,
+    output: qty,
+    stock: 0,
     plating: document.getElementById('ordPlating').value.trim(),
     bow: document.getElementById('ordBow').value.trim(),
     notes: document.getElementById('ordNotes').value.trim(),
     delivery: document.getElementById('ordDelivery').value,
     materialDate: document.getElementById('ordMaterialDate').value,
     packDate: document.getElementById('ordPackDate').value,
-    shipDate: document.getElementById('ordShipDate').value,
-    ...months
+    shipDate: document.getElementById('ordShipDate').value
   };
   data.status = getOrderStatus(data);
   if (id) { DB.updateOrder(id, data); UI.toast('订单已更新'); }
@@ -5721,14 +5697,8 @@ function importOrdersExcel(input) {
           materialDate: parseExcelDate(getVal(r, 'materialDate')),
           packDate: parseExcelDate(getVal(r, 'packDate'))
         };
-        let output = 0;
-        for (let m = 1; m <= 12; m++) {
-          const v = parseInt(getVal(r, 'm' + m)) || 0;
-          data['m' + m] = v;
-          output += v;
-        }
-        data.output = output;
-        data.stock = output - data.qty;
+        data.output = data.qty;
+        data.stock = 0;
         data.status = getOrderStatus(data);
         validRows.push(data);
       }
