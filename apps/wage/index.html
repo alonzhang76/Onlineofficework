@@ -860,6 +860,10 @@ table.data-table .del-btn:hover { background: var(--danger); color: #fff; }
               <label>统计年份</label>
               <select class="form-control" id="orderStatYear" onchange="renderStats()" style="width:120px;"></select>
             </div>
+            <div class="form-group" id="orderStatSearchGroup" style="display:none;">
+              <label>搜索</label>
+              <input type="text" class="form-control" id="orderStatSearch" placeholder="订单号 / 客户 / 类型 / 图纸号" oninput="filterOrderStats(this.value)" style="width:250px;">
+            </div>
             <div class="form-group" id="orderProcessSearchGroup" style="display:none;">
               <label>搜索</label>
               <input type="text" class="form-control" id="orderProcessSearch" placeholder="订单号 / 客户 / 工序 / 员工" oninput="renderStats()" style="width:230px;">
@@ -1686,9 +1690,11 @@ const UI = {
         const startGroup = document.getElementById('statsStartGroup');
         const endGroup = document.getElementById('statsEndGroup');
         const opSearchGroup = document.getElementById('orderProcessSearchGroup');
+        const osSearchGroup = document.getElementById('orderStatSearchGroup');
         if (yearGroup) yearGroup.style.display = isOrderStat ? '' : 'none';
         if (startGroup) startGroup.style.display = isOrderStat ? 'none' : '';
         if (endGroup) endGroup.style.display = isOrderStat ? 'none' : '';
+        if (osSearchGroup) osSearchGroup.style.display = isOrderStat ? '' : 'none';
         if (opSearchGroup) opSearchGroup.style.display = DB.currentStat === 'orderProcess' ? '' : 'none';
         renderStats();
       });
@@ -3409,8 +3415,16 @@ function renderStats() {
     endDate: document.getElementById('statsEndDate').value
   };
   const container = document.getElementById('statsContent');
-  const data = DB.queryRecords(filters);
 
+  // 订单统计按年份统计，不依赖上方日期筛选，因此先于空数据判断处理
+  if (DB.currentStat === 'orderStat') {
+    container.innerHTML = renderOrderStatsReport();
+    const searchEl = document.getElementById('orderStatSearch');
+    filterOrderStats(searchEl ? searchEl.value : '');
+    return;
+  }
+
+  const data = DB.queryRecords(filters);
   if (data.length === 0) { container.innerHTML = '<div class="card"><div class="empty-state">暂无数据，请先导入工资记录</div></div>'; return; }
 
   const totalAmount = data.reduce((s, r) => s + parseFloat(r.totalAmount || 0), 0);
@@ -3441,11 +3455,6 @@ function renderStats() {
 
   if (DB.currentStat === 'orderProcess') {
     container.innerHTML = renderOrderProcessStats(data);
-    return;
-  }
-
-  if (DB.currentStat === 'orderStat') {
-    container.innerHTML = renderOrderStatsReport();
     return;
   }
 
@@ -3547,14 +3556,15 @@ function renderOrderStatsReport() {
         ? `客户：${o.customer || '-'}；订单数量 ${qtyText(o)}，计入本月`
         : `客户：${o.customer || '-'}；订单数量 ${qtyText(o)}，已计入 ${o.firstMonth} 月`;
     const text = !o.matched ? `${o.orderNo} 未匹配` : isFirst ? `${o.orderNo} <b>×${qtyText(o)}</b>` : `${o.orderNo}（延续）`;
-    return `<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 7px;border-radius:10px;font-size:11px;background:${bg};color:${color};" title="${title}">${text}</span>`;
+    const search = [o.orderNo, o.customer || '', o.type || '', o.drawingNo || ''].join(' ');
+    return `<span data-order-chip data-search="${search}" style="display:inline-block;margin:2px 4px 2px 0;padding:2px 7px;border-radius:10px;font-size:11px;background:${bg};color:${color};" title="${title}">${text}</span>`;
   };
 
   const monthlyRows = months.map(m => {
     const list = stats.monthOrders[m];
     const firstList = list.filter(o => o.matched && o.firstMonth === m);
     const sum = firstList.reduce((s, o) => s + o.qty, 0);
-    return `<tr>
+    return `<tr data-month-row>
       <td style="font-weight:600;">${m}月</td>
       <td style="text-align:center;">${list.length || '-'}</td>
       <td style="text-align:center;">${firstList.length || '-'}</td>
@@ -3589,7 +3599,8 @@ function renderOrderStatsReport() {
     const marks = [];
     if (crossSet.has(o.key)) marks.push('<span style="display:inline-block;padding:1px 6px;border-radius:8px;font-size:10px;background:#fef3c7;color:#b45309;">跨年度</span>');
     if (!o.matched) marks.push('<span style="display:inline-block;padding:1px 6px;border-radius:8px;font-size:10px;background:#fee2e2;color:#b91c1c;">未匹配订单档案</span>');
-    return `<tr>
+    const search = [o.orderNo, o.customer || '', o.type || '', o.drawingNo || ''].join(' ');
+    return `<tr data-search="${search}">
       <td style="font-weight:600;">${o.orderNo}</td>
       <td>${o.customer || '-'}</td>
       <td>${o.type || '-'}</td>
@@ -3620,7 +3631,7 @@ function renderOrderStatsReport() {
       <div class="table-wrap">
         <table class="data-table" style="font-size:12px;">
           <thead><tr><th>订单号</th><th>客户</th><th style="text-align:center;">订单数量</th><th>跨年度</th><th>${year}年生产月份</th></tr></thead>
-          <tbody>${stats.crossYear.map(o => `<tr>
+          <tbody>${stats.crossYear.map(o => `<tr data-search="${[o.orderNo, o.customer || '', o.type || '', o.drawingNo || ''].join(' ')}">
             <td style="font-weight:600;">${o.orderNo}</td><td>${o.customer || '-'}</td>
             <td style="text-align:center;">${o.matched ? Math.round(o.qty) : '未匹配'}</td>
             <td><span style="display:inline-block;padding:1px 8px;border-radius:8px;font-size:11px;background:#fef3c7;color:#b45309;">${o.years.join(' → ')}</span></td>
@@ -3634,10 +3645,60 @@ function renderOrderStatsReport() {
     <div class="card" style="margin-bottom:16px;border-left:4px solid var(--danger);">
       <div class="card-title" style="color:var(--danger);">未匹配订单档案（${stats.unmatched.length} 个）</div>
       <div style="font-size:12px;color:var(--text-light);margin-bottom:8px;">以下订单号在工资记录中出现，但订单管理中找不到，未计入订单数量，请补充订单档案。</div>
-      <div style="font-size:12px;">${stats.unmatched.map(o => `<span style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;border-radius:10px;background:#fee2e2;color:#b91c1c;">${o.orderNo}（${o.months.map(m => m + '月').join('、')}）</span>`).join('')}</div>
+      <div style="font-size:12px;">${stats.unmatched.map(o => `<span data-search="${o.orderNo}" style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;border-radius:10px;background:#fee2e2;color:#b91c1c;">${o.orderNo}（${o.months.map(m => m + '月').join('、')}）</span>`).join('')}</div>
     </div>` : '';
 
-  return kpiHtml + crossHtml + unmatchedHtml + monthlyHtml + detailHtml;
+  // 按炉架类型汇总（订单数量仍为全年唯一订单数量）
+  const typeStats = {};
+  stats.yearOrders.forEach(o => {
+    const name = o.matched ? (o.type || '未分类') : '未匹配类型';
+    if (!typeStats[name]) typeStats[name] = { name, count: 0, qty: 0, orders: [] };
+    typeStats[name].count++;
+    if (o.matched) typeStats[name].qty += o.qty;
+    typeStats[name].orders.push(o.orderNo);
+  });
+  const typeList = Object.values(typeStats).sort((a, b) => b.qty - a.qty || b.count - a.count);
+  const typeRows = typeList.map(t => {
+    const pct = stats.orderQtyTotal > 0 ? (t.qty / stats.orderQtyTotal * 100).toFixed(1) : '0.0';
+    const names = t.orders.slice(0, 8).join('、') + (t.orders.length > 8 ? ` 等 ${t.orders.length} 个` : '');
+    return `<tr data-search="${t.name} ${t.orders.join(' ')}">
+      <td style="font-weight:600;">${t.name}</td>
+      <td style="text-align:center;">${t.count}</td>
+      <td style="text-align:center;font-weight:600;color:var(--primary);">${Math.round(t.qty)}</td>
+      <td style="text-align:center;">${pct}%</td>
+      <td style="font-size:11px;color:var(--text-light);">${names || '-'}</td>
+    </tr>`;
+  }).join('');
+  const typeTotalRow = `<tr class="total-row"><td>合计</td><td style="text-align:center;">${stats.orderCount}</td><td style="text-align:center;">${Math.round(stats.orderQtyTotal)}</td><td style="text-align:center;">100%</td><td></td></tr>`;
+  const typeHtml = `
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-title">按炉架类型汇总（${year}年）</div>
+      <div class="table-wrap">
+        <table class="data-table" style="font-size:12px;">
+          <thead><tr><th>炉架类型</th><th style="text-align:center;width:80px;">订单数</th><th style="text-align:center;width:120px;">订单数量合计</th><th style="text-align:center;width:80px;">占比</th><th>订单号</th></tr></thead>
+          <tbody>${typeRows}${typeTotalRow}</tbody>
+        </table>
+      </div>
+    </div>`;
+
+  return `<div id="orderStatResult">${kpiHtml + crossHtml + unmatchedHtml + monthlyHtml + typeHtml + detailHtml}</div>`;
+}
+
+/** 订单统计搜索：只过滤显示行，不改动合计。 */
+function filterOrderStats(keyword) {
+  const root = document.getElementById('orderStatResult');
+  if (!root) return;
+  const kw = String(keyword || '').trim().toLowerCase();
+  root.querySelectorAll('[data-search]').forEach(el => {
+    const hit = !kw || el.getAttribute('data-search').toLowerCase().indexOf(kw) >= 0;
+    el.style.display = hit ? '' : 'none';
+  });
+  root.querySelectorAll('tr[data-month-row]').forEach(tr => {
+    const chips = tr.querySelectorAll('[data-order-chip]');
+    if (!chips.length) { tr.style.display = kw ? 'none' : ''; return; }
+    const has = Array.from(chips).some(c => c.style.display !== 'none');
+    tr.style.display = (!kw || has) ? '' : 'none';
+  });
 }
 
 function exportOrderStatsReport() {
@@ -3671,6 +3732,21 @@ function exportOrderStatsReport() {
     detailRows.push([o.orderNo, o.customer || '', o.type || '', o.drawingNo || '', o.matched ? Math.round(o.qty) : '', o.firstMonth ? o.firstMonth + '月' : '', o.months.map(m => m + '月').join('、'), o.recordCount, crossSet.has(o.key) ? '是' : '', o.matched ? '已匹配' : '未匹配']);
   });
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(detailRows), '年度订单明细');
+
+  const typeStats = {};
+  stats.yearOrders.forEach(o => {
+    const name = o.matched ? (o.type || '未分类') : '未匹配类型';
+    if (!typeStats[name]) typeStats[name] = { name, count: 0, qty: 0, orders: [] };
+    typeStats[name].count++;
+    if (o.matched) typeStats[name].qty += o.qty;
+    typeStats[name].orders.push(o.orderNo);
+  });
+  const typeRows = [['炉架类型', '订单数', '订单数量合计', '占比', '订单号']];
+  Object.values(typeStats).sort((a, b) => b.qty - a.qty || b.count - a.count).forEach(t => {
+    typeRows.push([t.name, t.count, Math.round(t.qty), stats.orderQtyTotal > 0 ? (t.qty / stats.orderQtyTotal * 100).toFixed(1) + '%' : '0.0%', t.orders.join('、')]);
+  });
+  typeRows.push(['合计', stats.orderCount, Math.round(stats.orderQtyTotal), '100%', '']);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(typeRows), '按炉架类型');
 
   if (stats.crossYear.length) {
     const crossRows = [['订单号', '客户', '订单数量', '跨年度', `${year}年生产月份`]];
