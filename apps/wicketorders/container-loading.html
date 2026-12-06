@@ -1410,9 +1410,11 @@ function capturePreview(){
     renderer.render(scene,camera);
     const src=renderer.domElement;
     let source=src, W=src.width, H=src.height, tmpRenderer=null;
-    // 画布尚未布局（窄屏、iframe 未铺开等）时，用离屏渲染器按固定尺寸生成
-    if(!W || !H || Math.max(W,H) < 640){
-      W=1200; H=675;
+    // 画布较小或尚未布局时，用离屏渲染器按高分辨率生成（保证 PDF 放大后箱顶订单号清晰）
+    if(!W || !H || Math.max(W,H) < 1900){
+      const aspect=(W&&H)?W/H:16/9;
+      W=2000; H=Math.max(600,Math.round(W/aspect));
+      if(H>2000){ H=2000; W=Math.round(H*aspect); }
       const cn=document.createElement('canvas'); cn.width=W; cn.height=H;
       tmpRenderer=new THREE.WebGLRenderer({canvas:cn, antialias:true, preserveDrawingBuffer:true});
       tmpRenderer.setPixelRatio(1); tmpRenderer.setSize(W,H,false);
@@ -1420,12 +1422,12 @@ function capturePreview(){
       tmpRenderer.render(scene,cam);
       source=cn;
     }
-    const scale=Math.min(1,1200/Math.max(W,H));
+    const scale=Math.min(1,2000/Math.max(W,H));
     const cn2=document.createElement('canvas');
     cn2.width=Math.max(1,Math.round(W*scale));
     cn2.height=Math.max(1,Math.round(H*scale));
     cn2.getContext('2d').drawImage(source,0,0,cn2.width,cn2.height);
-    const data=cn2.toDataURL('image/jpeg',0.85);
+    const data=cn2.toDataURL('image/jpeg',0.9);
     if(tmpRenderer) tmpRenderer.dispose();
     return data;
   }catch(err){ console.warn('[container-loading] 3D 预览截图失败:', err); return ''; }
