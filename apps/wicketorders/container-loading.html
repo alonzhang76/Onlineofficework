@@ -72,6 +72,7 @@ header { height: 58px; flex: none; background: #fff; border-bottom: 1px solid va
 .add-row { display: flex; gap: 7px; }
 .add-row button { flex: 1; padding: 9px; font-size: 12px; border: 1px dashed #b9c4d4; background: #fafcff; border-radius: 8px; cursor: pointer; color: #374151; font-weight: 600; }
 .add-row button:hover { border-color: var(--primary); color: var(--primary); background: #f0f6ff; }
+.add-row button small { display: block; font-size: 9px; font-weight: 400; color: #8b95a5; margin-top: 2px; }
 .stage { position: relative; background: var(--stage); overflow: hidden; }
 .stage canvas { display: block; width: 100%; height: 100%; }
 .stage-overlay { position: absolute; left: 14px; bottom: 14px; color: #cbd5e1; font-size: 11.5px; pointer-events: none; line-height: 1.7; background: rgba(15,20,28,.62); padding: 9px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,.08); }
@@ -215,7 +216,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
       <div id="cargoList"></div>
       <div class="add-row">
         <button id="addWood">＋ 木箱</button>
-        <button id="addBigWood">＋ 大木箱</button>
+        <button id="addBigWood" title="2280×1070×1160mm">＋ 大木箱<small>2280×1070×1160</small></button>
         <button id="addCarton">＋ 纸箱</button>
       </div>
       <div class="note">填写尺寸与数量后点击「放入柜内」，系统会按层自动排列，之后可在 3D 视图中自由拖动调整。</div>
@@ -381,9 +382,51 @@ function applyOrbit(){
 function frameContainer(){
   const c = state.container;
   orbit.target.set(c.L*SCALE/2, c.H*SCALE*0.35, c.W*SCALE/2);
-  orbit.radius = Math.max(8, c.L*SCALE*1.7);
   orbit.theta = 0.9; orbit.phi = 1.05;
+  orbit.radius = Math.max(8, c.L*SCALE*1.2);
   applyOrbit();
+  // 画布尚未布局时不做投影对齐，等 resize 有效后再取景
+  if(!isFinite(camera.aspect) || camera.aspect<=0) return;
+  const corners=[];
+  for(let ix=0;ix<2;ix++)for(let iy=0;iy<2;iy++)for(let iz=0;iz<2;iz++){
+    corners.push(new THREE.Vector3(ix*c.L*SCALE, iy*c.H*SCALE, iz*c.W*SCALE));
+  }
+  const measure=()=>{
+    camera.updateMatrixWorld();
+    let mnx=Infinity,mxx=-Infinity,mny=Infinity,mxy=-Infinity;
+    const p=new THREE.Vector3();
+    corners.forEach(pt=>{
+      p.copy(pt).project(camera);
+      if(!isFinite(p.x)||!isFinite(p.y)) return;
+      if(p.x<mnx)mnx=p.x; if(p.x>mxx)mxx=p.x;
+      if(p.y<mny)mny=p.y; if(p.y>mxy)mxy=p.y;
+    });
+    return {minX:mnx,maxX:mxx,spanX:mxx-mnx,spanY:mxy-mny};
+  };
+  // 逐步收紧视距，让柜体在画面内尽可能大（长柜不再缩得很小）
+  for(let i=0;i<5;i++){
+    const m=measure();
+    if(!isFinite(m.spanX)||!isFinite(m.spanY)) return;
+    const fit=Math.max(m.spanX/1.86, m.spanY/1.78, 1);
+    if(fit<=1.015) break;
+    orbit.radius*=fit;
+    applyOrbit();
+  }
+  const m=measure();
+  if(!isFinite(m.minX)) return;
+  // 让集装箱尽量靠左：左端对齐到 -0.94，同时保证右端不超出画面
+  let delta=-0.94-m.minX;
+  delta=Math.min(delta, 0.98-m.maxX);
+  if(Math.abs(delta)>0.005){
+    const fov=THREE.MathUtils.degToRad(camera.fov);
+    const dist=camera.position.distanceTo(orbit.target);
+    const viewW=2*dist*Math.tan(fov/2)*camera.aspect;
+    const right=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0);
+    const shift=-delta*viewW/2;
+    orbit.target.addScaledVector(right,shift);
+    camera.position.addScaledVector(right,shift);
+    camera.lookAt(orbit.target);
+  }
 }
 
 // ============ 纹理 ============
@@ -883,9 +926,11 @@ function arrayRot(t){ return t.rot === 0 ? 0 : 1; }
 function arrayHintText(t){
   const rot=arrayRot(t);
   const f=footprint({rot}, t);
-  const qty=Math.max(1, Math.floor(t.qty||1));
   const nx=Math.max(1, Math.floor(t.nx||1));
   const nz=Math.max(1, Math.floor(t.nz||1));
+  const qtyRaw=parseFloat(t.qty);
+  const qty=isFinite(qtyRaw)&&qtyRaw>0?Math.floor(qtyRaw):0;
+  if(!qty){ return '数量未填 · 每层 '+nx+' × '+nz+'（'+(rot?'L 沿柜宽':'L 沿柜长')+'）· 填写数量后可按阵列放入'; }
   const layers=Math.ceil(qty/(nx*nz));
   return '共 '+qty+' 只 · 每层 '+nx+' × '+nz+'（'+(rot?'L 沿柜宽':'L 沿柜长')+'）· 自动 '+layers+' 层 · 占地 '+(nx*f.x)+' × '+(nz*f.z)+' mm · 高 '+(layers*f.y)+' mm';
 }
@@ -979,30 +1024,47 @@ function renderCargoList(){
 }
 
 function addType(kind){
-  const id=uid++;
   const SPECS={
     wood:   {L:975,  W:750,  H:725,  prefix:'木箱',   color:'#b8824a', pallet:true},
     bigwood:{L:2280, W:1070, H:1160, prefix:'大木箱', color:'#a9793f', pallet:true},
     carton: {L:400,  W:300,  H:150,  prefix:'纸箱',   color:'#c99f6e', pallet:false}
   };
   const sp=SPECS[kind]||SPECS.carton;
-  const seq=state.types.filter(t=>t.kind===kind).length+1;
+  const prev=state.types.length?state.types[state.types.length-1]:null;
+  // 已有货物时询问是否复制上一组（尺寸/托盘/颜色/订单号），数量留空
+  const copy=prev?confirm('是否复制上一组货物“'+prev.name+'”的数据？\n\n确定：复制尺寸、托盘、颜色和订单号，数量留空\n取消：使用'+sp.prefix+'默认规格'):false;
+  const src=copy?prev:null;
+  const finalKind=src?(src.kind||kind):kind;
+  const psp=SPECS[finalKind]||sp;
+  const seq=state.types.filter(t=>(t.kind||'carton')===finalKind).length+1;
+  const id=uid++;
   // 新增货物时自动折叠已有货物，只展开新卡片（点击卡片标题可手动展开）
   state.types.forEach(t=>{ t._open=false; });
   state.types.push({
-    id, name:sp.prefix+' '+seq,
-    orderNo:'', rot:1, kind,
-    L:sp.L, W:sp.W, H:sp.H, qty:12,
-    color:sp.color,
-    pallet:{on:sp.pallet, L:sp.L, W:sp.W, H:100},
-    nx:1, nz:1, ny:1, _open:true
+    id, name:psp.prefix+' '+seq,
+    orderNo: src?(src.orderNo||''):'',
+    rot: src?(src.rot===0?0:1):1,
+    kind: finalKind,
+    L: src?src.L:sp.L, W: src?src.W:sp.W, H: src?src.H:sp.H,
+    qty: src?'':12,
+    color: src?(src.color||psp.color):sp.color,
+    pallet: src?JSON.parse(JSON.stringify(src.pallet||{on:false,L:src.L,W:src.W,H:100}))
+              :{on:sp.pallet, L:sp.L, W:sp.W, H:100},
+    nx: src?(src.nx||1):1, nz: src?(src.nz||1):1, ny:1, _open:true
   });
   renderCargoList();
 }
 
 // ============ 放置 ============
 function placeType(t){
-  const n = Math.min(Math.max(0,Math.floor(t.qty)), 500);
+  const qtyNum=parseFloat(t.qty);
+  if(!(qtyNum>0)){
+    toast('请填写数量');
+    const el=document.querySelector('.cargo-card[data-type-id="'+t.id+'"] [data-f="qty"]');
+    if(el) el.focus();
+    return;
+  }
+  const n = Math.min(Math.floor(qtyNum), 500);
   const added=[];
   for(let k=0;k<n;k++){
     added.push({ id:uid++, typeId:t.id, x:0,y:0,z:0, rot:arrayRot(t) });
@@ -1018,9 +1080,12 @@ function placeArray(t){
   // 直接从当前 DOM 输入框读取，保证与用户所见一致
   const card=document.querySelector('.cargo-card[data-type-id="'+t.id+'"]');
   const readV=(f,def)=>{ const el=card&&card.querySelector('[data-f="'+f+'"]'); return Math.max(1,Math.floor(parseFloat(el?.value)||def||1)); };
-  const nx=readV('nx',t.nx||1), nz=readV('nz',t.nz||1), qty=readV('qty',t.qty||1);
+  const nx=readV('nx',t.nx||1), nz=readV('nz',t.nz||1);
+  const qtyEl=card&&card.querySelector('[data-f="qty"]');
+  const qtyNum=parseFloat(qtyEl?qtyEl.value:t.qty);
+  if(!(qtyNum>0)){ toast('请填写数量'); if(qtyEl) qtyEl.focus(); return; }
+  const qty=Math.min(500,Math.floor(qtyNum));
   t.nx=nx; t.nz=nz; t.qty=qty;
-  if(qty>500){ toast('数量超过 500，请减少'); return; }
   const c=state.container, usableL=c.L-c.door;
   const fits=f=>f.x<=usableL+0.001 && f.z<=c.W+0.001 && f.y<=c.H+0.001;
   // 默认 L 沿柜宽 Z（rot=1）；放不下时提示并自动旋转 90°
@@ -1143,7 +1208,7 @@ function renderManifest(){
     const placed=state.instances.filter(i=>i.typeId===t.id).length;
     const el=document.createElement('div'); el.className='list-item';
     el.innerHTML=`<span class="dot" style="background:${t.color}"></span>
-      <span class="nm">${t.name}</span><span class="ct">${placed} / ${t.qty}</span>`;
+      <span class="nm">${t.name}</span><span class="ct">${placed} / ${(t.qty===''||t.qty==null)?'—':t.qty}</span>`;
     box.appendChild(el);
   });
 }
@@ -1513,6 +1578,7 @@ $('preset').onchange=e=>{
   }
   $('containerName').textContent=v;
   onContainerChange();
+  frameContainer();
 };
 function updateDoorNote(){
   const c=state.container;
@@ -1839,11 +1905,18 @@ function exportPDF(){
     {cn:'门框开口：宽 '+c.doorW+' × 高 '+c.doorH+' mm（比箱内高 '+(c.H-c.doorH)+' mm，超高货物无法从门装入）',
      en:'Door opening: W '+c.doorW+' × H '+c.doorH+' mm ('+(c.H-c.doorH)+' mm lower than internal height; taller cargo cannot pass through)'},
     {cn:'货物总数：'+state.instances.length+' 件    装载率：'+$('sRate').textContent.trim()+'    最大堆高：'+Math.round(d.maxY)+' mm',
-     en:'Total packages: '+state.instances.length+'    Utilization: '+$('sRate').textContent.trim()+'    Max stacking height: '+Math.round(d.maxY)+' mm'},
+     en:'Total packages: '+state.instances.length+'    Utilization: '+$('sRate').textContent.trim()+'    Max stacking height: '+Math.round(d.maxY)+' mm', hl:true},
     {cn:'剩余空间：长 '+Math.round(d.rx)+' × 宽 '+Math.round(d.rz)+' × 高 '+Math.round(d.ry)+' mm',
      en:'Remaining space: L '+Math.round(d.rx)+' × W '+Math.round(d.rz)+' × H '+Math.round(d.ry)+' mm'}
   ];
   items.forEach(it=>{
+    if(it.hl){
+      // 货物总数一行：橙色底色 + 左侧强调条
+      g.fillStyle='#FDE7CC';
+      roundRect(g,M-12,y-28,PW-M*2+24,74,8); g.fill();
+      g.fillStyle='#F59E0B';
+      roundRect(g,M-12,y-28,8,74,3); g.fill();
+    }
     g.font=F(23); g.fillStyle='#222'; g.fillText(it.cn,M,y); y+=32;
     g.font=F(18); g.fillStyle='#64748b'; g.fillText(it.en,M,y); y+=30;
   });
@@ -1903,14 +1976,12 @@ function exportPDF(){
     const lines=[
       {cn:'1. 柜头先装大件木箱，按层堆叠，货物之间不得重叠。',
        en:'1. Load large wooden crates at the container front first, stack layer by layer; packages must not overlap.'},
-      {cn:'2. 长箱（3110 mm）置于柜中段并居中，保证横向配载平衡。',
-       en:'2. Place long crates (3110 mm) in the middle section of the container, centered to keep lateral load balanced.'},
-      {cn:'3. 纸箱分列长箱两侧均匀摆放，靠柜门处预留空间。',
-       en:'3. Arrange cartons evenly on both sides of the long crates, reserving clearance near the container door.'},
-      {cn:'4. 升高堆放时上层须与下层顶面贴合吸合，防止运输窜动。',
-       en:'4. When stacking, the upper layer must rest flush on the lower layer top surface to prevent shifting in transit.'},
-      {cn:'5. 现场按本图尺寸与顺序依次装柜，注意配载平衡。',
-       en:'5. Load on site following the dimensions and sequence in this drawing; keep the load balanced throughout.'}
+      {cn:'2. 纸箱分列长箱两侧均匀摆放，靠柜门处预留空间。',
+       en:'2. Arrange cartons evenly on both sides of the long crates, reserving clearance near the container door.'},
+      {cn:'3. 升高堆放时上层须与下层顶面贴合吸合，防止运输窜动。',
+       en:'3. When stacking, the upper layer must rest flush on the lower layer top surface to prevent shifting in transit.'},
+      {cn:'4. 现场按本图尺寸与顺序依次装柜，注意配载平衡。',
+       en:'4. Load on site following the dimensions and sequence in this drawing; keep the load balanced throughout.'}
     ];
     lines.forEach(it=>{
       g.font=F(18); g.fillStyle='#222';
@@ -1951,9 +2022,14 @@ function finishPDF(canvas){
 }
 
 // ============ 尺寸自适应 ============
+let _stageW=0, _stageH=0;
 function resize(){
   const w=stage.clientWidth, h=stage.clientHeight;
+  const hadSize=_stageW>0 && _stageH>0;
   renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix();
+  _stageW=w; _stageH=h;
+  // 首次获得有效尺寸时重新取景（此前画布宽度为 0，无法做靠左对齐）
+  if(w>0 && h>0 && !hadSize) frameContainer();
 }
 window.addEventListener('resize',resize);
 
