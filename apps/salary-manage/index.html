@@ -6800,6 +6800,26 @@
     window.backupData = window.exportAllDataToJson;
     window.restoreData = window.importAllDataFromJson;
 
+    // 应急恢复：清除本机工资保险库与工资版本号，重载后自动从云端重新拉取。
+    // 只动工资相关键，不影响其它应用；用于"清缓存后本机保险库与云端口令不一致、下载不生效"。
+    window.resetSalaryVaultAndPull = function () {
+      try {
+        localStorage.removeItem('salary_vault_v1');
+        localStorage.removeItem('salary_query_sync_v1');
+        var vRaw = localStorage.getItem('__cb_local_versions__');
+        if (vRaw) {
+          var v = JSON.parse(vRaw) || {};
+          delete v['salary_vault_v1'];
+          delete v['salary_query_sync_v1'];
+          localStorage.setItem('__cb_local_versions__', JSON.stringify(v));
+        }
+        console.warn('[Vault] 已清除本机工资保险库，重载后将从云端重新拉取');
+        location.reload();
+      } catch (e) {
+        alert('重置失败：' + (e && e.message ? e.message : e));
+      }
+    };
+
     // 手动「保存」（工具条 pushAll）同样加空库保护：本机无数据时拒绝上传覆盖云端
     (function guardEmptyCloudPush() {
       var sync = window.CloudbaseSync;
