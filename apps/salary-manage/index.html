@@ -17,6 +17,8 @@
     ];
   </script>
   <script src="../cloudbase-sync.js?v=20261207a"></script>
+  <!-- 页首云端工具条：保存 / 云端下载 / 备份到电脑 / 从电脑恢复 -->
+  <script src="../cloudbase-admin.js?v=20261207a"></script>
   <title>工资表填写系统</title>
   <!-- Tailwind CSS v3 -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -6116,6 +6118,21 @@
       return bundle;
     }
 
+    // 保险库里是否有实际业务数据：用于阻止"空保险库"覆盖本机/云端的有效数据
+    function bundleHasData(bundle) {
+      if (!bundle) return false;
+      try {
+        if (Array.isArray(bundle.salarySummaryData) && bundle.salarySummaryData.length) return true;
+        if (bundle.salaryStorage && typeof bundle.salaryStorage === 'object' &&
+            Object.keys(bundle.salaryStorage).length) return true;
+        if (Array.isArray(bundle.salary_employees) && bundle.salary_employees.length) return true;
+        if (Array.isArray(bundle.salary_notes) && bundle.salary_notes.length) return true;
+        if (bundle.__tax && Object.keys(bundle.__tax).length) return true;
+        if (bundle.__fixedValues && Object.keys(bundle.__fixedValues).length) return true;
+      } catch (e) {}
+      return false;
+    }
+
     function applyBundle(bundle) {
       applyingRemote = true;
       var staleTax = [];
@@ -6259,6 +6276,11 @@
       _cloudPushTimer = null;
       if (_cloudPushing) return;
       if (!window.CloudbaseSync || typeof window.CloudbaseSync.pushAll !== 'function') return;
+      // 空库保护：本机没有任何工资数据时不推送，避免空保险库覆盖云端/其它电脑的数据
+      if (!bundleHasData(collectBundle())) {
+        console.warn('[Vault] 本机没有工资数据，已跳过上传，避免空保险库覆盖云端');
+        return;
+      }
       _cloudPushing = true;
       // 只推送本应用白名单键（salary_vault_v1 / salary_query_sync_v1），明文键被
       // CLOUDBASE_EXCLUDE_KEYS 排除；不带 alsoDelete，避免任何清理动作。
@@ -6359,11 +6381,15 @@
           try { lastBundleSig = JSON.stringify(collectBundle()); } catch (e) {}
           return;
         }
-        // 本机明文比云端保险库更新时，忽略较旧远端，并尽快把本地版本加密推送
+        // 本机明文比云端保险库更新时，忽略较旧远端；本机为空则接受云端，避免卡在 0 条
         var localChangedAt = Number(localStorage.getItem(LAST_CHANGE_KEY) || 0);
         var bundleSavedAt = Number((res.bundle && res.bundle.__savedAt) || 0);
-        if (localChangedAt > bundleSavedAt) {
+        var remoteHasData = bundleHasData(res.bundle);
+        var localHasData = bundleHasData(collectBundle());
+        if (localHasData && (!remoteHasData || localChangedAt > bundleSavedAt)) {
           scheduleRebuild();
+          // 云端是空库但本机有数据：反推本机数据修复云端
+          if (!remoteHasData) scheduleCloudPush(300);
           return;
         }
         applyBundle(res.bundle);
@@ -6420,7 +6446,10 @@
       // 否则会被旧密文里的数据覆盖，表现为"刷新后记录又变回修改前"。
       var localChangedAt = Number(localStorage.getItem(LAST_CHANGE_KEY) || 0);
       var bundleSavedAt = Number((res.bundle && res.bundle.__savedAt) || 0);
-      var keepLocal = localChangedAt > bundleSavedAt;
+      var localBundle = collectBundle();
+      // 仅当"本地有数据且更新"才保留本地；本地为空时一律接受保险库，避免卡在 0 条
+      var keepLocal = bundleHasData(localBundle) &&
+        (localChangedAt > bundleSavedAt || !bundleHasData(res.bundle));
       if (!keepLocal) applyBundle(res.bundle);
       currentKey = res.key;
       currentSaltB64 = vault.salt;
@@ -6766,6 +6795,26 @@
       });
       fileInput.click();
     };
+
+    // 页首工具条（cloudbase-admin.js）的「备份到电脑 / 从电脑恢复」入口
+    window.backupData = window.exportAllDataToJson;
+    window.restoreData = window.importAllDataFromJson;
+
+    // 手动「保存」（工具条 pushAll）同样加空库保护：本机无数据时拒绝上传覆盖云端
+    (function guardEmptyCloudPush() {
+      var sync = window.CloudbaseSync;
+      if (!sync || typeof sync.pushAll !== 'function' || sync.__salaryPushGuarded) return;
+      var origPushAll = sync.pushAll;
+      sync.pushAll = function (alsoDelete, onProgress) {
+        if (!bundleHasData(collectBundle())) {
+          if (typeof showToast === 'function') showToast('本机没有工资数据，已取消上传，避免覆盖云端', true);
+          console.warn('[Vault] 已拦截空数据上传');
+          return Promise.resolve({ ok: false, msg: '本机没有工资数据' });
+        }
+        return origPushAll.call(sync, alsoDelete, onProgress);
+      };
+      sync.__salaryPushGuarded = true;
+    })();
 
   })();
   </script>
