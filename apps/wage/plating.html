@@ -389,16 +389,37 @@
             bootCloudProxy();
         }
 
+        // 清理云端/缓存中已被删除的记录：防止其它未更新的客户端（如旧版小程序）
+        // 同步时把旧数组并集回云端，导致删掉的记录"过一会儿又回来"。
+        async function purgeDeletedFromCache() {
+            if (!window.CloudbaseStore || typeof CloudbaseStore.get !== 'function') return;
+            var ledger = readDeletedLedger();
+            if (!Object.keys(ledger).length) return;
+            for (var i = 0; i < CLOUD_KEYS.length; i++) {
+                var k = CLOUD_KEYS[i];
+                if (k === DELETED_LEDGER_KEY) continue;
+                var v = CloudbaseStore.get(k);
+                if (!Array.isArray(v)) continue;
+                var cleaned = filterDeletedRecords(v, ledger);
+                if (cleaned.length === v.length) continue;
+                try { CloudbaseStore.set(k, cleaned); } catch (e) {}
+                try {
+                    if (typeof window.flushKeyUpload === 'function') await window.flushKeyUpload(k, cleaned);
+                    else scheduleKeyUpload(k, cleaned);
+                } catch (e) {}
+            }
+        }
+        async function refreshAndPurge() {
+            try { if (window.CloudbaseStore && typeof CloudbaseStore.refreshFromCloud === 'function') await CloudbaseStore.refreshFromCloud(); } catch (e) {}
+            try { await purgeDeletedFromCache(); } catch (e) {}
+        }
+
         // 定时刷新云端数据（10 秒一次，与 wage 主应用一致）
-        setInterval(function() {
-            try { if (window.CloudbaseStore && typeof CloudbaseStore.refreshFromCloud === 'function') CloudbaseStore.refreshFromCloud(); } catch (e) {}
-        }, 10000);
-        window.addEventListener('online', function() {
-            try { if (window.CloudbaseStore && typeof CloudbaseStore.refreshFromCloud === 'function') CloudbaseStore.refreshFromCloud(); } catch (e) {}
-        });
+        setInterval(refreshAndPurge, 10000);
+        window.addEventListener('online', function() { refreshAndPurge(); });
         document.addEventListener('visibilitychange', function() {
             if (!document.hidden) {
-                try { if (window.CloudbaseStore && typeof CloudbaseStore.refreshFromCloud === 'function') CloudbaseStore.refreshFromCloud(); } catch (e) {}
+                refreshAndPurge();
             }
         });
     })();
