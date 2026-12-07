@@ -1085,26 +1085,37 @@
                             </div>
                         </div>
                         <div class="p-6">
-                            <div class="flex flex-wrap gap-4 mb-4 items-center">
+                            <div class="flex flex-wrap gap-4 mb-4 items-end">
                                 <div class="w-full md:w-80">
                                     <input type="text" id="orderSummarySearchInput" placeholder="搜索订单号、客户、产品..." class="form-input">
                                 </div>
-                                <select id="orderSummaryStatusFilter" class="form-input w-40">
-                                    <option value="all">全部状态</option>
-                                    <option value="doing">进行中</option>
-                                    <option value="done">已完成</option>
-                                </select>
-                                <select id="orderSummaryInvoiceFilter" class="form-input w-40">
-                                    <option value="all">全部开票状态</option>
-                                    <option value="none">未开票</option>
-                                    <option value="invoiced">已开票</option>
-                                </select>
-                                <select id="orderSummaryPaymentFilter" class="form-input w-40">
-                                    <option value="all">全部付款状态</option>
-                                    <option value="unpaid">未付款</option>
-                                    <option value="partial">部分付款</option>
-                                    <option value="paid">已付清</option>
-                                </select>
+                                <div class="flex items-end gap-3 flex-nowrap">
+                                    <div>
+                                        <label class="block text-xs text-gray-500 mb-1" for="orderSummaryStatusFilter">生产</label>
+                                        <select id="orderSummaryStatusFilter" class="form-input w-40">
+                                            <option value="all">全部状态</option>
+                                            <option value="doing">进行中</option>
+                                            <option value="done">已完成</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs text-gray-500 mb-1" for="orderSummaryInvoiceFilter">开票</label>
+                                        <select id="orderSummaryInvoiceFilter" class="form-input w-40">
+                                            <option value="all">全部开票状态</option>
+                                            <option value="none">未开票</option>
+                                            <option value="invoiced">已开票</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs text-gray-500 mb-1" for="orderSummaryPaymentFilter">付款</label>
+                                        <select id="orderSummaryPaymentFilter" class="form-input w-40">
+                                            <option value="all">全部付款状态</option>
+                                            <option value="unpaid">未付款</option>
+                                            <option value="partial">部分付款</option>
+                                            <option value="paid">已付清</option>
+                                        </select>
+                                    </div>
+                                </div>
                                 <span class="text-sm text-gray-500 order-summary-count" id="orderSummaryCount"></span>
                             </div>
                             <div class="overflow-x-auto">
@@ -4705,6 +4716,38 @@
             const invoicePaymentStats = getInvoicePaymentOrderStats();
             const deliveries = (tableConfigs.deliveries && tableConfigs.deliveries.originalData) || [];
 
+            // 生成前先提示勾选订单的开票与付款状态，便于用户核对
+            const statusLines = [];
+            const seenOrderForTip = new Set();
+            rowKeys.forEach(key => {
+                const row = rowMap.get(key);
+                if (!row || seenOrderForTip.has(row.orderNumber)) return;
+                seenOrderForTip.add(row.orderNumber);
+                const ps = invoicePaymentStats.get(row.orderNumber) || { invoiced: 0, paid: 0 };
+                const invoiced = Number(ps.invoiced) || 0;
+                const paid = Number(ps.paid) || 0;
+                const unpaid = Math.max(invoiced - paid, 0);
+                statusLines.push(
+                    row.displayOrderNumber + '　' +
+                    '开票：' + getInvoicePaymentStatus(invoiced, paid) +
+                    '（开票 ' + formatNumber(invoiced, 2) +
+                    ' / 已付 ' + formatNumber(paid, 2) +
+                    ' / 未付 ' + formatNumber(unpaid, 2) + '）'
+                );
+            });
+            if (statusLines.length) {
+                const MAX_TIP_LINES = 12;
+                const shownLines = statusLines.slice(0, MAX_TIP_LINES).join('\n');
+                const moreTip = statusLines.length > MAX_TIP_LINES
+                    ? '\n…… 另有 ' + (statusLines.length - MAX_TIP_LINES) + ' 个订单'
+                    : '';
+                const confirmed = window.confirm(
+                    '即将生成对账单，以下订单的开票与付款状态：\n\n' +
+                    shownLines + moreTip + '\n\n确认继续生成吗？'
+                );
+                if (!confirmed) return;
+            }
+
             const now = new Date();
             const pad = n => String(n).padStart(2, '0');
             const generatedAt = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
@@ -4757,9 +4800,20 @@
                     ['开票付款状态', payment ? esc(getInvoicePaymentStatus(payment.invoiced, payment.paid)) : '—']
                 ];
 
-                const summaryHtml = summaryRows
-                    .map(([label, value]) => `<tr><th>${label}</th><td>${value}</td></tr>`)
-                    .join('');
+                // 汇总信息：四列排版（标题/内容/标题/内容），每行两项，节省纸张
+                const summaryHtml = [];
+                for (let si = 0; si < summaryRows.length; si += 2) {
+                    const left = summaryRows[si];
+                    const right = summaryRows[si + 1];
+                    summaryHtml.push(
+                        '<tr><th>' + left[0] + '</th><td>' + left[1] + '</td>' +
+                        (right
+                            ? '<th>' + right[0] + '</th><td>' + right[1] + '</td>'
+                            : '<td colspan="2"></td>') +
+                        '</tr>'
+                    );
+                }
+                const summaryHtmlStr = summaryHtml.join('');
 
                 // 只展示该产品对应的收发货流水
                 const flowRecords = deliveries
@@ -4788,7 +4842,7 @@
 
                 return '<section class="statement">' +
                     `<h2>订单号：${esc(row.displayOrderNumber)}　产品名称：${esc(row.productName)}</h2>` +
-                    '<table class="summary-table">' + summaryHtml + '</table>' +
+                    '<table class="summary-table">' + summaryHtmlStr + '</table>' +
                     '<div class="flow-title">收发货流水</div>' +
                     '<table class="flow-table">' +
                     '<thead><tr>' +
@@ -4820,8 +4874,9 @@
                 'table { width: 100%; border-collapse: collapse; }\n' +
                 'th, td { border: 1px solid #888; padding: 4px 6px; font-size: 12px; line-height: 1.5; }\n' +
                 'th { background: #f2f2f2; font-weight: 600; }\n' +
-                '.summary-table th { width: 16%; text-align: left; background: #f7f7f7; white-space: nowrap; }\n' +
-                '.summary-table td { width: 34%; text-align: left; word-break: break-all; }\n' +
+                '.summary-table th { width: 14%; text-align: left; background: #f7f7f7; white-space: nowrap; }\n' +
+                '.summary-table td { width: 36%; text-align: left; word-break: break-all; }\n' +
+                '.summary-table th, .summary-table td { padding: 3px 5px; line-height: 1.35; }\n' +
                 '.flow-title { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }\n' +
                 '.flow-table th, .flow-table td { text-align: center; }\n' +
                 '.flow-table td:nth-child(3), .flow-table td:nth-child(4), .flow-table td:nth-child(5), .flow-table td:nth-child(11) { text-align: left; }\n' +
