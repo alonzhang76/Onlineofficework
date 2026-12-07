@@ -16,7 +16,7 @@
       'laborTaxRate|*', 'personnelFixedValue|*'
     ];
   </script>
-  <script src="../cloudbase-sync.js?v=20261203a"></script>
+  <script src="../cloudbase-sync.js?v=20261207a"></script>
   <title>工资表填写系统</title>
   <!-- Tailwind CSS v3 -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -6049,6 +6049,7 @@
 
     var subtle = window.crypto.subtle;
     var VAULT_KEY = 'salary_vault_v1';      // 云端同步的唯一键（密文）
+    var LAST_CHANGE_KEY = '__salary_plain_changed_at__'; // 明文最后修改时间（仅本机）
     var PWD_STORE = '__salary_vault_pwd__'; // sessionStorage 会话口令
     var PBKDF2_ITER = 200000;
     var TAX_PREFIX = 'laborTaxRate|';
@@ -6111,6 +6112,7 @@
       }
       bundle.__tax = tax;
       bundle.__fixedValues = fixedValues;
+      bundle.__savedAt = Number(localStorage.getItem(LAST_CHANGE_KEY) || 0);
       return bundle;
     }
 
@@ -6357,6 +6359,13 @@
           try { lastBundleSig = JSON.stringify(collectBundle()); } catch (e) {}
           return;
         }
+        // 本机明文比云端保险库更新时，忽略较旧远端，并尽快把本地版本加密推送
+        var localChangedAt = Number(localStorage.getItem(LAST_CHANGE_KEY) || 0);
+        var bundleSavedAt = Number((res.bundle && res.bundle.__savedAt) || 0);
+        if (localChangedAt > bundleSavedAt) {
+          scheduleRebuild();
+          return;
+        }
         applyBundle(res.bundle);
         currentKey = res.key;
         currentSaltB64 = vault.salt;
@@ -6374,19 +6383,30 @@
       if (keys.indexOf(VAULT_KEY) >= 0) handleRemoteVault();
     });
 
+    // 页面即将离开时尽量立刻重建一次保险库，缩小"编辑后马上刷新"的时间窗口
+    window.addEventListener('pagehide', function () {
+      if (!unlocked) return;
+      try { rebuildNow(); } catch (e) {}
+    });
+
     // ---------- 本地写入观察 ----------
     function installWrappers() {
       if (wrappersInstalled) return;
       wrappersInstalled = true;
       var origSet = localStorage.setItem.bind(localStorage);
       var origRemove = localStorage.removeItem.bind(localStorage);
+      // 记录明文最后修改时间：刷新时若保险库还没重建完，用它判断本地明文更新，避免被旧密文覆盖
+      var markChanged = function () {
+        if (applyingRemote) return;
+        try { origSet(LAST_CHANGE_KEY, String(Date.now())); } catch (e) {}
+      };
       localStorage.setItem = function (key, value) {
         origSet(key, value);
-        if (isWatchedKey(key)) scheduleRebuild();
+        if (isWatchedKey(key)) { markChanged(); scheduleRebuild(); }
       };
       localStorage.removeItem = function (key) {
         origRemove(key);
-        if (isWatchedKey(key)) scheduleRebuild();
+        if (isWatchedKey(key)) { markChanged(); scheduleRebuild(); }
       };
       // 明细表标签页写入税率 → 本页收到 storage 事件
       window.addEventListener('storage', function (e) {
@@ -6396,7 +6416,12 @@
 
     // ---------- 解锁 / 新建 ----------
     function applyUnlocked(vault, res) {
-      applyBundle(res.bundle);
+      // 本地明文若比保险库更新（编辑后马上刷新、防抖重建还没完成），必须保留本地明文，
+      // 否则会被旧密文里的数据覆盖，表现为"刷新后记录又变回修改前"。
+      var localChangedAt = Number(localStorage.getItem(LAST_CHANGE_KEY) || 0);
+      var bundleSavedAt = Number((res.bundle && res.bundle.__savedAt) || 0);
+      var keepLocal = localChangedAt > bundleSavedAt;
+      if (!keepLocal) applyBundle(res.bundle);
       currentKey = res.key;
       currentSaltB64 = vault.salt;
       unlocked = true;
@@ -6410,7 +6435,7 @@
       rebuildNow(); // 保证本地改动一定加密入云（无变化则空操作）
       // 无条件推送一次：即使密文无变化（rebuildNow 空操作），也可能是本机保险库
       // 从未上云（云端行缺失），小程序因此一直提示「请先解锁桌面端」。
-      scheduleCloudPush(1500);
+      scheduleCloudPush(keepLocal ? 300 : 1500);
     }
 
     function unlockExisting(pwd) {

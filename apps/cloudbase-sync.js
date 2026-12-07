@@ -371,7 +371,11 @@
     } catch (e) { return false; }
   }
   function effectiveLocalVersion(origKey) {
-    if (isLocalEffectivelyEmpty(origKey)) return 0;
+    // 仅对装柜档案启用"本地为空/只剩墓碑视为版本 0"，
+    // 避免影响其它应用的正常版本比较逻辑。
+    if (origKey === 'container_loading_records_v1') {
+      return isLocalEffectivelyEmpty(origKey) ? 0 : (localVersions[origKey] || 0);
+    }
     return localVersions[origKey] || 0;
   }
 

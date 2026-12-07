@@ -5129,6 +5129,10 @@
 
             // 初始化当前数据为原始数据
             config.data = [...config.originalData];
+            // 已有搜索条件时保留筛选结果（编辑/云端刷新后仍停留在搜索结果页）
+            if (config.currentFilters) {
+                config.data = config.data.filter(item => itemMatchesFilters(tableName, item, config.currentFilters));
+            }
             
             // 如果是订单、收发货或开票付款表格，动态更新客户下拉框选项
             if (tableName === 'orders') {
@@ -8393,8 +8397,11 @@
                         console.warn('[电镀管理] 收发货上传云端失败:', cloudError);
                     }
                     
-                    // 重新渲染表格
+                    // 重新渲染表格（保留当前搜索条件，编辑后仍停留在搜索结果列表）
                     applyDefaultSort('deliveries');
+                    if (deliveriesConfig.currentFilters) {
+                        applyFiltersToCurrentData('deliveries');
+                    }
                     renderTable('deliveries');
                     
                     // 自动计算并更新订单管理表格中的滞留数量
