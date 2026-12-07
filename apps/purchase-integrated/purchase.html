@@ -469,12 +469,85 @@ function clearOrders() {
   toast('已清空 ' + list.length + ' 份采购合同', 'ok');
   renderPage();
 }
+/* ---------- 产品名称/规格联想（来源：采购管理中已有的合同明细） ---------- */
+let poProductIndex = null; // name小写 -> { name, map: spec小写 -> {spec, unit, unitPrice, ts} }
+let poNameList = [];
+let prRowSeq = 0;
+
+function buildProductIndex() {
+  const idx = new Map();
+  const add = (name, spec, unit, unitPrice, ts) => {
+    name = String(name || '').trim();
+    if (!name) return;
+    const nk = name.toLowerCase();
+    let entry = idx.get(nk);
+    if (!entry) { entry = { name: name, map: new Map() }; idx.set(nk, entry); }
+    const sk = String(spec || '').trim().toLowerCase();
+    const price = (unitPrice === '' || unitPrice == null || !isFinite(+unitPrice)) ? null : +unitPrice;
+    const prev = entry.map.get(sk);
+    // 同一产品+规格出现多次时，取最近一份合同里的单价
+    if (!prev || (ts || 0) >= (prev.ts || 0)) {
+      entry.map.set(sk, { spec: String(spec || '').trim(), unit: unit || '', unitPrice: price, ts: ts || 0 });
+    }
+  };
+  (Data.all('orders') || []).forEach(o => {
+    const ts = Date.parse(o.createdAt || o.orderDate || '') || 0;
+    (o.products || []).forEach(p => add(p.name, p.spec, p.unit, p.unitPrice, ts));
+  });
+  // 产品主数据（若已维护）：兼容不同字段命名
+  (DB.get('products', []) || []).forEach(p => {
+    add(p.name || p.productName, p.spec || p.specification, p.unit, p.unitPrice != null ? p.unitPrice : p.price, 0);
+  });
+  poNameList = [...idx.values()].map(v => v.name).sort((a, b) => a.localeCompare(b, 'zh'));
+  return idx;
+}
+function ensureProductIndex() {
+  if (!poProductIndex) poProductIndex = buildProductIndex();
+  return poProductIndex;
+}
+function specsOfName(name) {
+  const hit = ensureProductIndex().get(String(name || '').trim().toLowerCase());
+  if (!hit) return [];
+  return [...new Set([...hit.map.values()].map(s => s.spec).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'zh'));
+}
+function allSpecs() {
+  const set = new Set();
+  ensureProductIndex().forEach(e => e.map.forEach(s => { if (s.spec) set.add(s.spec); }));
+  return [...set].sort((a, b) => a.localeCompare(b, 'zh'));
+}
+function lookupProduct(name, spec) {
+  const hit = ensureProductIndex().get(String(name || '').trim().toLowerCase());
+  if (!hit) return null;
+  return hit.map.get(String(spec || '').trim().toLowerCase()) || null;
+}
+function lookupBySpec(spec) {
+  const key = String(spec || '').trim().toLowerCase();
+  if (!key) return [];
+  const out = [];
+  ensureProductIndex().forEach(e => {
+    const h = e.map.get(key);
+    if (h) out.push(Object.assign({ name: e.name }, h));
+  });
+  return out;
+}
+function productNameOptionsHTML() {
+  ensureProductIndex();
+  return poNameList.map(n => '<option value="' + esc(n) + '">').join('');
+}
+function specOptionsHTML(name) {
+  const list = specsOfName(name);
+  return (list.length ? list : allSpecs()).map(s => '<option value="' + esc(s) + '">').join('');
+}
+
 function productRowHTML(p) {
   p = p || { name: '', spec: '', unit: '', unitPrice: '', quantity: '', category: '', remark: '' };
   const units = DB.get('units', DEFAULT_UNITS);
+  const specListId = 'poSpecList' + (++prRowSeq);
   return '<div class="product-row">' +
-    '<input class="pr-name" placeholder="产品名称" value="' + esc(p.name) + '">' +
-    '<input class="pr-spec" placeholder="规格型号" value="' + esc(p.spec || '') + '">' +
+    '<input class="pr-name" list="poNameList" placeholder="产品名称（输入可搜索）" value="' + esc(p.name) + '">' +
+    '<input class="pr-spec" list="' + specListId + '" placeholder="规格型号（输入可搜索）" value="' + esc(p.spec || '') + '">' +
+    '<datalist id="' + specListId + '">' + specOptionsHTML(p.name) + '</datalist>' +
     '<select class="pr-unit">' + '<option value="">单位</option>' + units.map(u => '<option' + (u === p.unit ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select>' +
     '<input class="pr-price num" type="number" step="0.01" min="0" placeholder="单价" value="' + (p.unitPrice || '') + '">' +
     '<input class="pr-qty num" type="number" step="1" min="0" placeholder="数量" value="' + (p.quantity || '') + '">' +
@@ -499,6 +572,7 @@ function copyOrder() {
 }
 function orderForm(o, isCopy) {
   // isCopy：复制模式 —— 预填源合同内容，自动生成新合同号，保存时创建为新记录（不覆盖源合同）
+  poProductIndex = null; // 每次打开表单重建联想索引，纳入最新合同明细
   const isEdit = !!o && !isCopy;
   const gen = isEdit ? null : peekNo('HT-'); // 预生成合同号（保存成功时才消耗序号）
   openModal('<h3>' + (isEdit || isCopy ? '编辑采购合同' : '新建采购合同') + '</h3><form id="poForm">' +
@@ -512,13 +586,18 @@ function orderForm(o, isCopy) {
     '<div class="po-divider"></div>' +
     '<div style="margin:0 0 8px;display:flex;align-items:center;gap:10px"><label style="margin:0">产品明细</label><button type="button" class="btn btn-outline btn-sm" id="poAddRow">＋ 添加产品</button><button type="button" class="btn btn-outline btn-sm btn-packcalc" id="poPackCalc">包装计算器</button></div>' +
     '<div id="poRows">' + ((isEdit || isCopy) && o.products && o.products.length ? o.products.map(productRowHTML).join('') : productRowHTML()) + '</div>' +
+    '<datalist id="poNameList">' + productNameOptionsHTML() + '</datalist>' +
     '<datalist id="catList">' + DEFAULT_CATEGORIES.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>' +
     '<div class="form-grid" style="margin-top:10px;grid-template-columns:repeat(3,1fr)">' +
     '<div><label class="req">总金额（含税）</label><input id="poTotal" class="po-ro" type="number" step="0.01" min="0" readonly value="' + (o ? o.totalAmount : '') + '" placeholder="自动汇总"></div>' +
     '<div><label>公司主体</label><select id="poCompany">' + DB.get('companies', []).map(c => '<option value="' + esc(c.code) + '"' + (c.code === (o ? (o.company || curCo()) : curCo()) ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></div>' +
     '<div style="grid-column:1/-1"><label>备注</label><input id="poRemark" value="' + esc(o ? (o.remark || '') : '') + '"></div></div>' +
     '<div class="modal-foot"><button type="button" class="btn btn-outline" onclick="closeModal()">取消</button><button class="btn btn-primary">保存合同</button></div></form>', 'wide');
-  $('#poAddRow').addEventListener('click', () => { $('#poRows').insertAdjacentHTML('beforeend', productRowHTML()); bindPoRow(); });
+  $('#poAddRow').addEventListener('click', () => {
+    const rowsBox = $('#poRows');
+    rowsBox.insertAdjacentHTML('beforeend', productRowHTML());
+    bindPoRow(rowsBox.lastElementChild); // 只绑定新增行，避免旧行重复绑定事件
+  });
   $('#poPackCalc').addEventListener('click', () => { window.open('ply%20box.html?v=20260930a', '_blank'); }); // 独立新标签页打开包装计算器
   $$('#modalBox .product-row').forEach(r => bindPoRow(r));
   updatePoTotal(); // 初始汇总：编辑时按明细重算，新建时显示 0.00
@@ -526,6 +605,59 @@ function orderForm(o, isCopy) {
     (r ? [r] : $$('#modalBox .product-row')).forEach(row => {
       row.querySelector('.pr-price').addEventListener('input', updatePoTotal);
       row.querySelector('.pr-qty').addEventListener('input', updatePoTotal);
+
+      // ===== 产品名称 / 规格型号联想（来源：采购管理中已有的合同明细） =====
+      const nameEl = row.querySelector('.pr-name');
+      const specEl = row.querySelector('.pr-spec');
+      const priceEl = row.querySelector('.pr-price');
+      const unitEl = row.querySelector('.pr-unit');
+      const specListEl = row.querySelector('#' + specEl.getAttribute('list'));
+      const refreshSpecs = () => {
+        const name = nameEl.value.trim();
+        const nameHit = !!ensureProductIndex().get(name.toLowerCase());
+        const specs = nameHit ? specsOfName(name) : allSpecs();
+        if (specListEl) specListEl.innerHTML = specs.map(s => '<option value="' + esc(s) + '">').join('');
+        return specs;
+      };
+      const applyMatchedPrice = () => {
+        const hit = lookupProduct(nameEl.value, specEl.value);
+        if (!hit) return;
+        if (hit.unitPrice != null && isFinite(hit.unitPrice)) priceEl.value = hit.unitPrice;
+        if (hit.unit && !unitEl.value) unitEl.value = hit.unit;
+        updatePoTotal();
+      };
+      nameEl.addEventListener('input', refreshSpecs);
+      nameEl.addEventListener('change', () => {
+        const name = nameEl.value.trim();
+        const nameHit = !!ensureProductIndex().get(name.toLowerCase());
+        const specs = refreshSpecs();
+        if (nameHit) {
+          // 换产品后若原规格不属于新产品，清空规格与单价，避免带出错误单价
+          const cur = specEl.value.trim().toLowerCase();
+          if (cur && !specs.some(s => s.toLowerCase() === cur)) {
+            specEl.value = '';
+            priceEl.value = '';
+          }
+          // 该产品只有唯一规格时直接带出
+          if (!specEl.value && specs.length === 1) specEl.value = specs[0];
+        }
+        applyMatchedPrice();
+      });
+      specEl.addEventListener('input', applyMatchedPrice);
+      specEl.addEventListener('change', () => {
+        applyMatchedPrice();
+        // 未填产品名称时，若规格在已有记录中只对应一个产品，自动补全产品名称
+        if (!nameEl.value.trim()) {
+          const cands = lookupBySpec(specEl.value);
+          if (cands.length === 1) {
+            nameEl.value = cands[0].name;
+            refreshSpecs();
+            applyMatchedPrice();
+          }
+        }
+      });
+      refreshSpecs();
+
       // 粘贴"规格型号"时读取包装计算器载荷（pis_plyPaste），自动带出单位"只"与四舍五入单价
       row.querySelector('.pr-spec').addEventListener('paste', () => {
         setTimeout(() => {

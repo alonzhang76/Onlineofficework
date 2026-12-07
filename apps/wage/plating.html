@@ -5237,23 +5237,13 @@
                 // 找到当前数据项在originalData中的真实索引
                 let originalIndex = -1;
                 if (tableName === 'deliveries') {
-                    // 对于收发货表格，通过比较关键字段来找到真实索引
-                    // 使用类型、日期和订单号作为唯一标识
-                    const type = cells[0];
-                    const date = cells[1];
-                    const orderNumber = cells[2];
-                    
-                    originalIndex = config.originalData.findIndex(origItem => {
-                        const origCells = origItem.cells;
-                        return origCells && origCells.length >= 3 && 
-                               origCells[0] === type && 
-                               origCells[1] === date && 
-                               origCells[2] === orderNumber;
-                    });
-                    
+                    // 优先按对象引用定位真实行号：同一天同一订单可能有多条收发货记录，
+                    // 只用"类型+日期+订单号"会全部命中第一条，导致编辑/删除作用在错误行上，
+                    // 看起来就像"编辑后生成了新记录"。
+                    originalIndex = config.originalData.indexOf(item);
                     if (originalIndex === -1) {
-                        // 如果找不到，尝试使用完整的cells数组比较
-                        originalIndex = config.originalData.findIndex(origItem => 
+                        // 回退：用完整 cells 比较，避免重复记录误命中
+                        originalIndex = config.originalData.findIndex(origItem =>
                             JSON.stringify(origItem.cells) === JSON.stringify(item.cells)
                         );
                     }
