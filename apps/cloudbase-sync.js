@@ -703,6 +703,9 @@
   // ===== 拉取全量数据到缓存 =====
   // 处理云端行数据：去重 → LWW → 写入缓存。供 loadAllFromCloud 和 refreshFromCloud 共用。
   function processCloudRows(rows) {
+    // 多标签页/多窗口共用同一 localStorage：每次处理云端数据前重新读取版本号，
+    // 否则另一个标签页刚新增的记录会被本标签页用旧版本号判断成"更旧"而覆盖掉。
+    loadLocalVersions();
     // === 诊断日志：processCloudRows 被调用 ===
     console.warn('[CloudbaseSync] 🔍 processCloudRows 被调用, rows=' + (rows ? rows.length : 0) +
       ' paused=' + isCloudWritePaused() + ' importProtected=' + isImportProtected() +
@@ -786,6 +789,9 @@
       // ===== LWW 版本比较：本地版本号 vs 云端 updated_at，取较新者 =====
       var cloudTime = 0, localTime = effectiveLocalVersion(origKey);
       try { cloudTime = new Date(row.updated_at).getTime(); } catch (e) {}
+      // 云端时间戳来自上传端电脑时钟；若明显在未来（时钟偏快），按当前时间处理，
+      // 避免一条"未来时间"的旧数据永远压过本机的新编辑。
+      if (cloudTime > Date.now() + 5 * 60 * 1000) cloudTime = Date.now();
       // 本地比云端新 → 保留本地，不用云端覆盖
       if (localTime > cloudTime) {
         var lv = nativeGet(toLocalKey(origKey));
@@ -1709,7 +1715,14 @@
       // 这样避免了编辑过程中本地/云端互相覆盖的问题。
       // 空值保护：首次写入空值（如新设备初始化）不更新版本号，避免空库覆盖云端。
       if (!shouldSkip(key) && !(_newIsEmpty && !_prevHadData)) {
-        localVersions[key] = Date.now();
+        // 防止电脑时钟偏慢：本地新编辑必须比"已经见过的云端时间"更新，
+        // 否则刷新时会被云端的旧数据覆盖（表现为新增记录刷新后消失）。
+        var baseVer = Date.now();
+        try {
+          var knownCloud = cacheTs[key] ? new Date(cacheTs[key]).getTime() : 0;
+          if (knownCloud && baseVer <= knownCloud) baseVer = knownCloud + 1;
+        } catch (e) {}
+        localVersions[key] = baseVer;
         saveLocalVersions();
       }
       return;

@@ -1094,6 +1094,17 @@
                                     <option value="doing">进行中</option>
                                     <option value="done">已完成</option>
                                 </select>
+                                <select id="orderSummaryInvoiceFilter" class="form-input w-40">
+                                    <option value="all">全部开票状态</option>
+                                    <option value="none">未开票</option>
+                                    <option value="invoiced">已开票</option>
+                                </select>
+                                <select id="orderSummaryPaymentFilter" class="form-input w-40">
+                                    <option value="all">全部付款状态</option>
+                                    <option value="unpaid">未付款</option>
+                                    <option value="partial">部分付款</option>
+                                    <option value="paid">已付清</option>
+                                </select>
                                 <span class="text-sm text-gray-500 order-summary-count" id="orderSummaryCount"></span>
                             </div>
                             <div class="overflow-x-auto">
@@ -3512,7 +3523,9 @@
                 currentPage: 1,
                 totalPages: 1,
                 keyword: '',
-                statusFilter: 'all'
+                statusFilter: 'all',
+                invoiceFilter: 'all',
+                paymentFilter: 'all'
             }
         };
 
@@ -4373,6 +4386,22 @@
             const statusFilter = osConfig.statusFilter || 'all';
             if (statusFilter === 'done') allRows = allRows.filter(row => row.done);
             else if (statusFilter === 'doing') allRows = allRows.filter(row => !row.done);
+            // 1.2 开票状态 / 付款状态过滤（与生产状态组合生效，默认全部）
+            const invoiceFilter = osConfig.invoiceFilter || 'all';
+            const paymentFilter = osConfig.paymentFilter || 'all';
+            if (invoiceFilter !== 'all' || paymentFilter !== 'all') {
+                allRows = allRows.filter(row => {
+                    const ps = invoicePaymentStats.get(row.orderNumber) || { invoiced: 0, paid: 0 };
+                    const invoiced = Number(ps.invoiced) || 0;
+                    const paid = Number(ps.paid) || 0;
+                    if (invoiceFilter === 'none' && invoiced > 0) return false;
+                    if (invoiceFilter === 'invoiced' && invoiced <= 0) return false;
+                    if (paymentFilter === 'unpaid' && paid > 0) return false;
+                    if (paymentFilter === 'partial' && !(paid > 0 && !(invoiced > 0 && paid >= invoiced))) return false;
+                    if (paymentFilter === 'paid' && !(invoiced > 0 && paid >= invoiced)) return false;
+                    return true;
+                });
+            }
             const rowMap = new Map(allRows.map(row => [row.key, row]));
             const orderNums = allRows.map(row => row.key);
             // 搜索结果中同一订单号的首行承载整单财务信息
@@ -7345,6 +7374,24 @@
             if (orderSummaryStatusFilter) {
                 orderSummaryStatusFilter.addEventListener('change', function() {
                     tableConfigs.orderSummary.statusFilter = this.value || 'all';
+                    tableConfigs.orderSummary.currentPage = 1;
+                    renderOrderSummary();
+                });
+            }
+
+            // 订单汇总：开票状态 / 付款状态过滤（与生产状态组合）
+            const orderSummaryInvoiceFilter = document.getElementById('orderSummaryInvoiceFilter');
+            if (orderSummaryInvoiceFilter) {
+                orderSummaryInvoiceFilter.addEventListener('change', function() {
+                    tableConfigs.orderSummary.invoiceFilter = this.value || 'all';
+                    tableConfigs.orderSummary.currentPage = 1;
+                    renderOrderSummary();
+                });
+            }
+            const orderSummaryPaymentFilter = document.getElementById('orderSummaryPaymentFilter');
+            if (orderSummaryPaymentFilter) {
+                orderSummaryPaymentFilter.addEventListener('change', function() {
+                    tableConfigs.orderSummary.paymentFilter = this.value || 'all';
                     tableConfigs.orderSummary.currentPage = 1;
                     renderOrderSummary();
                 });
