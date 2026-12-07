@@ -74,7 +74,9 @@
         // 本页会写入的业务键（只同步这些，避免把其它应用的同名键带上云端）
         var CLOUD_KEYS = [
             'deliveriesData', 'ordersData', 'orders', 'orderSettlementData',
-            'dyf_invoices', 'dyf_payments', 'plating_customers', 'plating_products', 'customers'
+            'dyf_invoices', 'dyf_payments', 'plating_customers', 'plating_products', 'customers',
+            // 删除台账：记录被删除记录的签名，供上传时过滤，避免"并集合并"把刚删的记录复活
+            'plating_deleted_records_v1'
         ];
 
         // 按 key 单独上传：只覆盖当前键，避免 pushAll 用尚未同步的旧缓存覆盖其它数据
@@ -104,6 +106,74 @@
             return out;
         }
 
+        // ===== 删除台账 =====
+        // 数组型台账上传时会与云端做"并集"，这会让刚删除的记录从云端又被并回来。
+        // 因此删除时记录该记录的签名（与小程序端一致的 cells 签名），上传和读取时
+        // 一律过滤掉已删除的签名；用户重新新增/保存同一条记录时再把签名移除。
+        var DELETED_LEDGER_KEY = 'plating_deleted_records_v1';
+        function recordSig(item) {
+            try {
+                if (item && Array.isArray(item.cells)) return 'c:' + JSON.stringify(item.cells);
+                return 'o:' + JSON.stringify(item);
+            } catch (e) { return '?'; }
+        }
+        function readDeletedLedger() {
+            // 优先取 CloudbaseStore 缓存（含云端刷新下来的他端删除），再回退本地存储
+            try {
+                if (window.CloudbaseStore && typeof CloudbaseStore.get === 'function') {
+                    var cached = CloudbaseStore.get(DELETED_LEDGER_KEY);
+                    if (cached && typeof cached === 'object' && !Array.isArray(cached)) return cached;
+                }
+            } catch (e) {}
+            try {
+                var raw = _origLS.getItem(DELETED_LEDGER_KEY);
+                var obj = raw ? JSON.parse(raw) : {};
+                return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+            } catch (e) { return {}; }
+        }
+        function writeDeletedLedger(ledger) {
+            var json = JSON.stringify(ledger);
+            try { _origLS.setItem(DELETED_LEDGER_KEY, json); } catch (e) {}
+            try { if (window.CloudbaseStore) CloudbaseStore.set(DELETED_LEDGER_KEY, ledger); } catch (e) {}
+        }
+        function filterDeletedRecords(arr, ledger) {
+            if (!Array.isArray(arr)) return arr;
+            ledger = ledger || readDeletedLedger();
+            return arr.filter(function (item) { return !ledger[recordSig(item)]; });
+        }
+        // 用户删除记录时调用：登记签名并同步到云端，其它设备也会遵守
+        function markDeletedRecords(items) {
+            var list = Array.isArray(items) ? items : [items];
+            var ledger = readDeletedLedger();
+            var now = Date.now();
+            var changed = false;
+            list.forEach(function (item) {
+                if (!item) return;
+                var sig = recordSig(item);
+                if (sig && !ledger[sig]) { ledger[sig] = now; changed = true; }
+            });
+            if (changed) {
+                writeDeletedLedger(ledger);
+                scheduleKeyUpload(DELETED_LEDGER_KEY, ledger);
+            }
+        }
+        // 用户重新新增/保存记录时调用：移除签名，避免新记录被当成已删除过滤掉
+        function unmarkDeletedRecords(items) {
+            var list = Array.isArray(items) ? items : [items];
+            var ledger = readDeletedLedger();
+            var changed = false;
+            list.forEach(function (item) {
+                var sig = item ? recordSig(item) : '';
+                if (sig && ledger[sig]) { delete ledger[sig]; changed = true; }
+            });
+            if (changed) {
+                writeDeletedLedger(ledger);
+                scheduleKeyUpload(DELETED_LEDGER_KEY, ledger);
+            }
+        }
+        window.platingMarkDeleted = markDeletedRecords;
+        window.platingUnmarkDeleted = unmarkDeletedRecords;
+
         async function uploadKeyToCloud(key, value) {
             if (typeof window.CloudbaseWhenReady === 'function') {
                 await withTimeout(window.CloudbaseWhenReady(), 10000, '云端登录超时');
@@ -111,20 +181,65 @@
             var sb = window.supabase;
             if (!sb || typeof sb.from !== 'function') throw new Error('同步层未就绪');
             var payload = value;
-            // 数组型台账：先读云端当前值做并集，防止本机旧快照覆盖其它端刚新增的记录
-            if (Array.isArray(value)) {
+            // 删除台账本身：先与云端合并，避免多端同时删除时互相覆盖
+            if (key === DELETED_LEDGER_KEY) {
+                var ledgerSelf = (value && typeof value === 'object' && !Array.isArray(value)) ? value : {};
+                try {
+                    var lr = await withTimeout(
+                        sb.from('app_data_store').select('store_key,payload,updated_at').eq('id', DELETED_LEDGER_KEY),
+                        10000, '云端读取超时');
+                    var lrows = (lr && (lr.data || lr.rows)) || [];
+                    if (lr && !lr.error && lrows[0] && lrows[0].payload && typeof lrows[0].payload === 'object' && !Array.isArray(lrows[0].payload)) {
+                        var mergedSelf = {};
+                        Object.keys(lrows[0].payload).forEach(function (k) { mergedSelf[k] = lrows[0].payload[k]; });
+                        Object.keys(ledgerSelf).forEach(function (k) { mergedSelf[k] = ledgerSelf[k]; });
+                        payload = mergedSelf;
+                        writeDeletedLedger(mergedSelf);
+                    }
+                } catch (e) { /* 读不到云端就按原值上传 */ }
+            } else if (Array.isArray(value)) {
+                // 数组型台账：先合并云端删除台账，再过滤已删除记录，最后做并集
+                var ledger = readDeletedLedger();
+                try {
+                    var delRes = await withTimeout(
+                        sb.from('app_data_store').select('store_key,payload,updated_at').eq('id', DELETED_LEDGER_KEY),
+                        10000, '云端读取超时');
+                    var delRows = (delRes && (delRes.data || delRes.rows)) || [];
+                    if (delRes && !delRes.error && delRows[0] && delRows[0].payload &&
+                        typeof delRows[0].payload === 'object' && !Array.isArray(delRows[0].payload)) {
+                        var cloudLedger = delRows[0].payload;
+                        var mergedLedger = {};
+                        Object.keys(cloudLedger).forEach(function (k) { mergedLedger[k] = cloudLedger[k]; });
+                        Object.keys(ledger).forEach(function (k) { mergedLedger[k] = ledger[k]; });
+                        ledger = mergedLedger;
+                        writeDeletedLedger(ledger);
+                        // 云端台账缺少本机记录时补传，保证各端删除一致
+                        if (JSON.stringify(ledger) !== JSON.stringify(cloudLedger)) {
+                            (async function () {
+                                try {
+                                    await sb.from('app_data_store').upsert({
+                                        store_key: DELETED_LEDGER_KEY,
+                                        payload: ledger,
+                                        updated_at: new Date().toISOString()
+                                    }, { onConflict: 'store_key' });
+                                } catch (e) {}
+                            })();
+                        }
+                    }
+                } catch (e) { /* 读不到云端就按原值上传，不阻断保存 */ }
+                value = filterDeletedRecords(value, ledger);
                 try {
                     var cur = await withTimeout(
                         sb.from('app_data_store').select('store_key,payload,updated_at').eq('id', key),
                         10000, '云端读取超时');
                     var rows = (cur && (cur.data || cur.rows)) || [];
-                    if (!cur || !cur.error) {
-                        var row = (rows && rows[0]) || {};
-                        if (Array.isArray(row.payload)) {
-                            payload = _unionArrayRecords(value, row.payload);
-                        }
+                    var row = (rows && rows[0]) || {};
+                    if ((!cur || !cur.error) && Array.isArray(row.payload)) {
+                        payload = _unionArrayRecords(value, filterDeletedRecords(row.payload, ledger));
+                    } else {
+                        payload = value;
                     }
-                } catch (e) { /* 读不到云端就按原值上传，不阻断保存 */ }
+                } catch (e) { payload = value; }
             }
             var res = await withTimeout(sb.from('app_data_store').upsert({
                 store_key: key,
@@ -168,17 +283,28 @@
             if (localStorage.__cloudProxied) return;
 
             // 读：优先 CloudbaseStore 内存缓存 → localStorage 回退
+            // 数组型台账读取时过滤掉已删除记录，避免云端旧缓存把删掉的记录显示回来
             localStorage.getItem = function(key) {
                 if (_internalWrite) return _origLS.getItem(key);
                 _internalWrite = true;
                 try {
                     var v = CloudbaseStore.get(key);
-                    if (v !== undefined && v !== null) return JSON.stringify(v);
+                    if (v !== undefined && v !== null) {
+                        if (Array.isArray(v) && CLOUD_KEYS.indexOf(key) >= 0) v = filterDeletedRecords(v);
+                        return JSON.stringify(v);
+                    }
                 } catch (e) {
                 } finally {
                     _internalWrite = false;
                 }
-                return _origLS.getItem(key);
+                var raw = _origLS.getItem(key);
+                if (raw && CLOUD_KEYS.indexOf(key) >= 0) {
+                    try {
+                        var parsed = JSON.parse(raw);
+                        if (Array.isArray(parsed)) return JSON.stringify(filterDeletedRecords(parsed));
+                    } catch (e) {}
+                }
+                return raw;
             };
 
             // 写：同步写 CloudbaseStore 缓存 + 按 key 排队上传
@@ -2519,6 +2645,9 @@
                 // 添加到客户数组
                 customers.push(newCustomer);
                 
+                // 重新新增的记录不应被当成"已删除"过滤掉
+                if (typeof window.platingUnmarkDeleted === 'function') window.platingUnmarkDeleted(newCustomer);
+                
                 // 保存到localStorage
                 localStorage.setItem('customers', JSON.stringify(customers));
                 
@@ -2900,6 +3029,7 @@
                         
                         // 删除数据
                         if (rowIndex !== -1) {
+                            if (typeof window.platingMarkDeleted === 'function') window.platingMarkDeleted(customers[rowIndex]);
                             customers.splice(rowIndex, 1);
                             // 保存到localStorage
                             localStorage.setItem('customers', JSON.stringify(customers));
@@ -3007,6 +3137,9 @@
             // 确认清空
             if (confirm('确定要永久性删除所有客户记录吗？此操作不可恢复！')) {
                 // 清空数据
+                if (typeof window.platingMarkDeleted === 'function' && customers.length) {
+                    window.platingMarkDeleted(customers);
+                }
                 customers = [];
                 // 保存到localStorage
                 localStorage.setItem('customers', JSON.stringify(customers));
@@ -5475,6 +5608,7 @@
                 
                 if (confirm('确定要删除这张发票吗？')) {
                     const cloudId = invoice.cloudId;
+                    if (typeof window.platingMarkDeleted === 'function') window.platingMarkDeleted(invoice);
                     records.splice(index, 1);
                     saveInvoiceRecords(records);
                     syncInvoiceTableData();
@@ -5521,6 +5655,7 @@
 
                 if (confirm('确定要删除这条付款记录吗？')) {
                     const cloudId = payment.cloudId;
+                    if (typeof window.platingMarkDeleted === 'function') window.platingMarkDeleted(payment);
                     records.splice(index, 1);
                     savePaymentRecords(records);
                     syncPaymentTableData();
@@ -5851,6 +5986,10 @@
                             }
                             
                             if (rowIndex !== -1 && rowIndex < config.originalData.length) {
+                                // 登记删除签名，防止上传时"并集"把该记录从云端并回来
+                                if (typeof window.platingMarkDeleted === 'function') {
+                                    window.platingMarkDeleted(config.originalData[rowIndex]);
+                                }
                                 // 从数据中删除
                                 config.originalData.splice(rowIndex, 1);
                                 
@@ -8227,6 +8366,9 @@
                     }
                     
                     // 保存到localStorage（同时更新云端缓存）
+                    if (typeof window.platingUnmarkDeleted === 'function') {
+                        window.platingUnmarkDeleted(newRowData);
+                    }
                     localStorage.setItem('deliveriesData', JSON.stringify(deliveriesConfig.originalData));
 
                     // 立即上传云端，不再等 1.5 秒防抖，避免保存后马上刷新导致数据只在本地

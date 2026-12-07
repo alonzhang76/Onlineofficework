@@ -124,7 +124,9 @@ var WAGE_KEYS = [
   // 开票/付款（电镀管理开票付款模块，同步写 reimbursement-system 的同时本地台账）
   'dyf_invoices', 'dyf_payments',
   // 客户/产品数据（电镀管理独立维护的台账）
-  'plating_customers', 'plating_products'
+  'plating_customers', 'plating_products',
+  // 电镀管理删除台账：记录已删除记录的签名，上传并集时用于过滤，防止删除被云端旧数据复活
+  'plating_deleted_records_v1'
 ];
 // 当前应用云端键前缀：用于按应用过滤云端行/清理残留（wage 应用使用裸 wage_* 键）
 var APP_KEY_PREFIX = 'wage_';
