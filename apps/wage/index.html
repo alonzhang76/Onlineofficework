@@ -2479,7 +2479,14 @@ function renderQueryResults() {
   const start = (DB.currentPage - 1) * DB.pageSize;
   const pageData = data.slice(start, start + DB.pageSize);
 
+  const totalQty = data.reduce((s, r) => s + parseFloat(r.quantity || 0), 0);
+  const totalQtyText = Number(totalQty.toFixed(2)).toString();
+
   container.innerHTML = `
+    <div style="background:var(--success-light);border:1px solid #86efac;border-radius:6px;padding:8px 14px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span style="font-size:13px;color:var(--success-dark);font-weight:600;">合计数量：</span>
+      <span style="font-size:20px;font-weight:700;color:var(--success);">${totalQtyText}</span>
+    </div>
     <table class="data-table">
       <thead><tr>
         <th style="width:36px;"><input type="checkbox" id="checkAllQuery" onchange="toggleAllQueryCheckboxes(this)"></th>
