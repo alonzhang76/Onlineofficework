@@ -196,7 +196,9 @@
       'quotationCompanies', 'quotationProductFieldOptions',
       'calendarNotes',
       // 报关文件系统：成交条款自定义选项
-      'customs_terms_options'],
+      'customs_terms_options',
+      // 开票核算（agent.html 标签页）：整包状态 + 费用类型
+      'invoice_calc_v4', 'invoice_exp_types_v1'],
     wage: ['wage_records', 'wage_employees', 'wage_processes', 'wage_orders',
       'wage_adjustments', 'wage_calendarEvents', 'wage_calendarEventTypes',
       'wage_dropdownOptions'],

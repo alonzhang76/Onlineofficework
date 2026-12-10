@@ -5,7 +5,7 @@
     <script>window.AUTO_SCALE_WIDE_BASE=2048;window.AUTO_SCALE_WIDE_CAP=1.5;</script>
     <script src="../auto-scale.js?v=20260926a"></script>
 	<script>window.SUPABASE_APP_ID='wicketorders';</script>
-        <script src="../cloudbase-sync.js?v=20261207b"></script>
+        <script src="../cloudbase-sync.js?v=20261210a"></script>
         <script src="../cloudbase-admin.js?v=20261206b"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -1287,6 +1287,10 @@
                     <span class="mr-2">💳</span>
                     账务管理
                 </button>
+                <button class="nav-tab" data-tab="agent">
+                    <span class="mr-2">🧾</span>
+                    开票核算
+                </button>
                 <button class="nav-tab" data-tab="business">
                     <span class="mr-2">📈</span>
                     业务跟踪
@@ -1900,6 +1904,13 @@
             <div id="tradecodeTab" class="tab-content hidden">
                 <iframe id="tradecodeFrame" title="外贸知识速查"
                         data-src="tradecode.html?v=20261202a"
+                        style="width:100%;height:calc(100vh - 72px);min-height:560px;border:0;border-radius:12px;background:#fff;"></iframe>
+            </div>
+
+            <!-- 开票核算（独立页面 agent.html，复用父页面云同步；外贸代理订单实时汇入订单台账） -->
+            <div id="agentTab" class="tab-content hidden">
+                <iframe id="agentFrame" title="开票核算"
+                        data-src="agent.html?v=20261210a"
                         style="width:100%;height:calc(100vh - 72px);min-height:560px;border:0;border-radius:12px;background:#fff;"></iframe>
             </div>
 

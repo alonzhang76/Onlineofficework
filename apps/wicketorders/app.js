@@ -21,6 +21,8 @@ const storage = {
     // 设置订单记录
     set orderRecords(records) {
         localStorage.setItem('orderRecords', JSON.stringify(records));
+        // 外贸代理订单实时同步到「开票核算」标签页的订单台账
+        scheduleAgentLedgerSync();
     },
 
     // 获取出口记录
@@ -312,6 +314,103 @@ document.addEventListener('DOMContentLoaded', function () {
     }, 8000);
 });
 
+// ===== 开票核算（agent）订单台账同步 =====
+// 将「订单管理」中业务模式为「外贸代理」(businessMode === 'agency'，缺省视为外贸代理)
+// 的订单按订单号聚合后，实时合并到 agent 的全局订单台账（invoice_calc_v4.orderLedger）。
+// 以 wo_<订单号> 为稳定 id，覆盖来自 wicketorders 的字段，保留 agent 侧的运编号绑定与备注。
+const AGENT_STATE_KEY = 'invoice_calc_v4';
+const AGENT_SYNC_PREFIX = 'wo_';
+let _agentSyncTimer = null;
+function scheduleAgentLedgerSync() {
+    clearTimeout(_agentSyncTimer);
+    _agentSyncTimer = setTimeout(syncAgentOrderLedger, 250);
+}
+function agentDefaultRecord() {
+    const uid = () => Math.random().toString(36).slice(2, 10);
+    const today = () => new Date().toISOString().slice(0, 10);
+    return {
+        id: uid(), name: '新票 ' + today(), createdAt: Date.now(),
+        info: { yunNo: '', blNo: '', orderNo: '', customer: '', port: '', transportMode: '', shipDate: today(), currency: 'EUR', invoiceNo: '', customsNo: '', status: '待收汇', sales: '李胜男', remark: '', vatRate: '13', rebateRate: '13', rebateBase: 'net', agentRate: '0.8' },
+        receipts: [{ id: uid(), payee: '无锡天梁', orderNo: '', date: today(), amount: '', rate: '', adjust: '', bankFee: '' }],
+        orders: [], expenses: [], invoices: [{ id: uid(), payee: '龙力', orderNo: '', name: '烘房用炉架', qty: '1', price: '', note: '' }], prepays: [], balances: []
+    };
+}
+function syncAgentOrderLedger() {
+    try {
+        const orders = storage.orderRecords || [];
+        // 按订单号聚合外贸代理订单
+        const byNo = {};
+        orders.forEach(o => {
+            if ((o.businessMode || 'agency') !== 'agency') return;
+            const no = String(o.orderNo || '').trim();
+            if (!no) return;
+            let g = byNo[no];
+            if (!g) { g = { customer: '', currency: 'EUR', deliveryDate: '', remark: '', specs: [], qty: 0, amount: 0 }; byNo[no] = g; }
+            if (!g.customer && o.customer) g.customer = String(o.customer);
+            if (o.currency) g.currency = String(o.currency);
+            if (o.deliveryDate && (!g.deliveryDate || o.deliveryDate > g.deliveryDate)) g.deliveryDate = String(o.deliveryDate);
+            if (!g.remark && o.remark) g.remark = String(o.remark);
+            const label = [o.productName, o.spec].filter(Boolean).join(' ');
+            if (label && g.specs.indexOf(label) < 0) g.specs.push(label);
+            g.qty += parseFloat(o.quantity) || 0;
+            g.amount += parseFloat(o.amount) || 0;
+        });
+
+        // 读取 agent 当前状态（与 iframe 共享的 localStorage 真值）
+        let state = null;
+        try { state = JSON.parse(localStorage.getItem(AGENT_STATE_KEY) || 'null'); } catch (e) { state = null; }
+        if (!state || typeof state !== 'object') {
+            state = { records: [agentDefaultRecord()], activeId: null, orderLedger: [], receiptLedger: [], yunRule: { prefix: String(new Date().getFullYear()), letters: 'LORI', digits: 4, start: 1 } };
+        }
+        if (!Array.isArray(state.orderLedger)) state.orderLedger = [];
+        if (!Array.isArray(state.records) || !state.records.length) { state.records = [agentDefaultRecord()]; }
+
+        const userOrders = state.orderLedger.filter(o => !o || String(o.id || '').indexOf(AGENT_SYNC_PREFIX) !== 0);
+        const prevSynced = state.orderLedger.filter(o => o && String(o.id || '').indexOf(AGENT_SYNC_PREFIX) === 0);
+        const prevMap = {};
+        prevSynced.forEach(o => { prevMap[String(o.orderNo || '').trim()] = o; });
+
+        const synced = [];
+        Object.keys(byNo).forEach(no => {
+            const g = byNo[no];
+            const prev = prevMap[no];
+            synced.push({
+                id: AGENT_SYNC_PREFIX + no,
+                customer: g.customer,
+                orderNo: no,
+                qty: g.qty ? String(g.qty) : '',
+                spec: g.specs.join('；'),
+                amount: g.amount ? String(Math.round(g.amount * 100) / 100) : '',
+                currency: ['USD', 'EUR', 'CNY'].indexOf(g.currency) >= 0 ? g.currency : 'EUR',
+                deliveryDate: g.deliveryDate,
+                note: g.remark || (prev && prev.note) || '',
+                yunNo: (prev && prev.yunNo) || '',
+                createdAt: (prev && prev.createdAt) || Date.now(),
+                synced: true,
+                syncSource: 'wicketorders'
+            });
+        });
+
+        // 仅同步部分发生变化时才回写，避免与 iframe 互相覆盖
+        const sig = JSON.stringify(synced.map(o => [o.orderNo, o.customer, o.qty, o.spec, o.amount, o.currency, o.deliveryDate, o.note, o.yunNo]));
+        const prevSig = JSON.stringify(prevSynced.map(o => [o.orderNo, o.customer, o.qty, o.spec, o.amount, o.currency, o.deliveryDate, o.note, o.yunNo]));
+        if (sig === prevSig) return;
+
+        state.orderLedger = userOrders.concat(synced);
+        if (!state.activeId || !state.records.find(r => r.id === state.activeId)) state.activeId = state.records[0].id;
+        localStorage.setItem(AGENT_STATE_KEY, JSON.stringify(state));
+    } catch (e) {
+        console.warn('同步外贸代理订单到开票核算台账失败:', e);
+    }
+}
+// 云端推送订单数据后重新同步
+window.addEventListener('cloud-data-updated', function (event) {
+    const keys = (event && event.detail && event.detail.keys) || [];
+    if (keys.indexOf('orderRecords') >= 0 || (event && event.detail && event.detail.initial)) {
+        scheduleAgentLedgerSync();
+    }
+});
+
 // 分页管理类
 class Pagination {
     constructor(data = [], pageSize = 10) {
@@ -586,6 +685,11 @@ class PageController {
             // 外贸知识速查（独立页面），首次切换时懒加载
             const tradecodeFrame = document.getElementById('tradecodeFrame');
             if (tradecodeFrame && !tradecodeFrame.src) tradecodeFrame.src = tradecodeFrame.dataset.src;
+        } else if (tabName === 'agent') {
+            // 开票核算（独立页面），首次切换时懒加载，并确保订单台账最新
+            const agentFrame = document.getElementById('agentFrame');
+            if (agentFrame && !agentFrame.src) agentFrame.src = agentFrame.dataset.src;
+            scheduleAgentLedgerSync();
         } else if (tabName === 'calendar') {
             // 渲染日历记事
             if (window.CalendarNotes) CalendarNotes.render();
@@ -6776,6 +6880,8 @@ window.addEventListener('load', function() {
             storage.orderRecords = orders;
         }
     })();
+    // 将外贸代理订单同步到「开票核算」订单台账（含首次加载）
+    scheduleAgentLedgerSync();
     // 初始化客户信息页面国家筛选下拉框（必须在storage.init之后）
     updateCountryFilterOptions();
     // 初始化导航标签
