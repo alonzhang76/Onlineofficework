@@ -39,11 +39,30 @@ jobs:
 
       - name: Install CloudBase CLI
         run: |
-          # self-hosted runner 常驻本机：已装则跳过，只在缺失/损坏时安装，省去每次 1-2 分钟的全局安装
-          if command -v tcb >/dev/null 2>&1 && tcb -v >/dev/null 2>&1; then
-            echo "✅ CloudBase CLI 已存在（$(tcb -v 2>/dev/null | head -1)），跳过安装"
+          # self-hosted runner 常驻本机：优先复用已装的 tcb，避免每次重装；
+          # 不用系统级 npm 全局目录（/usr/local/lib/node_modules 归 root，当前用户无写权限会 EACCES），
+          # 改为查找用户级安装位置，缺失时装到 ~/.npm-global（用户可写，无需 sudo）。
+          TCB_BIN=""
+          if command -v tcb >/dev/null 2>&1; then
+            TCB_BIN="$(command -v tcb)"
+          elif [ -x "$HOME/.npm-global/bin/tcb" ]; then
+            TCB_BIN="$HOME/.npm-global/bin/tcb"
           else
-            npm install -g @cloudbase/cli
+            for d in "$HOME"/.nvm/versions/node/*/bin; do
+              [ -x "$d/tcb" ] && { TCB_BIN="$d/tcb"; break; }
+            done
+          fi
+
+          if [ -n "$TCB_BIN" ] && "$TCB_BIN" -v >/dev/null 2>&1; then
+            echo "✅ 复用已装 CloudBase CLI：$TCB_BIN（$("$TCB_BIN" -v 2>/dev/null | head -1)）"
+            echo "$(dirname "$TCB_BIN")" >> "$GITHUB_PATH"
+          else
+            echo "⚠️ 未找到可用 tcb，安装到用户目录 ~/.npm-global（无需 root）"
+            mkdir -p "$HOME/.npm-global"
+            npm install -g --prefix "$HOME/.npm-global" @cloudbase/cli
+            echo "$HOME/.npm-global/bin" >> "$GITHUB_PATH"
+            "$HOME/.npm-global/bin/tcb" -v >/dev/null 2>&1 || { echo "::error::tcb 安装后仍不可用"; exit 1; }
+            echo "✅ 已安装 tcb：$("$HOME/.npm-global/bin/tcb" -v 2>/dev/null | head -1)"
           fi
 
       - name: CloudBase Login
