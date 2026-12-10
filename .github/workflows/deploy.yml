@@ -27,10 +27,15 @@ jobs:
           # 需要拿到上一次提交做 diff，用来判断哪些子应用发生了变化
           fetch-depth: 2
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
+      - name: Verify Node.js
+        run: |
+          # self-hosted runner 常驻本机，Node/npm 已预装在系统 PATH。
+          # 不再走 actions/setup-node（需从 codeload.github.com 联网下载，境内链路偶发超时会卡死整个部署），
+          # 这里只做存在性校验，缺失时明确报错。
+          echo "node: $(node -v 2>/dev/null || echo MISSING)"
+          echo "npm:  $(npm -v 2>/dev/null || echo MISSING)"
+          node -v >/dev/null 2>&1 || { echo "::error::未找到 node，请在 runner 机器上安装 Node.js"; exit 1; }
+          npm -v >/dev/null 2>&1 || { echo "::error::未找到 npm，请在 runner 机器上安装 Node.js"; exit 1; }
 
       - name: Install CloudBase CLI
         run: |
