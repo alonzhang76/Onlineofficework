@@ -372,7 +372,8 @@ function syncAgentOrderLedger() {
                     customer: '', currency: 'EUR', orderDate: '', deliveryDate: '',
                     tradeTerms: '', transportMethod: '', paymentMethod: '',
                     unitPrices: [], packPrices: [],
-                    remark: '', specs: [], qty: 0, amount: 0
+                    remark: '', specs: [], qty: 0, amount: 0,
+                    products: [] // 保留逐条产品明细，供「生成运编号并开票核算」时拆分明细
                 };
                 byNo[no] = g;
             }
@@ -393,6 +394,14 @@ function syncAgentOrderLedger() {
             if (label && g.specs.indexOf(label) < 0) g.specs.push(label);
             g.qty += parseFloat(o.quantity) || 0;
             g.amount += parseFloat(o.amount) || 0;
+            g.products.push({
+                name: String(o.productName || ''),
+                spec: String(o.spec || ''),
+                qty: (o.quantity === undefined || o.quantity === '') ? '' : String(o.quantity),
+                unitPrice: (o.unitPrice === undefined || o.unitPrice === '') ? '' : String(o.unitPrice),
+                packPrice: (o.packPrice === undefined || o.packPrice === '') ? '' : String(o.packPrice),
+                amount: (o.amount === undefined || o.amount === '') ? '' : String(o.amount)
+            });
         });
 
         // 读取 agent 当前状态（与 iframe 共享的 localStorage 真值）
@@ -431,19 +440,27 @@ function syncAgentOrderLedger() {
                 note: g.remark || (prev && prev.note) || '',
                 yunNo: (prev && prev.yunNo) || '',
                 createdAt: (prev && prev.createdAt) || Date.now(),
+                products: g.products,
                 synced: true,
                 syncSource: 'wicketorders'
             });
         });
 
         // 仅同步部分发生变化时才回写，避免与 iframe 互相覆盖（sig 须包含所有同步字段）
-        const sig = JSON.stringify(synced.map(o => [o.orderNo, o.customer, o.orderDate, o.qty, o.spec, o.unitPrice, o.packPrice, o.amount, o.currency, o.deliveryDate, o.tradeTerms, o.transportMethod, o.paymentMethod, o.note, o.yunNo]));
-        const prevSig = JSON.stringify(prevSynced.map(o => [o.orderNo, o.customer, o.orderDate, o.qty, o.spec, o.unitPrice, o.packPrice, o.amount, o.currency, o.deliveryDate, o.tradeTerms, o.transportMethod, o.paymentMethod, o.note, o.yunNo]));
+        const sig = JSON.stringify(synced.map(o => [o.orderNo, o.customer, o.orderDate, o.qty, o.spec, o.unitPrice, o.packPrice, o.amount, o.currency, o.deliveryDate, o.tradeTerms, o.transportMethod, o.paymentMethod, o.note, o.yunNo, o.products]));
+        const prevSig = JSON.stringify(prevSynced.map(o => [o.orderNo, o.customer, o.orderDate, o.qty, o.spec, o.unitPrice, o.packPrice, o.amount, o.currency, o.deliveryDate, o.tradeTerms, o.transportMethod, o.paymentMethod, o.note, o.yunNo, o.products]));
         if (sig === prevSig) return;
 
         state.orderLedger = userOrders.concat(synced);
         if (!state.activeId || !state.records.find(r => r.id === state.activeId)) state.activeId = state.records[0].id;
         localStorage.setItem(AGENT_STATE_KEY, JSON.stringify(state));
+        // 立即刷新「开票核算」iframe（直接调用，比 storage 事件更可靠、更快；iframe 未加载时下次打开自动读取最新值）
+        try {
+            const af = document.getElementById('agentFrame');
+            if (af && af.contentWindow && af.contentWindow.AgentApp && typeof af.contentWindow.AgentApp.reload === 'function') {
+                af.contentWindow.AgentApp.reload();
+            }
+        } catch (e) { /* iframe 跨域或未就绪时忽略，storage 事件兜底 */ }
     } catch (e) {
         console.warn('同步外贸代理订单到开票核算台账失败:', e);
     }

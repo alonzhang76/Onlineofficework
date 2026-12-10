@@ -313,6 +313,8 @@ table.cv th{position:sticky;top:0;z-index:1;background:#f8fafc;padding:7px 9px;f
 table.cv th.srt{cursor:pointer;user-select:none}
 table.cv th.srt:hover{color:var(--primary)}
 table.cv td{padding:6px 9px}
+/* 规格列：内容过长时省略号截断，悬停 title 显示全文 */
+.cell-spec{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;cursor:help}
 table.cv tbody tr:hover{background:#f5f9ff}
 table.cv tfoot td{position:static;background:#f8fafc;font-weight:650}
 .cv-op{display:flex;gap:5px}
@@ -957,7 +959,31 @@ function unlinkYunNo(yunNo){
   state.orderLedger.forEach(o=>{if(o.yunNo===yunNo)o.yunNo=''});
   state.receiptLedger.forEach(x=>{if(x.yunNo===yunNo)x.yunNo=''});
 }
-/* 勾选订单号 -> 生成运编号 -> 自动带入收汇流水 / 订单金额 / 客户 / 币种 */
+/* 运输方式：订单的 transportMethod → 基本信息下拉选项值 */
+function mapTransportMode(v){
+  const s=String(v||'').trim();if(!s)return '';
+  if(s.indexOf('海运')>=0)return '海运 Sea';
+  if(s.indexOf('空运')>=0)return '空运 Air';
+  if(s.indexOf('铁路')>=0||s.indexOf('铁运')>=0)return '铁路 Rail';
+  if(s.indexOf('快递')>=0)return '快递 Express';
+  return '其它';
+}
+/* 把日期值归一化为 date 输入框可用的 YYYY-MM-DD（空值返回 ''） */
+function toDateInput(v){const d=(typeof fmtDate==='function')?fmtDate(v):String(v||'');return (!d||d==='—')?'':d;}
+/* 读取父页面「收汇管理」的实际收汇记录（receiptRecords），按订单号匹配并映射为开票核算收汇字段 */
+function parentReceiptsFor(nos){
+  let all=[];try{all=JSON.parse(_ls.getItem('receiptRecords')||'[]')}catch(e){all=[]}
+  if(!Array.isArray(all))return [];
+  return all.filter(x=>nos.includes(String(x.orderNo||'').trim())).map(x=>({
+    id:uid(),payee:'无锡天梁',orderNo:String(x.orderNo||'').trim(),
+    date:toDateInput(x.receiptDate)||today(),
+    amount:(x.amountReceived===undefined||x.amountReceived==='')?'':String(x.amountReceived),
+    rate:(x.exchangeRate===undefined||x.exchangeRate==='')?'':String(x.exchangeRate),
+    adjust:'',
+    bankFee:(x.fee===undefined||x.fee==='')?'':String(x.fee)
+  }));
+}
+/* 勾选订单号 -> 生成运编号 -> 自动带入基本信息 / 收汇记录 / 订单金额，并按产品行拆分开票明细 */
 function groupShipment(nos){
   nos=[...new Set(nos.map(x=>String(x||'').trim()).filter(Boolean))];
   if(!nos.length){toast('请先勾选订单号');return null}
@@ -967,18 +993,39 @@ function groupShipment(nos){
   r.info.yunNo=yunNo;
   r.info.customer=first.customer||'';
   r.info.currency=['USD','EUR','CNY'].includes(first.currency)?first.currency:'EUR';
-  r.info.shipDate=today();
+  r.info.shipDate=toDateInput(first.deliveryDate)||today(); // 出货日期取订单交货日期
+  r.info.transportMode=mapTransportMode(first.transportMethod); // 运输方式由订单带入
+  // 收汇记录：优先取父页面「收汇管理」实际收汇；无则回退本页收汇流水；再无则留一空行
+  const parentRecs=parentReceiptsFor(nos);
   const picked=state.receiptLedger.filter(x=>nos.includes(String(x.orderNo||'').trim())&&!x.yunNo);
-  r.receipts=picked.length?picked.map(x=>({
-    id:uid(),payee:x.payee||'无锡天梁',orderNo:x.orderNo,date:x.date,
-    amount:x.amount,rate:x.rate,adjust:x.adjust,bankFee:x.bankFee
-  })):[newReceipt()];
+  if(parentRecs.length){
+    r.receipts=parentRecs;
+  }else if(picked.length){
+    r.receipts=picked.map(x=>({id:uid(),payee:x.payee||'无锡天梁',orderNo:x.orderNo,date:x.date,amount:x.amount,rate:x.rate,adjust:x.adjust,bankFee:x.bankFee}));
+  }else{
+    r.receipts=[newReceipt()];
+  }
   r.orderMeta={};
   nos.forEach(no=>{
     const o=state.orderLedger.find(x=>String(x.orderNo||'').trim()===no);
     if(o)r.orderMeta[no]={amount:o.amount||'',note:o.spec||''};
   });
-  r.invoices=[{...newInvoice(),orderNo:nos.length===1?nos[0]:''}];
+  // 开票明细：同一订单号有多条产品行时自动拆分为多条（品名/数量/单价/规格）；无明细则保留一行默认
+  const invLines=[];
+  nos.forEach(no=>{
+    const o=state.orderLedger.find(x=>String(x.orderNo||'').trim()===no);
+    const prods=(o&&Array.isArray(o.products)&&o.products.length)?o.products:[null];
+    prods.forEach(p=>{
+      invLines.push({
+        id:uid(),payee:'龙力',orderNo:no,
+        name:p?(p.name||'烘房用炉架'):'烘房用炉架',
+        qty:p?(p.qty||'1'):'1',
+        price:p?(p.unitPrice||''):'',
+        note:p?(p.spec||''):''
+      });
+    });
+  });
+  r.invoices=invLines.length?invLines:[{...newInvoice(),orderNo:nos.length===1?nos[0]:''}];
   state.orderLedger.forEach(o=>{if(nos.includes(String(o.orderNo||'').trim()))o.yunNo=yunNo});
   picked.forEach(x=>{x.yunNo=yunNo});
   state.records.push(r);
@@ -1869,7 +1916,7 @@ function cvOrdersData(){
     return {
       raw:o,
       cells:[esc(o.customer||'—'),'<b>'+esc(o.orderNo||'—')+'</b>',fmtDate(o.orderDate),
-        esc(o.qty||'—'),esc(o.spec||'—'),fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
+        esc(o.qty||'—'),'<span class="cell-spec" title="'+esc(o.spec||'')+'">'+esc(o.spec||'—')+'</span>',fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
         fmt(amt),esc(o.currency||'EUR'),fmtDate(o.deliveryDate),
         esc(o.tradeTerms||'—'),esc(o.transportMethod||'—'),esc(o.paymentMethod||'—'),
         fmt(rv),fmt(due),cvBadge(st,o.yunNo?'done':'wait'),esc(o.yunNo||'—'),esc(o.note||'')],
@@ -1929,7 +1976,7 @@ function cvGroupData(){
       raw:o,
       no:no,
       cells:[esc(o.customer||'—'),'<b>'+esc(no||'—')+'</b>',fmtDate(o.orderDate),
-        esc(o.qty||'—'),esc(o.spec||'—'),fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
+        esc(o.qty||'—'),'<span class="cell-spec" title="'+esc(o.spec||'')+'">'+esc(o.spec||'—')+'</span>',fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
         fmt(num(o.amount)),esc(o.currency||'EUR'),fmtDate(o.deliveryDate),
         fmt(rv),fmt(due),String(cnt[no]||0)],
       vals:{customer:o.customer,orderNo:no,orderDate:o.orderDate,qty:num(o.qty),
