@@ -1656,7 +1656,7 @@ const UI = {
   },
 
   bindEntryEvents() {
-    const onEntryCommonChange = () => { renderTodayRecords(); };
+    const onEntryCommonChange = () => { renderTodayRecords(); try { getActiveOrderInfoDatalist(); } catch (e) {} };
     document.getElementById('entryDate').addEventListener('change', onEntryCommonChange);
     document.getElementById('entryEmployee').addEventListener('change', onEntryCommonChange);
   },
@@ -2007,12 +2007,32 @@ function updateBatchTotal() {
 function getActiveOrderInfoDatalist() {
   const dl = document.getElementById('orderInfoDatalist');
   if (!dl) return;
-  // 只显示未出货且未生产结束的订单（已出货/生产结束的不进入下拉提示），按下单日期倒序
+  // 未出货/未生产结束的订单始终显示；已出货订单额外保留「出货日期在录入日期前 15 天内（含之后出货）」的，
+  // 避免补录历史工序时，因订单已出货而从下拉中消失。
   // 推送自 orderschedule 的多产品订单已拆成多条 wage_orders，每行都是独立产品条目
-  const activeOrders = DB.orders.filter(o => { const st = getOrderStatus(o); return st !== '已出货' && st !== '生产结束'; })
-    .sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
+  const entryDateEl = document.getElementById('entryDate');
+  const entryDate = sanitizeDateValue((entryDateEl && entryDateEl.value) || UI.fmtDate(new Date()));
+  let cutoff = '';
+  const dm = entryDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dm) {
+    const d = new Date(+dm[1], +dm[2] - 1, +dm[3]);
+    d.setDate(d.getDate() - 15);
+    cutoff = UI.fmtDate(d);
+  }
+
+  const activeOrders = DB.orders.filter(o => {
+    const st = getOrderStatus(o);
+    if (st !== '已出货' && st !== '生产结束') return true;
+    if (st !== '已出货') return false;
+    const shipDate = getOrderShipDate(o);
+    return !!(cutoff && shipDate && shipDate >= cutoff);
+  }).sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
+
   dl.innerHTML = activeOrders.map(o => {
-    const label = `${o.customer || ''} | ${o.orderNo || ''} | ${o.type || ''} | ${o.drawingNo || ''} | ${o.spec || ''} | 订单数:${o.qty || 0}`;
+    const st = getOrderStatus(o);
+    const shipDate = st === '已出货' ? getOrderShipDate(o) : '';
+    let label = `${o.customer || ''} | ${o.orderNo || ''} | ${o.type || ''} | ${o.drawingNo || ''} | ${o.spec || ''} | 订单数:${o.qty || 0}`;
+    if (shipDate) label += ` | 已出货:${shipDate}`;
     // value 用 osUniqueKey 区分同订单号下的不同产品；历史订单无 osUniqueKey 则退化用 customer,orderNo
     const value = o.osUniqueKey
       ? `${o.customer || ''},${o.orderNo || ''} [${o.type || ''}]`
@@ -3148,11 +3168,35 @@ async function pullSalaryEmployeeSocialStatus() {
 // ===================== 从外贸出口管理（wicketorders）读取已出货订单号 =====================
 // 出口记录「订单号」支持一个或多个（英文/中文逗号分隔），这些订单在订单管理中显示为「已出货」。
 const WAGE_SHIPPED_CACHE_KEY = 'wage_export_shipped_orders';
+const WAGE_SHIPPED_DATES_KEY = 'wage_export_shipped_dates';
 const WAGE_SHIPPED_SYNC_KEY = 'wage_order_shipped_sync';
 let wageShippedOrderSet = null;
+let wageShippedDateMap = null;
 
 function normalizeWageOrderNo(value) {
   return String(value == null ? '' : value).trim().toUpperCase();
+}
+
+/** 已出货订单的出货日期缓存：订单号 → YYYY-MM-DD（来源：外贸出口管理同步） */
+function getWageShippedDateMap() {
+  if (wageShippedDateMap) return wageShippedDateMap;
+  try {
+    const obj = JSON.parse(localStorage.getItem(WAGE_SHIPPED_DATES_KEY) || '{}');
+    wageShippedDateMap = new Map(
+      Object.keys(obj && typeof obj === 'object' ? obj : {})
+        .map(k => [normalizeWageOrderNo(k), sanitizeDateValue(obj[k])])
+        .filter(([k, v]) => k && v)
+    );
+  } catch (e) {
+    wageShippedDateMap = new Map();
+  }
+  return wageShippedDateMap;
+}
+
+/** 取订单的实际出货日期：优先订单自身的出货日期，其次出口同步过来的日期 */
+function getOrderShipDate(o) {
+  if (!o) return '';
+  return sanitizeDateValue(o.shipDate) || getWageShippedDateMap().get(normalizeWageOrderNo(o.orderNo)) || '';
 }
 
 function getWageShippedOrderSet() {
@@ -3186,10 +3230,29 @@ async function pullShippedOrdersFromWicket() {
     const nextSet = new Set(payload.orderNos.map(normalizeWageOrderNo).filter(Boolean));
     const before = Array.from(getWageShippedOrderSet()).sort().join('|');
     const after = Array.from(nextSet).sort().join('|');
-    if (before === after) return 0;
+
+    // 出货日期：用于「工序登记」补录时保留录入日期前 15 天内已出货的订单
+    let dateObj = null;
+    if (payload.orderShipDates && typeof payload.orderShipDates === 'object') {
+      dateObj = {};
+      Object.keys(payload.orderShipDates).forEach(k => {
+        const key = normalizeWageOrderNo(k);
+        const d = sanitizeDateValue(payload.orderShipDates[k]);
+        if (key && d) dateObj[key] = d;
+      });
+    }
+    const prevDatesRaw = localStorage.getItem(WAGE_SHIPPED_DATES_KEY) || '';
+    const nextDatesRaw = dateObj ? JSON.stringify(dateObj) : prevDatesRaw;
+
+    if (before === after && prevDatesRaw === nextDatesRaw) return 0;
     wageShippedOrderSet = nextSet;
     try { localStorage.setItem(WAGE_SHIPPED_CACHE_KEY, JSON.stringify(Array.from(nextSet))); } catch (e) {}
+    if (prevDatesRaw !== nextDatesRaw) {
+      try { localStorage.setItem(WAGE_SHIPPED_DATES_KEY, nextDatesRaw); } catch (e) {}
+      wageShippedDateMap = null;
+    }
     UI.renderOrderTable();
+    try { getActiveOrderInfoDatalist(); } catch (e) {}
     return nextSet.size;
   } catch (e) {
     console.warn('读取出口已出货订单号失败:', e);

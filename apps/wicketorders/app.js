@@ -247,6 +247,24 @@ function collectExportedOrderNos(records) {
     return Array.from(set);
 }
 
+// 每个已出货订单号对应的最近出货日期（优先装柜/出货日期 shipDate，其次出口日期 exportDate），供 wage 补录工序时使用
+function collectExportedOrderShipDates(records) {
+    const map = {};
+    (Array.isArray(records) ? records : []).forEach(record => {
+        if (!record) return;
+        const raw = record.shipDate || record.exportDate || '';
+        const m = String(raw).trim().match(/(\d{4})[.\-/年](\d{1,2})[.\-/月](\d{1,2})/);
+        if (!m) return;
+        const date = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+        String(record.orderNo || '').split(/[,，]/).forEach(no => {
+            const key = no.trim();
+            if (!key) return;
+            if (!map[key] || date > map[key]) map[key] = date;
+        });
+    });
+    return map;
+}
+
 function scheduleWageShippedSync(records) {
     if (!wageShippedSyncReady) return;
     clearTimeout(wageShippedPushTimer);
@@ -257,7 +275,8 @@ function pushWageShippedSync(records) {
     const orderNos = collectExportedOrderNos(records);
     const payload = {
         app: 'wicketorders', type: 'shippedOrders',
-        updatedAt: new Date().toISOString(), orderNos: orderNos
+        updatedAt: new Date().toISOString(), orderNos: orderNos,
+        orderShipDates: collectExportedOrderShipDates(records)
     };
     wageShippedPushQueue = wageShippedPushQueue.catch(() => {}).then(async () => {
         let sb = null;
