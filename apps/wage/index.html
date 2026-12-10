@@ -2024,15 +2024,16 @@ function getActiveOrderInfoDatalist() {
     const st = getOrderStatus(o);
     if (st !== '已出货' && st !== '生产结束') return true;
     if (st !== '已出货') return false;
-    const shipDate = getOrderShipDate(o);
-    return !!(cutoff && shipDate && shipDate >= cutoff);
+    // 出货日期缺失时退化为包装结束/下单日期，尽量让近期订单可补录
+    const refDate = getOrderShipDate(o) || sanitizeDateValue(o.packDate) || sanitizeDateValue(o.orderDate);
+    return !!(cutoff && refDate && refDate >= cutoff);
   }).sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
 
   dl.innerHTML = activeOrders.map(o => {
     const st = getOrderStatus(o);
     const shipDate = st === '已出货' ? getOrderShipDate(o) : '';
     let label = `${o.customer || ''} | ${o.orderNo || ''} | ${o.type || ''} | ${o.drawingNo || ''} | ${o.spec || ''} | 订单数:${o.qty || 0}`;
-    if (shipDate) label += ` | 已出货:${shipDate}`;
+    if (st === '已出货') label += shipDate ? ` | 已出货:${shipDate}` : ' | 已出货';
     // value 用 osUniqueKey 区分同订单号下的不同产品；历史订单无 osUniqueKey 则退化用 customer,orderNo
     const value = o.osUniqueKey
       ? `${o.customer || ''},${o.orderNo || ''} [${o.type || ''}]`
@@ -2040,6 +2041,26 @@ function getActiveOrderInfoDatalist() {
     return `<option value="${value.replace(/"/g, '&quot;')}" data-label="${label}">${label}</option>`;
   }).join('');
 }
+
+// 诊断辅助：控制台执行 wageOrderDebug('71001652') 可查看订单状态、出货日期与下拉是否包含
+window.wageOrderDebug = function (orderNo) {
+  const key = normalizeWageOrderNo(orderNo);
+  const order = DB.orders.find(o => normalizeWageOrderNo(o.orderNo) === key);
+  const dl = document.getElementById('orderInfoDatalist');
+  const opt = dl ? Array.from(dl.options).find(op => String(op.value).toUpperCase().includes(key)) : null;
+  const info = {
+    查询订单号: orderNo,
+    订单是否存在: !!order,
+    订单状态: order ? getOrderStatus(order) : '-',
+    订单自身出货日期: order ? sanitizeDateValue(order.shipDate) : '-',
+    出口同步出货日期: getWageShippedDateMap().get(key) || '(无)',
+    日期缓存条数: getWageShippedDateMap().size,
+    录入日期: document.getElementById('entryDate') ? document.getElementById('entryDate').value : '-',
+    下拉是否包含: !!opt
+  };
+  console.table(info);
+  return info;
+};
 
 function onOrderInfoSelect(inp) {
   const dl = document.getElementById('orderInfoDatalist');
@@ -3215,6 +3236,44 @@ function isOrderShippedByExport(order) {
   return !!(orderNo && getWageShippedOrderSet().has(normalizeWageOrderNo(orderNo)));
 }
 
+/** 直接读取外贸出口管理（wicketorders）云端的出口记录，计算「订单号 → 最近出货日期」。
+ *  不依赖 wicketorders 页面是否打开过，补录工序时才能按日期保留已出货订单。 */
+const WICKET_EXPORT_CLOUD_KEY = 'wicketorders__exportRecords';
+async function pullShippedDatesFromWicket(sb) {
+  try {
+    const res = await sb.from('app_data_store').select('payload').eq('id', WICKET_EXPORT_CLOUD_KEY);
+    if (res && res.error) return false;
+    const row = res && Array.isArray(res.data) && res.data.length ? res.data[0] : null;
+    if (!row || row.payload == null) return false;
+    let records = row.payload;
+    if (typeof records === 'string') {
+      try { records = JSON.parse(records); } catch (e) { records = null; }
+    }
+    if (!Array.isArray(records)) return false;
+    const dateObj = {};
+    records.forEach(r => {
+      if (!r) return;
+      const date = sanitizeDateValue(r.shipDate) || sanitizeDateValue(r.exportDate);
+      if (!date) return;
+      String(r.orderNo || '').split(/[,，]/).forEach(no => {
+        const key = normalizeWageOrderNo(no);
+        if (!key) return;
+        if (!dateObj[key] || date > dateObj[key]) dateObj[key] = date;
+      });
+    });
+    const nextRaw = JSON.stringify(dateObj);
+    const prevRaw = localStorage.getItem(WAGE_SHIPPED_DATES_KEY) || '';
+    if (nextRaw === prevRaw) return true;
+    try { localStorage.setItem(WAGE_SHIPPED_DATES_KEY, nextRaw); } catch (e) {}
+    wageShippedDateMap = null;
+    try { getActiveOrderInfoDatalist(); } catch (e) {}
+    return true;
+  } catch (e) {
+    console.warn('读取出口记录出货日期失败:', e);
+    return false;
+  }
+}
+
 async function pullShippedOrdersFromWicket() {
   try {
     let sb = null;
@@ -3223,6 +3282,8 @@ async function pullShippedOrdersFromWicket() {
       await new Promise(r => setTimeout(r, 200));
     }
     if (!sb) return 0;
+    // 先从出口记录同步各订单的出货日期（更全、且不依赖 wicketorders 页面是否打开）
+    const hasExportDates = await pullShippedDatesFromWicket(sb);
     const res = await sb.from('app_data_store').select('payload, updated_at').eq('id', WAGE_SHIPPED_SYNC_KEY);
     if (res && res.error) throw res.error;
     const payload = res && Array.isArray(res.data) && res.data.length ? res.data[0].payload : null;
@@ -3242,7 +3303,8 @@ async function pullShippedOrdersFromWicket() {
       });
     }
     const prevDatesRaw = localStorage.getItem(WAGE_SHIPPED_DATES_KEY) || '';
-    const nextDatesRaw = dateObj ? JSON.stringify(dateObj) : prevDatesRaw;
+    // 出口记录同步成功时以其为准，避免专用同步键里的旧数据覆盖更完整的日期
+    const nextDatesRaw = (dateObj && !hasExportDates) ? JSON.stringify(dateObj) : prevDatesRaw;
 
     if (before === after && prevDatesRaw === nextDatesRaw) return 0;
     wageShippedOrderSet = nextSet;
