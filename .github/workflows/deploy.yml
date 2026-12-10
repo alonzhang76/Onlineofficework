@@ -22,10 +22,13 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           # 需要拿到上一次提交做 diff，用来判断哪些子应用发生了变化
           fetch-depth: 2
+          # v5 默认 persist-credentials=false；但 Detect Changes 步骤需要 git fetch origin 做增量 diff，
+          # 必须保留凭证，否则会丢失增量部署能力（退回整站部署兜底，不会阻断但变慢）。
+          persist-credentials: true
 
       - name: Verify Node.js
         run: |

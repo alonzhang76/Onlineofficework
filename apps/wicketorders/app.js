@@ -335,20 +335,59 @@ function agentDefaultRecord() {
         orders: [], expenses: [], invoices: [{ id: uid(), payee: '龙力', orderNo: '', name: '烘房用炉架', qty: '1', price: '', note: '' }], prepays: [], balances: []
     };
 }
+// 同步用日期门槛：仅同步订单日期 >= 此日期的外贸代理订单
+const AGENT_SYNC_DATE_FLOOR = '2026-08-01';
+// 将订单日期/交货日期统一规范为 YYYY-MM-DD（兼容 Excel 序列号、时间戳、YYYY/MM/DD、ISO 等）
+function agentNormDate(v) {
+    if (v === null || v === undefined || v === '') return '';
+    if (typeof v === 'number') {
+        const ms = v < 100000 ? (v - 25568) * 86400000 : v; // Excel 序列号 or 毫秒时间戳
+        const d = new Date(ms);
+        if (isNaN(d.getTime())) return String(v);
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    const s = String(v).trim();
+    if (!s) return '';
+    const m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return s;
+}
 function syncAgentOrderLedger() {
     try {
         const orders = storage.orderRecords || [];
-        // 按订单号聚合外贸代理订单
+        // 按订单号聚合外贸代理订单（仅 businessMode=agency 且订单日期 >= 2026-08-01）
         const byNo = {};
         orders.forEach(o => {
             if ((o.businessMode || 'agency') !== 'agency') return;
+            // 日期过滤：无订单日期或早于 2026-08-01 的不同步
+            const od = agentNormDate(o.orderDate);
+            if (!od || od < AGENT_SYNC_DATE_FLOOR) return;
             const no = String(o.orderNo || '').trim();
             if (!no) return;
             let g = byNo[no];
-            if (!g) { g = { customer: '', currency: 'EUR', deliveryDate: '', remark: '', specs: [], qty: 0, amount: 0 }; byNo[no] = g; }
+            if (!g) {
+                g = {
+                    customer: '', currency: 'EUR', orderDate: '', deliveryDate: '',
+                    tradeTerms: '', transportMethod: '', paymentMethod: '',
+                    unitPrices: [], packPrices: [],
+                    remark: '', specs: [], qty: 0, amount: 0
+                };
+                byNo[no] = g;
+            }
+            if (!g.orderDate) g.orderDate = od;
             if (!g.customer && o.customer) g.customer = String(o.customer);
             if (o.currency) g.currency = String(o.currency);
-            if (o.deliveryDate && (!g.deliveryDate || o.deliveryDate > g.deliveryDate)) g.deliveryDate = String(o.deliveryDate);
+            const dd = agentNormDate(o.deliveryDate);
+            if (dd && (!g.deliveryDate || dd > g.deliveryDate)) g.deliveryDate = dd;
+            if (!g.tradeTerms && o.tradeTerms) g.tradeTerms = String(o.tradeTerms);
+            if (!g.transportMethod && o.transportMethod) g.transportMethod = String(o.transportMethod);
+            if (!g.paymentMethod && o.paymentMethod) g.paymentMethod = String(o.paymentMethod);
+            const up = (o.unitPrice === undefined || o.unitPrice === '') ? '' : String(o.unitPrice);
+            if (up && g.unitPrices.indexOf(up) < 0) g.unitPrices.push(up);
+            const pp = (o.packPrice === undefined || o.packPrice === '') ? '' : String(o.packPrice);
+            if (pp && g.packPrices.indexOf(pp) < 0) g.packPrices.push(pp);
             if (!g.remark && o.remark) g.remark = String(o.remark);
             const label = [o.productName, o.spec].filter(Boolean).join(' ');
             if (label && g.specs.indexOf(label) < 0) g.specs.push(label);
@@ -378,11 +417,17 @@ function syncAgentOrderLedger() {
                 id: AGENT_SYNC_PREFIX + no,
                 customer: g.customer,
                 orderNo: no,
+                orderDate: g.orderDate,
                 qty: g.qty ? String(g.qty) : '',
                 spec: g.specs.join('；'),
+                unitPrice: g.unitPrices.join('；'),
+                packPrice: g.packPrices.join('；'),
                 amount: g.amount ? String(Math.round(g.amount * 100) / 100) : '',
                 currency: ['USD', 'EUR', 'CNY'].indexOf(g.currency) >= 0 ? g.currency : 'EUR',
                 deliveryDate: g.deliveryDate,
+                tradeTerms: g.tradeTerms,
+                transportMethod: g.transportMethod,
+                paymentMethod: g.paymentMethod,
                 note: g.remark || (prev && prev.note) || '',
                 yunNo: (prev && prev.yunNo) || '',
                 createdAt: (prev && prev.createdAt) || Date.now(),
@@ -391,9 +436,9 @@ function syncAgentOrderLedger() {
             });
         });
 
-        // 仅同步部分发生变化时才回写，避免与 iframe 互相覆盖
-        const sig = JSON.stringify(synced.map(o => [o.orderNo, o.customer, o.qty, o.spec, o.amount, o.currency, o.deliveryDate, o.note, o.yunNo]));
-        const prevSig = JSON.stringify(prevSynced.map(o => [o.orderNo, o.customer, o.qty, o.spec, o.amount, o.currency, o.deliveryDate, o.note, o.yunNo]));
+        // 仅同步部分发生变化时才回写，避免与 iframe 互相覆盖（sig 须包含所有同步字段）
+        const sig = JSON.stringify(synced.map(o => [o.orderNo, o.customer, o.orderDate, o.qty, o.spec, o.unitPrice, o.packPrice, o.amount, o.currency, o.deliveryDate, o.tradeTerms, o.transportMethod, o.paymentMethod, o.note, o.yunNo]));
+        const prevSig = JSON.stringify(prevSynced.map(o => [o.orderNo, o.customer, o.orderDate, o.qty, o.spec, o.unitPrice, o.packPrice, o.amount, o.currency, o.deliveryDate, o.tradeTerms, o.transportMethod, o.paymentMethod, o.note, o.yunNo]));
         if (sig === prevSig) return;
 
         state.orderLedger = userOrders.concat(synced);

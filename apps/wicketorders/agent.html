@@ -834,6 +834,27 @@ const KEY='invoice_calc_v4';
 const $=s=>document.querySelector(s);
 const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0};
 const fmt=(n,d=2)=>Number(n).toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
+// 日期统一显示为 YYYY-MM-DD（兼容 Excel 序列号、毫秒时间戳、YYYY/MM/DD、ISO 等）
+const fmtDate=v=>{
+  if(v===undefined||v===null||v==='')return '—';
+  if(typeof v==='number'){const ms=v<100000?(v-25568)*86400000:v;const dt=new Date(ms);if(isNaN(dt.getTime()))return String(v);return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');}
+  const s=String(v).trim();const m=s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+  const dt=new Date(s);if(!isNaN(dt.getTime()))return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');
+  return s||'—';
+};
+// 单价/包装单价：纯数字保留两位小数（与订单管理一致，空值显示 0.00），多值（含；分隔）逐值格式化后拼接
+const fmtPrice=v=>{
+  if(v===undefined||v===null||v==='')return '0.00';
+  return String(v).split(/[；;]/).map(p=>{const n=parseFloat(p);return isNaN(n)?(p||'0.00'):n.toFixed(2);}).join('；');
+};
+// 排序用：把日期值（兼容 Excel 序列号、YYYY/MM/DD、ISO 等，与 fmtDate 一致）转为时间戳；空值返回 null（排序时固定置末）
+function cvSortKey(v){
+  if(v===undefined||v===null||v==='')return null;
+  const d=fmtDate(v);
+  if(!d||d==='—')return null;
+  const t=Date.parse(d);
+  return isNaN(t)?null:t;
+}
 const uid=()=>Math.random().toString(36).slice(2,10);
 const today=()=>new Date().toISOString().slice(0,10);
 
@@ -1783,7 +1804,16 @@ function computeSummary(r){
     payee:(r.receipts[0]&&r.receipts[0].payee)||'无锡天梁'};
 }
 /* ===== 记录中心：订单台账 / 收汇流水 / 组包出运 / 运编号档案 ===== */
-const cv={tab:'orders',page:1,size:20,search:'',status:'',payee:'',sort:'',dir:-1,selected:new Set(),expanded:new Set()};
+// 各标签页默认排序：全部按时间倒序，与「订单管理」一致
+const CV_DEFAULT_SORT={
+  orders:{k:'orderDate',dir:-1},
+  receipts:{k:'date',dir:-1},
+  group:{k:'orderDate',dir:-1},
+  archive:{k:'shipDate',dir:-1},
+  payflow:{k:'date',dir:-1}
+};
+const CV_DATE_COLS=new Set(['orderDate','deliveryDate','date','shipDate','exportDate']);
+const cv={tab:'orders',page:1,size:20,search:'',status:'',payee:'',sort:'orderDate',dir:-1,selected:new Set(),expanded:new Set()};
 const LEDGER_FIELDS={
   orders:[
     {k:'customer',l:'客户'},
@@ -1821,7 +1851,7 @@ const CV_SEARCH_PH={
   payflow:'🔍 搜索 日期/运编号/客户/订单号/抬头/备注'
 };
 const CV_EXPORT_HEAD={
-  orders:['客户','订单号','订单数量','规格','订单金额','币种','交货日期','备注','出运状态','运编号'],
+  orders:['客户','订单号','日期','订单数量','规格','单价','包装单价','订单金额','币种','交货日期','交易条款','运输方式','付款方式','备注','出运状态','运编号'],
   receipts:['收汇日期','订单号','收汇金额','汇率','调整金额','银行手续费','收款抬头','备注','核销状态','运编号'],
   payflow:['付款日期','运编号','客户','类型','订单号','收款抬头(自动推断)','付款金额','备注']
 };
@@ -1836,26 +1866,28 @@ function cvOrdersData(){
     const amt=num(o.amount),rv=recv[String(o.orderNo||'').trim()]||0,due=amt-rv;
     tAmt+=amt;tRecv+=rv;tDue+=due;
     const st=o.yunNo?'已出运':'待出运';if(o.yunNo)ship++;else pend++;
-    const extra=o.yunNo?'<button data-ledunlink="'+o.id+'" title="解除出运绑定">解除</button>':'';
     return {
       raw:o,
-      cells:[esc(o.customer||'—'),'<b>'+esc(o.orderNo||'—')+'</b>',esc(o.qty||'—'),esc(o.spec||'—'),
-        fmt(amt),esc(o.currency||'EUR'),esc(o.deliveryDate||'—'),fmt(rv),fmt(due),
-        cvBadge(st,o.yunNo?'done':'wait'),esc(o.yunNo||'—'),esc(o.note||''),cvOps('orders',o.id,extra)],
-      vals:{customer:o.customer,orderNo:o.orderNo,qty:num(o.qty),amount:amt,deliveryDate:o.deliveryDate,
+      cells:[esc(o.customer||'—'),'<b>'+esc(o.orderNo||'—')+'</b>',fmtDate(o.orderDate),
+        esc(o.qty||'—'),esc(o.spec||'—'),fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
+        fmt(amt),esc(o.currency||'EUR'),fmtDate(o.deliveryDate),
+        esc(o.tradeTerms||'—'),esc(o.transportMethod||'—'),esc(o.paymentMethod||'—'),
+        fmt(rv),fmt(due),cvBadge(st,o.yunNo?'done':'wait'),esc(o.yunNo||'—'),esc(o.note||'')],
+      vals:{customer:o.customer,orderNo:o.orderNo,orderDate:o.orderDate,qty:num(o.qty),amount:amt,deliveryDate:o.deliveryDate,
         recv:rv,due:due,status:st,yunNo:o.yunNo,
-        search:[o.customer,o.orderNo,o.spec,o.note,o.yunNo].join(' ')}
+        search:[o.customer,o.orderNo,o.orderDate,o.spec,o.tradeTerms,o.transportMethod,o.paymentMethod,o.note,o.yunNo].join(' ')}
     };
   });
   return {
     lead:'num',
-    head:[{t:'客户',k:'customer'},{t:'订单号',k:'orderNo'},{t:'数量',k:'qty',r:1},{t:'规格'},
-      {t:'订单金额',k:'amount',r:1},{t:'币种'},{t:'交货日期',k:'deliveryDate'},
-      {t:'已收汇',k:'recv',r:1},{t:'欠款',k:'due',r:1},{t:'状态'},{t:'运编号',k:'yunNo'},{t:'备注'},{t:'操作',w:150}],
+    head:[{t:'客户',k:'customer'},{t:'订单号',k:'orderNo'},{t:'日期',k:'orderDate'},{t:'数量',k:'qty',r:1},{t:'规格'},
+      {t:'单价',k:'unitPrice',r:1},{t:'包装单价',k:'packPrice',r:1},{t:'订单金额',k:'amount',r:1},{t:'币种'},{t:'交货日期',k:'deliveryDate'},
+      {t:'交易条款',k:'tradeTerms'},{t:'运输方式',k:'transportMethod'},{t:'付款方式',k:'paymentMethod'},
+      {t:'已收汇',k:'recv',r:1},{t:'欠款',k:'due',r:1},{t:'状态'},{t:'运编号',k:'yunNo'},{t:'备注'}],
     rows:rows,
     stats:[{l:'订单总数',v:state.orderLedger.length},{l:'待出运',v:pend},{l:'已出运',v:ship},
       {l:'订单金额合计',v:fmt(tAmt)},{l:'欠款合计',v:fmt(tDue)}],
-    foot:['合计','','','',fmt(tAmt),'','',fmt(tRecv),fmt(tDue),'','','','']
+    foot:['合计','','','','','','',fmt(tAmt),'','','','','',fmt(tRecv),fmt(due),'','','']
   };
 }
 function cvReceiptsData(){
@@ -1867,7 +1899,7 @@ function cvReceiptsData(){
     const o=ordMap[String(x.orderNo||'').trim()]||{};
     return {
       raw:x,
-      cells:[esc(x.date||'—'),'<b>'+esc(x.orderNo||'—')+'</b>',esc(o.customer||'—'),
+      cells:[fmtDate(x.date),'<b>'+esc(x.orderNo||'—')+'</b>',esc(o.customer||'—'),
         fmt(num(x.amount)),esc(x.rate||'—'),esc(x.adjust||'—'),esc(x.bankFee||'—'),fmt(cny),
         esc(x.payee||'无锡天梁'),cvBadge(st,x.yunNo?'done':'wait'),esc(x.yunNo||'—'),esc(x.note||''),
         cvOps('receipts',x.id)],
@@ -1896,18 +1928,23 @@ function cvGroupData(){
     return {
       raw:o,
       no:no,
-      cells:[esc(o.customer||'—'),'<b>'+esc(no||'—')+'</b>',esc(o.qty||'—'),esc(o.spec||'—'),
-        fmt(num(o.amount)),esc(o.currency||'EUR'),fmt(rv),fmt(due),String(cnt[no]||0),esc(o.deliveryDate||'—')],
-      vals:{customer:o.customer,orderNo:no,amount:num(o.amount),recv:rv,due:due,status:'待出运',
-        search:[o.customer,no,o.spec,o.deliveryDate].join(' ')}
+      cells:[esc(o.customer||'—'),'<b>'+esc(no||'—')+'</b>',fmtDate(o.orderDate),
+        esc(o.qty||'—'),esc(o.spec||'—'),fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
+        fmt(num(o.amount)),esc(o.currency||'EUR'),fmtDate(o.deliveryDate),
+        fmt(rv),fmt(due),String(cnt[no]||0)],
+      vals:{customer:o.customer,orderNo:no,orderDate:o.orderDate,qty:num(o.qty),
+        unitPrice:o.unitPrice,packPrice:o.packPrice,amount:num(o.amount),deliveryDate:o.deliveryDate,
+        recv:rv,due:due,status:'待出运',
+        search:[o.customer,no,o.orderDate,o.spec,o.unitPrice,o.packPrice,o.deliveryDate].join(' ')}
     };
   });
   const sel=[...cv.selected].filter(no=>list.some(o=>String(o.orderNo||'').trim()===no));
   const pickedRecv=state.receiptLedger.filter(x=>sel.includes(String(x.orderNo||'').trim())&&!x.yunNo).length;
   return {
     lead:'check',
-    head:[{t:'客户',k:'customer'},{t:'订单号',k:'orderNo'},{t:'数量'},{t:'规格'},
-      {t:'订单金额',k:'amount',r:1},{t:'币种'},{t:'已收汇',k:'recv',r:1},{t:'欠款',k:'due',r:1},{t:'收汇笔数'},{t:'交货日期'}],
+    head:[{t:'客户',k:'customer'},{t:'订单号',k:'orderNo'},{t:'日期',k:'orderDate'},{t:'数量',k:'qty',r:1},{t:'规格'},
+      {t:'单价',k:'unitPrice',r:1},{t:'包装单价',k:'packPrice',r:1},{t:'订单金额',k:'amount',r:1},{t:'币种'},{t:'交货日期',k:'deliveryDate'},
+      {t:'已收汇',k:'recv',r:1},{t:'欠款',k:'due',r:1},{t:'收汇笔数'}],
     rows:rows,
     stats:[{l:'待出运订单',v:list.length},{l:'已勾选',v:sel.length},
       {l:'预览运编号',v:nextYunNo()},{l:'将带入收汇',v:pickedRecv},{l:'已出运',v:state.orderLedger.length-list.length}],
@@ -1924,7 +1961,7 @@ function cvArchiveData(){
     const nos=[...new Set((r.receipts||[]).map(x=>(x.orderNo||'').trim()).filter(Boolean))].join('、');
     return {
       raw:r,
-      cells:['<b>'+esc(r.info.yunNo||'—')+'</b>',esc(r.info.customer||'—'),esc(r.info.shipDate||'—'),
+      cells:['<b>'+esc(r.info.yunNo||'—')+'</b>',esc(r.info.customer||'—'),fmtDate(r.info.shipDate),
         esc(r.info.port||'—'),esc(r.info.container||'—'),esc(nos||'—'),esc(m.payee),
         fmt(m.net),fmt(m.inv),fmt(m.rebate),fmt(m.profit),cvBadge(st,badge),
         '<div class="cv-op"><button data-cvopen="'+r.id+'">查看</button><button data-cvcopy="'+r.id+'">复制</button><button class="dl" data-cvdel="'+r.id+'">删</button></div>'],
@@ -1974,7 +2011,7 @@ function cvPayflowData(){
   const rows=list.map(x=>({
     raw:x,key:x.key,
     cells:[
-      '<span class="pf-caret">▸</span>'+esc(x.date||'—'),
+      '<span class="pf-caret">▸</span>'+fmtDate(x.date),
       esc(x.yunNo||'—'),esc(x.customer||'—'),
       cvBadge(x.kindName,x.kindName==='预付款'?'':'done'),
       '<b>'+esc(x.orderNo||'—')+'</b>',esc(x.payee),fmt(x.amount),esc(x.note||'—')
@@ -2009,15 +2046,23 @@ function cvFilteredRows(){
   if(cv.status)rows=rows.filter(r=>r.vals.status===cv.status);
   if(cv.payee)rows=rows.filter(r=>r.vals.payee===cv.payee);
   if(cv.sort)rows.sort((a,b)=>{
-    let va=a.vals[cv.sort],vb=b.vals[cv.sort];
-    if(va===undefined||va===null)va='';if(vb===undefined||vb===null)vb='';
-    return (typeof va==='number'&&typeof vb==='number'?(va-vb):String(va).localeCompare(String(vb),'zh-CN'))*cv.dir;
+    const va=a.vals[cv.sort],vb=b.vals[cv.sort];
+    // 日期列：归一化为时间戳比较（与「订单管理」一致），空值固定排到最后，不受排序方向影响
+    if(CV_DATE_COLS.has(cv.sort)){
+      const ta=cvSortKey(va),tb=cvSortKey(vb);
+      if(ta===null||tb===null){if(ta===null&&tb===null)return 0;return ta===null?1:-1;}
+      return (ta-tb)*cv.dir;
+    }
+    let na=va===undefined||va===null?'':va,nb=vb===undefined||vb===null?'':vb;
+    const cmp=(typeof na==='number'&&typeof nb==='number'?(na-nb):String(na).localeCompare(String(nb),'zh-CN'));
+    return cmp*cv.dir;
   });
   return rows;
 }
 function switchTab(tab){
   if(!['orders','receipts','group','archive','payflow'].includes(tab))return;
-  cv.tab=tab;cv.page=1;cv.status='';cv.payee='';cv.sort='';cv.search='';cv.expanded.clear();
+  cv.tab=tab;cv.page=1;cv.status='';cv.payee='';cv.search='';cv.expanded.clear();
+  const _def=CV_DEFAULT_SORT[tab];cv.sort=_def?_def.k:'';cv.dir=_def?_def.dir:-1;
   const se=$('#cvSearch');if(se)se.value='';
   renderCenter();
 }
@@ -2037,7 +2082,8 @@ function renderCenter(){
   pe.value=cv.payee;pe.style.display=(cv.tab==='archive'||cv.tab==='receipts'||isFlow)?'':'none';
   // 货款流水为派生数据：隐藏「新增 / 导入」，仅保留导出
   $('#cvBtnImport').style.display=(isGroup||isFlow)?'none':'';
-  $('#cvBtnNew').style.display=(isGroup||isFlow)?'none':'';
+  // 订单台账数据全部来自「订单管理」同步，不允许手工新增；其余 tab 保留新增按钮
+  $('#cvBtnNew').style.display=(isGroup||isFlow||cv.tab==='orders')?'none':'';
   $('#cvBtnExportXlsx').style.display=isGroup?'none':'';
   $('#cvBtnExportCsv').style.display=isGroup?'none':'';
   $('#cvBtnNew').textContent=cv.tab==='archive'?'＋ 新增一票':cv.tab==='orders'?'＋ 新增订单':'＋ 新增收汇';
@@ -2231,7 +2277,7 @@ function cvRows(){
   const list=cvFilteredRows();
   if(cv.tab==='orders'){
     const out=[CV_EXPORT_HEAD.orders.slice()];
-    list.forEach(row=>{const o=row.raw;out.push([o.customer,o.orderNo,o.qty,o.spec,o.amount,o.currency,o.deliveryDate,o.note,o.yunNo?'已出运':'待出运',o.yunNo])});
+    list.forEach(row=>{const o=row.raw;out.push([o.customer,o.orderNo,o.orderDate,o.qty,o.spec,o.unitPrice,o.packPrice,o.amount,o.currency,o.deliveryDate,o.tradeTerms,o.transportMethod,o.paymentMethod,o.note,o.yunNo?'已出运':'待出运',o.yunNo])});
     return out;
   }
   if(cv.tab==='receipts'){
