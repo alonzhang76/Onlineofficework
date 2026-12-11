@@ -13107,6 +13107,9 @@ if (document.readyState === 'loading') {
     window.addEventListener('cloud-data-updated', function (e) {
         var changedKeys = (e && e.detail && e.detail.keys) || [];
         if (changedKeys.length === 0) return;
+        // 编辑中（焦点在输入控件或 contenteditable 内联编辑）跳过自动重渲染，避免覆盖未保存的编辑
+        var _ae = document.activeElement;
+        if (_ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(_ae.tagName) || _ae.isContentEditable)) return;
 
         var activeTab = (pageController && pageController.currentActiveTab) || 'order';
         // 标签页 → 该页关心的存储键

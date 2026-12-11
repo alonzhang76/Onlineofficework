@@ -62,6 +62,23 @@ var _cache = {};
 var _cacheTimestamps = {};
 var _recentWrites = {};
 var _initialized = false;
+// ===== 编辑输入保持：有未保存的表单编辑时，暂停自动云端回灌 =====
+// 与通用 cloudbase-sync.js 同一修复：编辑只在表单、未写 localStorage（_recentWrites 不更新）时，
+// 30s 编辑守卫不会触发，10s 轮询 refreshFromCloud 会用云端旧数据回灌覆盖未保存编辑。
+// 监听全局表单输入：有输入即暂停自动回灌一段时间（连续输入续期），停止输入后恢复。
+// 只影响自动轮询；手动"下载云端数据"（forceRefreshFromCloud）会临时清除此保持，不受影响。
+var WAGE_EDIT_INPUT_HOLD_MS = 180000;
+var _wageEditInputHoldUntil = 0;
+function _wageMarkEditingInput(e) {
+  var t = e && e.target; if (!t || !t.tagName) return;
+  var tag = String(t.tagName).toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable === true) _wageEditInputHoldUntil = Date.now() + WAGE_EDIT_INPUT_HOLD_MS;
+}
+try {
+  document.addEventListener('input', _wageMarkEditingInput, true);
+  document.addEventListener('change', _wageMarkEditingInput, true);
+  document.addEventListener('focusin', _wageMarkEditingInput, true);
+} catch (e) {}
 var _initPromise = null;
 
 // 云端条数快照（独立于可能混入本地值的 _cache），null 表示尚未加载
@@ -503,6 +520,8 @@ async function refreshFromCloud() {
     }
   } catch (e) {}
   if (hasRecentEdit) return [];
+  // 编辑保持：有未保存的表单输入时，暂停自动回灌（手动强制下载已临时清除此保持，不受影响）
+  if (Date.now() < _wageEditInputHoldUntil) return [];
 
   try {
     // 只拉取本应用 8 个键（云端是多应用共享表，全表扫描会把其他应用数据拉进本地缓存）
@@ -585,12 +604,15 @@ async function forceRefreshFromCloud() {
   }
   var savedRW = _recentWrites;
   _recentWrites = {};
+  var savedHold = _wageEditInputHoldUntil;
+  _wageEditInputHoldUntil = 0; // 手动下载无视编辑输入保持，强制拉取云端最新
   try {
     return await refreshFromCloud();
   } finally {
     // 把手动下载期间新出现的写入合并回去（理论上没有，防御）
     for (var k2 in _recentWrites) { savedRW[k2] = _recentWrites[k2]; }
     _recentWrites = savedRW;
+    _wageEditInputHoldUntil = savedHold;
   }
 }
 

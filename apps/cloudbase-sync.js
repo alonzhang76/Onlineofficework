@@ -77,6 +77,27 @@
   var initialized = false;
   var initPromise = null;
   var recentWrites = {}; // 记录本地写入时间，防止云端旧数据覆盖
+  // ===== 编辑输入保持：有未保存的表单编辑时，暂停自动云端回灌 =====
+  // 编辑内容还在表单/内存、尚未写 localStorage（未更新本地版本号）时，per-key 的 recentWrites/LWW
+  // 保护都不会触发，15s 轮询 refreshFromCloud 会用云端旧数据回灌覆盖本地，导致"还没保存就变回旧数据"。
+  // 这里监听全局表单输入：一旦有输入即暂停自动回灌一段时间（连续输入自动续期），停止输入后才恢复。
+  // 只影响自动轮询，手动"云端下载/上传"不受影响。
+  var EDIT_INPUT_HOLD_MS = 180000; // 停止输入后 3 分钟内不自动回灌
+  var _editInputHoldUntil = 0;
+  function _markEditingInput(e) {
+    var t = e && e.target;
+    if (!t || !t.tagName) return;
+    var tag = String(t.tagName).toUpperCase();
+    var editable = (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable === true);
+    if (!editable) return;
+    _editInputHoldUntil = Date.now() + EDIT_INPUT_HOLD_MS;
+  }
+  try {
+    document.addEventListener('input', _markEditingInput, true);
+    document.addEventListener('change', _markEditingInput, true);
+    // focus 进入编辑控件（内联编辑 / 弹窗表单，即使还没输入）也暂停自动回灌，避免编辑界面被重渲染覆盖
+    document.addEventListener('focusin', _markEditingInput, true);
+  } catch (e) {}
   var authedUser = null;   // 当前认证用户（共享账号或匿名）
   var authFailReason = ''; // 认证失败原因（用于手机端可见提示）
 
@@ -1469,6 +1490,8 @@
     if (!sb || !initialized || cloudLoadDenied) return false;
     // ⚠️ 页面设置了 __NO_AUTO_CLOUD_LOAD__ 时，定时刷新也跳过
     if (window.__NO_AUTO_CLOUD_LOAD__) return false;
+    // 编辑保持：用户有未保存的表单输入时，暂停自动回灌，避免覆盖编辑中的数据（手动"云端下载"不受影响）
+    if (Date.now() < _editInputHoldUntil) return false;
     // 导入保护期内不拉取云端数据（防止旧数据覆盖刚导入的新数据）
     if (isImportProtected()) return false;
     // 网络慢冷却期：暂停定时刷新，冷却结束后由下一个定时周期自动恢复（无需人工干预）

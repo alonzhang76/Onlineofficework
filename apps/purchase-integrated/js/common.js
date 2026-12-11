@@ -413,9 +413,9 @@ const Data = {
     if (mode !== 'update') { rec.createdBy = u.username; rec.createdByName = u.name || u.username; }
     rec.updatedBy = u.username; rec.updatedByName = u.name || u.username;
   },
-  add(coll, rec) { this.stamp(rec, 'add'); const arr = DB.get(coll, []); arr.unshift(rec); DB.set(coll, arr); if (window.NC) NC.onAdd(coll, rec); },
-  update(coll, id, patch) { this.stamp(patch, 'update'); const arr = DB.get(coll, []); const i = arr.findIndex(r => r.id === id); if (i > -1) { Object.assign(arr[i], patch, { updatedAt: new Date().toISOString() }); DB.set(coll, arr); } },
-  remove(coll, id) { DB.set(coll, DB.get(coll, []).filter(r => r.id !== id)); }
+  add(coll, rec) { this.stamp(rec, 'add'); const arr = DB.get(coll, []); arr.unshift(rec); DB.set(coll, arr); cloudPushNow(coll); if (window.NC) NC.onAdd(coll, rec); },
+  update(coll, id, patch) { this.stamp(patch, 'update'); const arr = DB.get(coll, []); const i = arr.findIndex(r => r.id === id); if (i > -1) { Object.assign(arr[i], patch, { updatedAt: new Date().toISOString() }); DB.set(coll, arr); cloudPushNow(coll); } },
+  remove(coll, id) { DB.set(coll, DB.get(coll, []).filter(r => r.id !== id)); cloudPushNow(coll); }
 };
 /* 经办人色标：按用户名稳定取色（同一人永远同色，多人一眼区分） */
 function userHue(s) { const str = String(s || 'x'); let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 360; return h; }

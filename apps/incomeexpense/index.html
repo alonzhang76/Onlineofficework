@@ -1259,6 +1259,10 @@
                 var detail = (e && e.detail) || {};
                 var keys = detail.keys || [];
                 if (!keys.length) return;
+                // 编辑中（焦点在输入控件）跳过自动重渲染，避免覆盖未保存的输入；
+                // 通用同步层在编辑输入时已暂停自动回灌，此处为双保险。
+                var _ae = document.activeElement;
+                if (_ae && /^(INPUT|TEXTAREA|SELECT)$/.test(_ae.tagName)) return;
                 try {
                     // 云端数据到达后重新加载当前公司的交易列表与待办
                     if (typeof loadTransactions === 'function') loadTransactions();
