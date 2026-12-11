@@ -102,6 +102,19 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(37,99,235,.10)}
 input.num{text-align:right;font-variant-numeric:tabular-nums}
 input[readonly]{background:#f8fafc;color:#475569}
+/* 需要人工输入的输入框醒目黄底（自动计算/只读字段除外），防止遗漏：主编辑器 + 录入弹窗 */
+.content input:not([readonly]):not([disabled]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),
+.content select:not([disabled]),
+.content textarea:not([readonly]):not([disabled]),
+.modal-box input:not([readonly]):not([disabled]):not([type=checkbox]):not([type=radio]),
+.modal-box select:not([disabled]),
+.modal-box textarea:not([readonly]):not([disabled]){background:#fff3bf}
+.content input:not([readonly]):not([disabled]):focus,
+.content select:not([disabled]):focus,
+.content textarea:not([readonly]):not([disabled]):focus,
+.modal-box input:not([readonly]):not([disabled]):focus,
+.modal-box select:not([disabled]):focus,
+.modal-box textarea:not([readonly]):not([disabled]):focus{background:#ffe066}
 textarea{resize:vertical;min-height:42px}
 .inline-rate{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--muted)}
 .inline-rate input{width:52px;padding:3px 5px;text-align:right}
@@ -326,6 +339,9 @@ table.min{width:100%;min-width:0}
 .cv-toolbar{background:#fff;border:1px solid var(--border);border-radius:8px;padding:9px 11px;display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .cv-toolbar input,.cv-toolbar select{width:auto;padding:5px 8px;font-size:11.5px}
 .cv-toolbar .cv-search{flex:1;min-width:200px;width:auto}
+/* 新增收汇 / 新增记事：绿底白字醒目按钮 */
+#cvBtnNew{background:#059669!important;color:#fff!important;border:1px solid #059669!important;font-weight:600}
+#cvBtnNew:hover{background:#047857!important;border-color:#047857!important;color:#fff!important}
 .cv-card{background:#fff;border:1px solid var(--border);border-radius:8px;overflow:hidden;box-shadow:var(--shadow)}
 .cv-card .tbl-wrap{overflow-x:auto}
 table.cv{width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap}
@@ -333,6 +349,7 @@ table.cv th{position:sticky;top:0;z-index:1;background:#f8fafc;padding:7px 9px;f
 table.cv th.srt{cursor:pointer;user-select:none}
 table.cv th.srt:hover{color:var(--primary)}
 table.cv td{padding:6px 9px}
+table.cv th.r,table.cv td.r{text-align:right;font-variant-numeric:tabular-nums}
 /* 规格列：内容过长时省略号截断，悬停 title 显示全文 */
 .cell-spec{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;cursor:help}
 table.cv tbody tr:hover{background:#f5f9ff}
@@ -2095,6 +2112,46 @@ const CV_EXPORT_HEAD={
   payflow:['付款日期','运编号','客户','类型','订单号','收款抬头(自动推断)','付款金额','备注']
 };
 function cvBadge(t,cls){return '<span class="badge '+(cls||'')+'">'+esc(t)+'</span>'}
+/* 运编号付货款抬头（龙力/普利美）：取开票与预付款/尾款明细的抬头合集 */
+function factoryPayees(r){
+  var set={};
+  ['invoices','prepays','balances'].forEach(function(k){(r[k]||[]).forEach(function(x){if(x.payee)set[x.payee]=1})});
+  var ks=Object.keys(set);
+  return ks.length?ks.join('、'):'—';
+}
+/* 运编号「付给龙力/普利美货款」状态：按开票总额与已付货款（预付款+尾款）判断；未开票显示预付款金额 */
+function payStatusText(m){
+  if(m.inv<=0.005){
+    if(m.pre>0.005)return {txt:'预付款 '+fmt(m.pre),color:'#b45309'};
+    return {txt:'未开票',color:'#6b7280'};
+  }
+  if(m.owe>0.005)return {txt:'欠款 '+fmt(m.owe),color:'#dc2626'};
+  if(m.paid-m.inv>0.005)return {txt:'多付 '+fmt(m.paid-m.inv),color:'#2563eb'};
+  return {txt:'已付清',color:'#059669'};
+}
+function payStatusHTML(m){var s=payStatusText(m);return '<span class="badge" style="background:'+s.color+'1a;color:'+s.color+'">'+esc(s.txt)+'</span>';}
+/* 订单「付给工厂货款」聚合：跨所有运编号档案按订单号汇总开票与预付款/尾款 */
+function orderPayAgg(no){
+  no=String(no||'').trim();var inv=0,pre=0,bal=0;
+  state.records.forEach(function(r){
+    (r.invoices||[]).forEach(function(x){if(String(x.orderNo||'').trim()===no)inv+=num(x.qty)*num(x.price)});
+    (r.prepays||[]).forEach(function(x){if(String(x.orderNo||'').trim()===no)pre+=num(x.amount)});
+    (r.balances||[]).forEach(function(x){if(String(x.orderNo||'').trim()===no)bal+=num(x.amount)});
+  });
+  return {inv:inv,pre:pre,bal:bal,paid:pre+bal,owe:inv-pre-bal};
+}
+/* 订单台账状态：收汇 + 出运 + 付款 三个组合标签 */
+function orderStatus3(yunNo,rv,amt,agg){
+  var rt,rc;
+  if(rv<=0.005){rt='未收汇';rc='#6b7280';}
+  else if(rv>=amt-0.005){rt='已收齐';rc='#059669';}
+  else{rt='部分收';rc='#b45309';}
+  var st=yunNo?'已出运':'待出运',sc=yunNo?'#059669':'#b45309';
+  var ps=payStatusText(agg);
+  function b(t,c){return '<span class="badge" style="background:'+c+'1a;color:'+c+'">'+esc(t)+'</span>';}
+  return '<div style="display:flex;flex-direction:column;gap:3px;align-items:flex-start;white-space:nowrap">'
+    +b('收汇 '+rt,rc)+b('出运 '+st,sc)+b('付款 '+ps.txt,ps.color)+'</div>';
+}
 function cvOps(kind,id,extra){
   return '<div class="cv-op">'+(extra||'')+'<button data-lededit="'+kind+':'+id+'">编辑</button><button class="dl" data-leddel="'+kind+':'+id+'">删</button></div>';
 }
@@ -2199,7 +2256,7 @@ function cvOrdersData(){
         esc(o.qty||'—'),'<span class="cell-spec" title="'+esc(o.spec||'')+'">'+esc(o.spec||'—')+'</span>',fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
         fmt(amt),esc(o.currency||'EUR'),fmtDate(o.deliveryDate),
         esc(o.tradeTerms||'—'),esc(o.transportMethod||'—'),esc(o.paymentMethod||'—'),
-        fmt(rv),fmt(due),cvBadge(st,o.yunNo?'done':'wait'),esc(o.yunNo||'—'),esc(o.note||''),
+        fmt(rv),fmt(due),orderStatus3(o.yunNo,rv,amt,orderPayAgg(o.orderNo)),esc(o.yunNo||'—'),esc(o.note||''),
         '<div class="cv-op"><button data-po="'+esc(o.orderNo||'')+'" title="查看/下载PO">📄 PO</button></div>'],
       vals:{customer:o.customer,orderNo:o.orderNo,orderDate:o.orderDate,qty:num(o.qty),amount:amt,deliveryDate:o.deliveryDate,
         recv:rv,due:due,status:st,yunNo:o.yunNo,
@@ -2285,23 +2342,23 @@ function cvArchiveData(){
   const allNet=T('net'),allInv=T('inv'),allPro=T('profit');
   const rows=state.records.map(r=>{
     const m=computeSummary(r),st=r.info.status||'待收汇';
-    const badge=st==='已完成'||st==='已收齐'?'done':st==='待收汇'?'wait':'';
+    const fp=factoryPayees(r);
     const nos=[...new Set((r.receipts||[]).map(x=>(x.orderNo||'').trim()).filter(Boolean))].join('、');
     return {
       raw:r,
       cells:['<b>'+esc(r.info.yunNo||'—')+'</b>',esc(r.info.customer||'—'),fmtDate(r.info.shipDate),
-        esc(r.info.port||'—'),esc(r.info.container||'—'),esc(nos||'—'),esc(m.payee),
-        fmt(m.net),fmt(m.inv),fmt(m.rebate),fmt(m.profit),cvBadge(st,badge),
+        esc(r.info.port||'—'),esc(r.info.container||'—'),esc(nos||'—'),esc(fp),
+        fmt(m.net),fmt(m.inv),fmt(m.rebate),fmt(m.profit),payStatusHTML(m),
         '<div class="cv-op"><button data-cvopen="'+r.id+'">查看</button><button class="dl" data-cvdel="'+r.id+'">删</button></div>'],
       vals:{yunNo:r.info.yunNo,customer:r.info.customer,shipDate:r.info.shipDate,net:m.net,inv:m.inv,
-        rebate:m.rebate,profit:m.profit,payee:m.payee,status:st,
+        rebate:m.rebate,profit:m.profit,payee:fp,status:st,
         search:[r.info.yunNo,r.info.blNo,r.info.customer,r.info.port,nos,r.info.invoiceNo,r.info.customsNo,r.info.sales,r.info.remark].join(' ')}
     };
   });
   return {
     lead:'num',
     head:[{t:'运编号',k:'yunNo'},{t:'客户',k:'customer'},{t:'出货日期',k:'shipDate'},{t:'目的港'},{t:'柜型'},
-      {t:'订单号'},{t:'收款抬头',k:'payee'},{t:'净收汇',k:'net',r:1},{t:'开票总额',k:'inv',r:1},
+      {t:'订单号'},{t:'付货款抬头',k:'payee'},{t:'净收汇',k:'net',r:1},{t:'开票总额',k:'inv',r:1},
       {t:'退税额',k:'rebate',r:1},{t:'盈亏',k:'profit',r:1},{t:'状态'},{t:'操作',w:120}],
     rows:rows,
     stats:[
@@ -2372,7 +2429,7 @@ function cvFilteredRows(){
   const q=cv.search.trim().toLowerCase();
   if(q)rows=rows.filter(r=>String(r.vals.search||'').toLowerCase().includes(q));
   if(cv.status)rows=rows.filter(r=>r.vals.status===cv.status);
-  if(cv.payee)rows=rows.filter(r=>r.vals.payee===cv.payee);
+  if(cv.payee)rows=rows.filter(r=>String(r.vals.payee||'').indexOf(cv.payee)>=0);
   if(cv.sort)rows.sort((a,b)=>{
     const va=a.vals[cv.sort],vb=b.vals[cv.sort];
     // 日期列：归一化为时间戳比较（与「订单管理」一致），空值固定排到最后，不受排序方向影响
@@ -2505,7 +2562,7 @@ function renderCenter(){
   st.innerHTML=(CV_STATUS_OPTS[cv.tab]||[['','全部']]).map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('');
   st.value=cv.status;st.style.display=isGroup?'none':'';
   const pe=$('#cvPayee');
-  const peOpts=cv.tab==='archive'?[['','全部抬头'],['无锡天梁','无锡天梁'],['龙力','龙力'],['普利美','普利美']]
+  const peOpts=cv.tab==='archive'?[['','全部抬头'],['龙力','龙力'],['普利美','普利美']]
     :isFlow?[['','全部抬头'],['龙力','龙力'],['普利美','普利美'],['待指定','待指定']]
     :cv.tab==='receipts'?[['','全部抬头'],['无锡天梁','无锡天梁']]:[['','全部']];
   pe.innerHTML=peOpts.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('');
