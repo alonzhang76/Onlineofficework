@@ -355,6 +355,7 @@ table.min{width:100%;min-width:0}
 tr.row-src td{background:#f8fafc}
 tr.row-src span{color:#334155}
 tr.row-src td.r span{font-variant-numeric:tabular-nums}
+#tblRec th.r,#tblRec td.r{text-align:right;font-variant-numeric:tabular-nums}
 .cv-card{background:#fff;border:1px solid var(--border);border-radius:8px;overflow:hidden;box-shadow:var(--shadow)}
 .cv-card .tbl-wrap{overflow-x:auto}
 table.cv{width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap}
@@ -604,7 +605,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
           </div>
         </div>
         <div class="card-body">
-          <div class="infobar">💡 <b>银行手续费</b>与<b>收汇金额同币种</b>（紧跟在金额后面）。<b>折人民币 ＝（收汇金额 − 银行手续费）× 汇率</b>。<b>调整金额</b>支持正负数：正数追加、负数扣减。<b>本笔净额 ＝ 折人民币 ＋ 调整金额 − 代理费</b>（手续费已在折人民币里扣过，不再重复扣）；代理费 ＝ 折人民币 × 代理费率。<b>欠款判断</b>按「收汇金额＋银行手续费」计客户实付，不会误判客户还欠外汇。</div>
+          <div class="infobar">💡 <b>银行手续费</b>与<b>收汇金额同币种</b>（紧跟在金额后面），仅单独列示，不从折人民币或本笔净额中扣除。<b>折人民币 ＝ 收汇金额 × 汇率</b>。<b>调整金额</b>支持正负数：正数追加、负数扣减。<b>本笔净额 ＝ 折人民币 ＋ 调整金额 − 代理费</b>；代理费 ＝ 折人民币 × 代理费率。<b>欠款判断</b>按「收汇金额＋银行手续费」计客户实付，不会误判客户还欠外汇。</div>
           <div class="tbl-wrap"><table id="tblRec" style="min-width:1030px">
             <thead><tr>
               <th style="width:95px">收款抬头<small>Payee</small></th>
@@ -1676,7 +1677,7 @@ function renderRows(){
       <td>${ro?'<b>'+esc(x.orderNo||'—')+'</b>':`<input list="orderNoList" data-t="receipts" data-i="${i}" data-k="orderNo" value="${esc(x.orderNo)}" placeholder="订单号">`}</td>
       <td>${ro?rd(fmtDate(x.date)):`<input type="date" data-t="receipts" data-i="${i}" data-k="date" value="${esc(x.date)}">`}</td>
       <td class="r">${ro?rd(fmt(num(x.amount))):`<input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="amount" value="${esc(x.amount)}">`}</td>
-      <td class="r">${ro?rd(x.bankFee,'银行手续费（与收汇金额同币种）'):`<input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="bankFee" value="${esc(x.bankFee)}" title="银行手续费：与收汇金额同币种；本笔净额会扣除，欠款判断时加回">`}</td>
+      <td class="r">${ro?rd(x.bankFee,'银行手续费（与收汇金额同币种）'):`<input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="bankFee" value="${esc(x.bankFee)}" title="银行手续费：与收汇金额同币种；单独列示，不从折人民币或本笔净额中扣除；欠款判断时计入客户实付">`}</td>
       <td class="calc-cell pct" id="rcPct${i}">—</td>
       <td class="r">${ro?rd(x.rate):`<input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="rate" value="${esc(x.rate)}">`}</td>
       <td class="calc-cell" id="rcCny${i}">0.00</td>
@@ -1768,9 +1769,9 @@ function calc(){
   r.receipts.forEach((x,i)=>{
     const amt=num(x.amount),rate=num(x.rate),fee=num(x.bankFee);
     const bank=fee*rate; // 手续费折人民币（仅供银行手续费列参考）
-    const cny=(amt-fee)*rate; // 折人民币已扣除银行手续费
+    const cny=amt*rate; // 折人民币不扣银行手续费
     const adj=num(x.adjust),agent=cny*agentRate/100;
-    const net=cny+adj-agent; // 净额不再重复扣手续费
+    const net=cny+adj-agent; // 本笔净额不扣银行手续费
     sumAmt+=amt;sumCny+=cny;sumAdj+=adj;sumBank+=bank;sumAgent+=agent;recNetTotal+=net;
     const ec=document.getElementById('rcCny'+i);if(ec)ec.textContent=fmt(cny);
     const ea=document.getElementById('rcAgent'+i);if(ea)ea.textContent=fmt(agent);
@@ -1969,7 +1970,7 @@ function buildFlowHTML(){
   let recNet=0,sumAmt=0,sumCny=0,sumAdj=0,sumBank=0,sumAgent=0;
   const recRows=r.receipts.map(x=>{
     const amt=num(x.amount),rate=num(x.rate),fee=num(x.bankFee);
-    const bank=fee*rate,cny=(amt-fee)*rate;
+    const bank=fee*rate,cny=amt*rate;
     const adj=num(x.adjust),agent=cny*ar/100,net=cny+adj-agent;
     recNet+=net;sumAmt+=amt;sumCny+=cny;sumAdj+=adj;sumBank+=bank;sumAgent+=agent;
     return `<tr><td>${esc(x.date||'')}</td><td>${esc(x.orderNo||'—')}</td><td class="r">${fmt(amt)}</td><td class="r">${fmt(fee)}</td><td class="r">${fmt(rate)}</td><td class="r">${fmt(cny)}</td><td class="r">${fmt(adj)}</td><td class="r">${fmt(bank)}</td><td class="r">${fmt(agent)}</td><td class="r"><b>${fmt(net)}</b></td></tr>`;
@@ -2009,10 +2010,10 @@ function buildFlowHTML(){
 
   // 1 收汇明细
   h+=`<div class="flow-sec"><h5><span class="n">1</span> 每笔收汇净额 <small>Receipts · 代理费 ${fmt(ar,2)}% 自动计算</small></h5>
-    <div class="flow-note">折人民币 ＝ <b>（金额 − 银行手续费）× 汇率</b>；本笔净额 ＝ <b>折人民币 ＋ 调整 − 代理费</b>（手续费已在折人民币中扣过，不再重复扣）；代理费 ＝ 折人民币 × ${fmt(ar,2)}%。<b>银行手续费与收汇金额同币种</b>，调整填正数为追加，负数为扣减。</div>
+    <div class="flow-note">折人民币 ＝ <b>金额 × 汇率</b>；本笔净额 ＝ <b>折人民币 ＋ 调整 − 代理费</b>；代理费 ＝ 折人民币 × ${fmt(ar,2)}%。<b>银行手续费与收汇金额同币种，仅单独列示，不从折人民币或本笔净额中扣除</b>；调整填正数为追加，负数为扣减。</div>
     <table class="flow-tbl"><thead><tr><th>收汇日期</th><th>订单号</th><th class="r">金额</th><th class="r">银行费(原币)</th><th class="r">汇率</th><th class="r">折人民币</th><th class="r">调整</th><th class="r">银行费(CNY)</th><th class="r">代理费</th><th class="r">本笔净额</th></tr></thead>
-    <tbody>${recRows||'<tr><td colspan="9" style="text-align:center;color:#9ca3af">无收汇记录</td></tr>'}</tbody>
-    <tfoot><tr><td colspan="2">合计</td><td class="r">${fmt(sumAmt)}</td><td class="r">—</td><td class="r">${fmt(sumCny)}</td><td class="r">${fmt(sumAdj)}</td><td class="r">${fmt(sumBank)}</td><td class="r">${fmt(sumAgent)}</td><td class="r">${fmt(recNet)}</td></tr></tfoot></table>
+    <tbody>${recRows||'<tr><td colspan="10" style="text-align:center;color:#9ca3af">无收汇记录</td></tr>'}</tbody>
+    <tfoot><tr><td colspan="2">合计</td><td class="r">${fmt(sumAmt)}</td><td class="r">—</td><td class="r">—</td><td class="r">${fmt(sumCny)}</td><td class="r">${fmt(sumAdj)}</td><td class="r">${fmt(sumBank)}</td><td class="r">${fmt(sumAgent)}</td><td class="r">${fmt(recNet)}</td></tr></tfoot></table>
   </div>`;
 
   // 2 净收汇
@@ -2209,7 +2210,7 @@ $('#btnCsv').onclick=()=>{
   const recvByOrder={},orderAmtByNo={};
   r.orders.forEach(o=>{const k=(o.orderNo||'').trim();if(k)orderAmtByNo[k]=num(o.amount)});
   r.receipts.forEach(x=>{
-    const rate=num(x.rate),fee=num(x.bankFee),bank=fee*rate,cny=(num(x.amount)-fee)*rate,agent=cny*num(s.agentRate)/100;
+    const rate=num(x.rate),fee=num(x.bankFee),bank=fee*rate,cny=num(x.amount)*rate,agent=cny*num(s.agentRate)/100;
     const n=cny+num(x.adjust)-agent;net+=n;agentTotal+=agent;
     const k=(x.orderNo||'').trim();
     if(k)recvByOrder[k]=(recvByOrder[k]||0)+num(x.amount)+fee;
@@ -2317,10 +2318,10 @@ function computeSummary(r){
   let recNet=0,recCny=0,recAmt=0,agent=0,bank=0,adj=0,recCount=0;
   r.receipts.forEach(x=>{
     const bankCny=num(x.bankFee)*num(x.rate);
-    const cny=(num(x.amount)-num(x.bankFee))*num(x.rate); // 折人民币已扣银行手续费
+    const cny=num(x.amount)*num(x.rate); // 折人民币不扣银行手续费
     const ag=cny*ar/100;
     recCny+=cny;recAmt+=num(x.amount)+num(x.bankFee);agent+=ag;bank+=bankCny;adj+=num(x.adjust);recCount++;
-    recNet+=cny+num(x.adjust)-ag; // 净额不再重复扣手续费
+    recNet+=cny+num(x.adjust)-ag; // 本笔净额不扣银行手续费
   });
   const exp=r.expenses.reduce((a,x)=>a+num(x.amount),0);
   const net=recNet-exp;
@@ -2571,7 +2572,7 @@ function cvReceiptsData(){
   const ordMap={};state.orderLedger.forEach(o=>{ordMap[String(o.orderNo||'').trim()]=o});
   let tAmt=0,tCny=0,un=0;
   const rows=state.receiptLedger.map(x=>{
-    const cny=(num(x.amount)-num(x.bankFee))*num(x.rate);tAmt+=num(x.amount);tCny+=cny;
+    const cny=num(x.amount)*num(x.rate);tAmt+=num(x.amount);tCny+=cny;
     const st=x.yunNo?'已核销':'未核销';if(!x.yunNo)un++;
     const o=ordMap[String(x.orderNo||'').trim()]||{};
     return {
@@ -2660,7 +2661,7 @@ function cvArchiveData(){
       {l:'代理费总计 ★',v:fmt(T('agent')),color:'#1d4ed8',title:'按各票代理费率自动计算：折人民币 × 代理费率'},
       {l:'银行手续费合计',v:fmt(T('bank'))},
       {l:'调整金额合计',v:fmt(T('adj'))},
-      {l:'收汇净额合计',v:fmt(T('recNet')),title:'折人民币 + 调整 − 银行手续费 − 代理费'},
+      {l:'收汇净额合计',v:fmt(T('recNet')),title:'折人民币 + 调整 − 代理费（不扣银行手续费）'},
       {l:'支出费用合计',v:fmt(T('exp'))},
       {l:'净收汇合计',v:fmt(allNet),color:'var(--green)',title:'收汇净额合计 − 支出费用合计'},
       {l:'开票总额',v:fmt(allInv)},
