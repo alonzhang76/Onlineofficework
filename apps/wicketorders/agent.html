@@ -249,8 +249,8 @@ table.min{width:100%;min-width:0}
 /* 记录中心四 Tab 与台账编辑弹窗 */
 .cv-tabs{display:flex;gap:2px;padding:0 18px;background:#fff;border-bottom:1px solid var(--border);flex-wrap:wrap;flex-shrink:0}
 .cv-tab{border:none;background:none;padding:10px 15px;font-size:11.5px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;font-family:inherit}
-.cv-tab.cur{color:var(--primary);border-bottom-color:var(--primary);font-weight:650}
-.cv-tab:hover{color:var(--primary)}
+.cv-tab.cur{color:#fff;background:var(--primary);border-bottom-color:var(--primary);font-weight:650;border-radius:5px 5px 0 0}
+.cv-tab:not(.cur):hover{color:var(--primary)}
 .lm-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 12px}
 .lm-grid .f{display:flex;flex-direction:column;gap:3px}
 .lm-grid .f.full{grid-column:1/-1}
@@ -604,7 +604,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
           </div>
         </div>
         <div class="card-body">
-          <div class="infobar">💡 <b>银行手续费</b>与<b>收汇金额同币种</b>（紧跟在金额后面）。<b>调整金额</b>支持正负数：正数追加、负数扣减。本笔净额 ＝ 折人民币 ＋ 调整金额 − 银行手续费×汇率 − 代理费；代理费 ＝ 折人民币 × 代理费率。<b>欠款判断</b>按「收汇金额＋银行手续费」计客户实付，不会误判客户还欠外汇。</div>
+          <div class="infobar">💡 <b>银行手续费</b>与<b>收汇金额同币种</b>（紧跟在金额后面）。<b>折人民币 ＝（收汇金额 − 银行手续费）× 汇率</b>。<b>调整金额</b>支持正负数：正数追加、负数扣减。<b>本笔净额 ＝ 折人民币 ＋ 调整金额 − 代理费</b>（手续费已在折人民币里扣过，不再重复扣）；代理费 ＝ 折人民币 × 代理费率。<b>欠款判断</b>按「收汇金额＋银行手续费」计客户实付，不会误判客户还欠外汇。</div>
           <div class="tbl-wrap"><table id="tblRec" style="min-width:1030px">
             <thead><tr>
               <th style="width:95px">收款抬头<small>Payee</small></th>
@@ -1076,6 +1076,20 @@ function legacyReceiptsByOrderNo(){
   }catch(e){}
   return m;
 }
+/* 2026-12-11《发票记录》中的已完结历史订单：台账固定显示四项完成状态，且不再进入组包出运。
+   仅标记历史状态，不改写收汇、开票或货款金额。 */
+const INVOICE_EXCEL_SETTLED_ORDERS=new Set([
+  '02102648','110077957','115000001','21082026','22091','2504546','2504547','2504548',
+  '2504679','2505061','2505062','2507624','2507851','2507852','2507853','2600020',
+  '260024','260033','2600523','2600580','2600581','2600583','260065','260070',
+  '2601822','2602202','2602274','2602304','2602305','2602651','2603513','260407',
+  '2604114','2604985','2605056','2605425','2605440','260556','2606177','2606230',
+  '2606549','2606695','2606750','4500849074','4520793724','4560127199','CON-202303815',
+  'CON-202601542','CON-202601717','CON-202602879','CON-202610510','IMP0370526','INV-202512557',
+  'PC001562','PO2600067','QT-202512102','QT-202601529','QT-202601921','QT-202602403',
+  'S10064','S10161','S9540','S9922'
+]);
+function isInvoiceExcelSettled(no){return INVOICE_EXCEL_SETTLED_ORDERS.has(String(no||'').trim())}
 /* 旧数据联动：发票管理中该订单「已付清」的订单号集合（与发票管理页同一判断口径） */
 function legacyPaidOrders(){
   const set=new Set();
@@ -1522,7 +1536,10 @@ function syncOrders(){
   const nos=receiptOrderNos();
   r.orders=nos.map(no=>{
     const m=meta[no]||{};
-    return {id:uid(),orderNo:no,amount:m.amount??'',note:m.note??''};
+    // 订单金额自动从「订单台账」带出（台账为准），不再手工填写
+    const led=state.orderLedger.find(o=>String(o.orderNo||'').trim()===no);
+    const amount=(led&&led.amount!==undefined&&String(led.amount).trim()!=='')?led.amount:(m.amount??'');
+    return {id:uid(),orderNo:no,amount:amount,note:m.note??''};
   });
   return r.orders;
 }
@@ -1531,7 +1548,7 @@ function renderOrders(){
   $('#bodyOrder').innerHTML=rows.length?rows.map((x,i)=>`
     <tr id="odRow${i}">
       <td class="order-no-cell" title="订单号由「收汇记录」自动带出，如需修改请在收汇记录中改">${esc(x.orderNo)}</td>
-      <td class="r"><input class="num" type="number" step="any" data-t="orders" data-i="${i}" data-k="amount" value="${esc(x.amount)}" placeholder="填写订单金额"></td>
+      <td class="r calc-cell" id="odAmt${i}" title="订单金额自动来自「订单台账」，如需修改请在订单台账中改">${num(x.amount)>0?fmt(num(x.amount)):'—'}</td>
       <td class="calc-cell" id="odRecv${i}">0.00</td>
       <td class="calc-cell" id="odDue${i}">0.00</td>
       <td id="odStat${i}">—</td>
@@ -1749,10 +1766,11 @@ function calc(){
   // 收汇明细：金额 + 占订单比例
   let sumAmt=0,sumCny=0,sumAdj=0,sumBank=0,sumAgent=0,recNetTotal=0;
   r.receipts.forEach((x,i)=>{
-    const amt=num(x.amount),rate=num(x.rate),cny=amt*rate;
-    const fee=num(x.bankFee),bank=fee*rate; // 手续费与收汇金额同币种，折算成人民币后从净额扣除
+    const amt=num(x.amount),rate=num(x.rate),fee=num(x.bankFee);
+    const bank=fee*rate; // 手续费折人民币（仅供银行手续费列参考）
+    const cny=(amt-fee)*rate; // 折人民币已扣除银行手续费
     const adj=num(x.adjust),agent=cny*agentRate/100;
-    const net=cny+adj-bank-agent;
+    const net=cny+adj-agent; // 净额不再重复扣手续费
     sumAmt+=amt;sumCny+=cny;sumAdj+=adj;sumBank+=bank;sumAgent+=agent;recNetTotal+=net;
     const ec=document.getElementById('rcCny'+i);if(ec)ec.textContent=fmt(cny);
     const ea=document.getElementById('rcAgent'+i);if(ea)ea.textContent=fmt(agent);
@@ -1950,9 +1968,9 @@ function buildFlowHTML(){
   // 收汇明细
   let recNet=0,sumAmt=0,sumCny=0,sumAdj=0,sumBank=0,sumAgent=0;
   const recRows=r.receipts.map(x=>{
-    const amt=num(x.amount),rate=num(x.rate),cny=amt*rate;
-    const fee=num(x.bankFee),bank=fee*rate;
-    const adj=num(x.adjust),agent=cny*ar/100,net=cny+adj-bank-agent;
+    const amt=num(x.amount),rate=num(x.rate),fee=num(x.bankFee);
+    const bank=fee*rate,cny=(amt-fee)*rate;
+    const adj=num(x.adjust),agent=cny*ar/100,net=cny+adj-agent;
     recNet+=net;sumAmt+=amt;sumCny+=cny;sumAdj+=adj;sumBank+=bank;sumAgent+=agent;
     return `<tr><td>${esc(x.date||'')}</td><td>${esc(x.orderNo||'—')}</td><td class="r">${fmt(amt)}</td><td class="r">${fmt(fee)}</td><td class="r">${fmt(rate)}</td><td class="r">${fmt(cny)}</td><td class="r">${fmt(adj)}</td><td class="r">${fmt(bank)}</td><td class="r">${fmt(agent)}</td><td class="r"><b>${fmt(net)}</b></td></tr>`;
   }).join('');
@@ -1991,7 +2009,7 @@ function buildFlowHTML(){
 
   // 1 收汇明细
   h+=`<div class="flow-sec"><h5><span class="n">1</span> 每笔收汇净额 <small>Receipts · 代理费 ${fmt(ar,2)}% 自动计算</small></h5>
-    <div class="flow-note">本笔净额 ＝ <b>金额 × 汇率 ＋ 调整 − 银行手续费 × 汇率 − 代理费</b>；代理费 ＝ 折人民币 × ${fmt(ar,2)}%。<b>银行手续费与收汇金额同币种</b>，调整填正数为追加，负数为扣减。</div>
+    <div class="flow-note">折人民币 ＝ <b>（金额 − 银行手续费）× 汇率</b>；本笔净额 ＝ <b>折人民币 ＋ 调整 − 代理费</b>（手续费已在折人民币中扣过，不再重复扣）；代理费 ＝ 折人民币 × ${fmt(ar,2)}%。<b>银行手续费与收汇金额同币种</b>，调整填正数为追加，负数为扣减。</div>
     <table class="flow-tbl"><thead><tr><th>收汇日期</th><th>订单号</th><th class="r">金额</th><th class="r">银行费(原币)</th><th class="r">汇率</th><th class="r">折人民币</th><th class="r">调整</th><th class="r">银行费(CNY)</th><th class="r">代理费</th><th class="r">本笔净额</th></tr></thead>
     <tbody>${recRows||'<tr><td colspan="9" style="text-align:center;color:#9ca3af">无收汇记录</td></tr>'}</tbody>
     <tfoot><tr><td colspan="2">合计</td><td class="r">${fmt(sumAmt)}</td><td class="r">—</td><td class="r">${fmt(sumCny)}</td><td class="r">${fmt(sumAdj)}</td><td class="r">${fmt(sumBank)}</td><td class="r">${fmt(sumAgent)}</td><td class="r">${fmt(recNet)}</td></tr></tfoot></table>
@@ -2191,8 +2209,8 @@ $('#btnCsv').onclick=()=>{
   const recvByOrder={},orderAmtByNo={};
   r.orders.forEach(o=>{const k=(o.orderNo||'').trim();if(k)orderAmtByNo[k]=num(o.amount)});
   r.receipts.forEach(x=>{
-    const rate=num(x.rate),cny=num(x.amount)*rate,fee=num(x.bankFee),bank=fee*rate,agent=cny*num(s.agentRate)/100;
-    const n=cny+num(x.adjust)-bank-agent;net+=n;agentTotal+=agent;
+    const rate=num(x.rate),fee=num(x.bankFee),bank=fee*rate,cny=(num(x.amount)-fee)*rate,agent=cny*num(s.agentRate)/100;
+    const n=cny+num(x.adjust)-agent;net+=n;agentTotal+=agent;
     const k=(x.orderNo||'').trim();
     if(k)recvByOrder[k]=(recvByOrder[k]||0)+num(x.amount)+fee;
     const oa=orderAmtByNo[k],paidAmt=num(x.amount)+fee,pct=(oa>0&&paidAmt>0)?fmt(paidAmt/oa*100,1)+'%':'';
@@ -2298,10 +2316,11 @@ function computeSummary(r){
   const s=r.info,ar=num(s.agentRate);
   let recNet=0,recCny=0,recAmt=0,agent=0,bank=0,adj=0,recCount=0;
   r.receipts.forEach(x=>{
-    const cny=num(x.amount)*num(x.rate),ag=cny*ar/100;
-    const bankCny=num(x.bankFee)*num(x.rate); // 手续费与收汇金额同币种 → 折人民币后扣除
+    const bankCny=num(x.bankFee)*num(x.rate);
+    const cny=(num(x.amount)-num(x.bankFee))*num(x.rate); // 折人民币已扣银行手续费
+    const ag=cny*ar/100;
     recCny+=cny;recAmt+=num(x.amount)+num(x.bankFee);agent+=ag;bank+=bankCny;adj+=num(x.adjust);recCount++;
-    recNet+=cny+num(x.adjust)-bankCny-ag;
+    recNet+=cny+num(x.adjust)-ag; // 净额不再重复扣手续费
   });
   const exp=r.expenses.reduce((a,x)=>a+num(x.amount),0);
   const net=recNet-exp;
@@ -2402,9 +2421,10 @@ function orderPayAgg(no){
 }
 /* 订单台账状态：收汇 + 出运 + 付款 三个组合标签；
    旧数据（发票管理已付清）的订单直接显示 收汇完毕 / 已出运 / 已开票 */
-function orderStatus3(yunNo,rv,amt,agg,legacyPaid,invSt){
+function orderStatus3(yunNo,rv,amt,agg,legacyPaid,invSt,excelSettled){
   function b(t,c){return '<span class="badge" style="background:'+c+'1a;color:'+c+'">'+esc(t)+'</span>';}
   const wrap=function(inner){return '<div style="display:flex;flex-direction:column;gap:3px;align-items:flex-start;white-space:nowrap">'+inner+'</div>'};
+  if(excelSettled)return wrap(b('已收汇','#059669')+b('已出运','#059669')+b('已开票','#059669')+b('已付清','#059669'));
   if(legacyPaid)return wrap(b('收汇完毕','#059669')+b('已出运','#059669')+b('已开票','#059669'));
   var rt,rc;
   if(rv<=0.005){rt='未收汇';rc='#6b7280';}
@@ -2517,17 +2537,18 @@ function cvOrdersData(){
   const legacy=legacyPaidOrders();
   let tAmt=0,tRecv=0,tDue=0,pend=0,ship=0;
   const rows=state.orderLedger.map(o=>{
-    const amt=num(o.amount),rv=recv[String(o.orderNo||'').trim()]||0,due=amt-rv;
+    const no=String(o.orderNo||'').trim();
+    const amt=num(o.amount),rv=recv[no]||0,due=amt-rv;
     tAmt+=amt;tRecv+=rv;tDue+=due;
-    const lp=legacy.has(String(o.orderNo||'').trim());
-    const st=o.yunNo?'已出运':'待出运';if(o.yunNo||lp)ship++;else pend++;
+    const lp=legacy.has(no),xp=isInvoiceExcelSettled(no);
+    const st=(o.yunNo||lp||xp)?'已出运':'待出运';if(o.yunNo||lp||xp)ship++;else pend++;
     return {
       raw:o,
       cells:[esc(o.customer||'—'),'<b>'+esc(o.orderNo||'—')+'</b>',fmtDate(o.orderDate),
         esc(o.qty||'—'),'<span class="cell-spec" title="'+esc(o.spec||'')+'">'+esc(o.spec||'—')+'</span>',fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
         fmt(amt),esc(o.currency||'EUR'),fmtDate(o.deliveryDate),
         esc(o.tradeTerms||'—'),esc(o.transportMethod||'—'),esc(o.paymentMethod||'—'),
-        fmt(rv),fmt(due),orderStatus3(o.yunNo,rv,amt,orderPayAgg(o.orderNo),lp,orderInvState(String(o.orderNo||'').trim())),esc(o.yunNo||'—'),cvNote(o.note),
+        fmt(rv),fmt(due),orderStatus3(o.yunNo,rv,amt,orderPayAgg(o.orderNo),lp,orderInvState(no),xp),esc(o.yunNo||'—'),cvNote(o.note),
         '<div class="cv-op"><button data-po="'+esc(o.orderNo||'')+'" title="查看/下载PO">📄 PO</button></div>'],
       vals:{customer:o.customer,orderNo:o.orderNo,orderDate:o.orderDate,qty:num(o.qty),amount:amt,deliveryDate:o.deliveryDate,
         recv:rv,due:due,status:st,yunNo:o.yunNo,
@@ -2550,7 +2571,7 @@ function cvReceiptsData(){
   const ordMap={};state.orderLedger.forEach(o=>{ordMap[String(o.orderNo||'').trim()]=o});
   let tAmt=0,tCny=0,un=0;
   const rows=state.receiptLedger.map(x=>{
-    const cny=num(x.amount)*num(x.rate);tAmt+=num(x.amount);tCny+=cny;
+    const cny=(num(x.amount)-num(x.bankFee))*num(x.rate);tAmt+=num(x.amount);tCny+=cny;
     const st=x.yunNo?'已核销':'未核销';if(!x.yunNo)un++;
     const o=ordMap[String(x.orderNo||'').trim()]||{};
     return {
@@ -2578,7 +2599,7 @@ function cvReceiptsData(){
 function cvGroupData(){
   const recv=recvByOrderNo();
   const cnt={};state.receiptLedger.forEach(x=>{const k=String(x.orderNo||'').trim();if(k)cnt[k]=(cnt[k]||0)+1});
-  const list=state.orderLedger.filter(o=>!o.yunNo);
+  const list=state.orderLedger.filter(o=>!o.yunNo&&!isInvoiceExcelSettled(o.orderNo));
   const rows=list.map(o=>{
     const no=String(o.orderNo||'').trim(),rv=recv[no]||0,due=num(o.amount)-rv;
     return {
