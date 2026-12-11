@@ -317,6 +317,11 @@ table.cv td{padding:6px 9px}
 .cell-spec{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;cursor:help}
 table.cv tbody tr:hover{background:#f5f9ff}
 table.cv tfoot td{position:static;background:#f8fafc;font-weight:650}
+/* 冻结「操作」列：横向滚动时固定在最右，与订单管理一致 */
+table.cv td.sticky-op{position:sticky;right:0;background:#fff;z-index:2;box-shadow:-4px 0 6px -4px rgba(0,0,0,.1)}
+table.cv th.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3;box-shadow:-4px 0 6px -4px rgba(0,0,0,.1)}
+table.cv tbody tr:hover td.sticky-op{background:#f5f9ff}
+table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2}
 .cv-op{display:flex;gap:5px}
 .cv-op button{border:1px solid var(--border);background:#fff;color:var(--primary);padding:3px 7px;border-radius:4px;cursor:pointer;font-size:10px}
 .cv-op button:hover{background:var(--primary-soft)}
@@ -983,18 +988,37 @@ function parentReceiptsFor(nos){
     bankFee:(x.fee===undefined||x.fee==='')?'':String(x.fee)
   }));
 }
+/* 读取父页面「出口管理」记录（exportRecords），按订单号匹配（兼容逗号分隔多订单号），汇总提单号/集装箱号/出货日期 */
+function parentExportFor(nos){
+  let all=[];try{all=JSON.parse(_ls.getItem('exportRecords')||'[]')}catch(e){all=[]}
+  if(!Array.isArray(all))return null;
+  const hits=all.filter(x=>nos.some(no=>String(x.orderNo||'').split(/[,，;；、]/).map(s=>s.trim()).includes(no)));
+  if(!hits.length)return null;
+  const uniq=arr=>[...new Set(arr.filter(Boolean))];
+  return {
+    billNo:uniq(hits.map(x=>String(x.billNo||'').trim())).join(','),
+    containerNo:uniq(hits.map(x=>String(x.containerNo||x.containerSeal||'').trim())).join(','),
+    exportDate:toDateInput(hits.map(x=>x.exportDate).find(Boolean)||'')
+  };
+}
 /* 勾选订单号 -> 生成运编号 -> 自动带入基本信息 / 收汇记录 / 订单金额，并按产品行拆分开票明细 */
 function groupShipment(nos){
   nos=[...new Set(nos.map(x=>String(x||'').trim()).filter(Boolean))];
   if(!nos.length){toast('请先勾选订单号');return null}
   const yunNo=nextYunNo();
   const first=state.orderLedger.find(o=>String(o.orderNo||'').trim()===nos[0])||{};
+  const exp=parentExportFor(nos); // 出口管理：提单号 / 集装箱号 / 出货日期
   const r=newRecord(yunNo);
   r.info.yunNo=yunNo;
   r.info.customer=first.customer||'';
   r.info.currency=['USD','EUR','CNY'].includes(first.currency)?first.currency:'EUR';
-  r.info.shipDate=toDateInput(first.deliveryDate)||today(); // 出货日期取订单交货日期
+  // 出货日期：优先出口管理出货日期 → 订单交货日期 → 今天
+  r.info.shipDate=(exp&&exp.exportDate)||toDateInput(first.deliveryDate)||today();
   r.info.transportMode=mapTransportMode(first.transportMethod); // 运输方式由订单带入
+  if(exp){
+    if(exp.billNo)r.info.blNo=exp.billNo;                  // 提单号 ← 出口管理 billNo
+    if(exp.containerNo)r.info.containerNo=exp.containerNo; // 集装箱号 ← 出口管理 containerNo
+  }
   // 收汇记录：优先取父页面「收汇管理」实际收汇；无则回退本页收汇流水；再无则留一空行
   const parentRecs=parentReceiptsFor(nos);
   const picked=state.receiptLedger.filter(x=>nos.includes(String(x.orderNo||'').trim())&&!x.yunNo);
@@ -1049,7 +1073,11 @@ function load(){
   return {records:[demoRecord()],activeId:null,orderLedger:[],receiptLedger:[],yunRule:defaultYunRule()};
 }
 function migrate(d){
+  const __seenIds=new Set();
   d.records.forEach(r=>{
+    // 补全/去重记录 id：旧数据若缺 id，会导致 查看/复制/删除 按钮的 data-id 匹配不上而删不掉
+    if(!r.id||__seenIds.has(r.id))r.id=uid();
+    __seenIds.add(r.id);
     if(!r.info)r.info={};
     if(r.info.agentRate===undefined)r.info.agentRate='0.8';
     if(r.info.vatRate===undefined||r.info.vatRate==='')r.info.vatRate='13';
@@ -2141,8 +2169,9 @@ function renderCenter(){
   const start=(cv.page-1)*cv.size,page=rows.slice(start,start+cv.size);
   $('#cvStats').classList.toggle('many',(d.stats||[]).length>8);
   $('#cvStats').innerHTML=(d.stats||[]).map(s=>'<div class="cv-stat"><div class="l">'+esc(s.l)+'</div><div class="v"'+(s.color?' style="color:'+s.color+'"':'')+(s.title?' title="'+esc(s.title)+'"':'')+'>'+esc(s.v)+'</div></div>').join('');
+  const hasOp=d.head.length>0 && d.head[d.head.length-1].t==='操作';
   const leadTh=d.lead==='check'?'<th style="width:36px">选</th>':d.lead==='num'?'<th style="width:36px">#</th>':'';
-  $('#cvHead').innerHTML=leadTh+d.head.map(h=>'<th'+(h.w?' style="width:'+h.w+'px"':'')+' class="'+(h.k?'srt':'')+' '+(h.r?'r':'')+'"'+(h.k?' data-sort="'+h.k+'"':'')+'>'+esc(h.t)+(cv.sort===h.k?(cv.dir>0?' ▲':' ▼'):'')+'</th>').join('');
+  $('#cvHead').innerHTML=leadTh+d.head.map((h,j)=>'<th'+(h.w?' style="width:'+h.w+'px"':'')+' class="'+(h.k?'srt':'')+' '+(h.r?'r':'')+((hasOp&&j===d.head.length-1)?' sticky-op':'')+'"'+(h.k?' data-sort="'+h.k+'"':'')+'>'+esc(h.t)+(cv.sort===h.k?(cv.dir>0?' ▲':' ▼'):'')+'</th>').join('');
   const cols=d.head.length+(d.lead?1:0);
   if(!page.length){
     $('#cvBody').innerHTML='<tr><td colspan="'+cols+'" style="text-align:center;padding:36px;color:#9ca3af">'+(isGroup?'暂无待出运订单，请先在「订单台账」登记订单':'没有符合条件的记录')+'</td></tr>';
@@ -2156,13 +2185,13 @@ function renderCenter(){
       }
       const open=isFlow&&cv.expanded.has(r.key);
       let out='<tr'+(isFlow?' class="pf-row'+(open?' open':'')+'" data-pfkey="'+esc(r.key)+'"':'')+'>'+lead+
-        r.cells.map((c,j)=>'<td class="'+(d.head[j]&&d.head[j].r?'r':'')+'">'+c+'</td>').join('')+'</tr>';
+        r.cells.map((c,j)=>'<td class="'+(d.head[j]&&d.head[j].r?'r':'')+((hasOp&&j===r.cells.length-1)?' sticky-op':'')+'">'+c+'</td>').join('')+'</tr>';
       if(isFlow&&open)out+='<tr class="pf-detail-row"><td colspan="'+cols+'">'+r.detailHTML+'</td></tr>';
       return out;
     }).join('');
   }
   $('#cvFoot').innerHTML=(d.foot&&d.foot.length)
-    ?(d.lead?'<td></td>':'')+d.foot.map((c,j)=>'<td class="'+(d.head[j]&&d.head[j].r?'tfoot-num':'')+'">'+c+'</td>').join('')
+    ?(d.lead?'<td></td>':'')+d.foot.map((c,j)=>'<td class="'+(d.head[j]&&d.head[j].r?'tfoot-num':'')+((hasOp&&j===d.foot.length-1)?' sticky-op':'')+'">'+c+'</td>').join('')
     :'';
   $('#cvCount').innerHTML='显示 '+(total?start+1:0)+'–'+Math.min(start+cv.size,total)+' 条 / 共 <b>'+total+'</b> 条 · 第 '+cv.page+'/'+pages+' 页';
   let ph='<button data-cvpage="prev"'+(cv.page===1?' disabled':'')+'>‹ 上一页</button>';
