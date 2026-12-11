@@ -351,6 +351,10 @@ table.min{width:100%;min-width:0}
 .cv-yun{cursor:text;border-bottom:1px dashed #94a3b8;padding:1px 3px;border-radius:3px;color:#0f172a}
 .cv-yun:hover{background:#ecfdf5;border-bottom-color:#059669;color:#047857}
 .cv-yun-inp{width:118px;padding:2px 5px;border:1px solid #059669;border-radius:4px;font-size:11px;font-family:inherit;background:#fff;outline:none}
+/* 收汇记录中来自「收汇流水」的同步行：只读，仅调整金额可改 */
+tr.row-src td{background:#f8fafc}
+tr.row-src span{color:#334155}
+tr.row-src td.r span{font-variant-numeric:tabular-nums}
 .cv-card{background:#fff;border:1px solid var(--border);border-radius:8px;overflow:hidden;box-shadow:var(--shadow)}
 .cv-card .tbl-wrap{overflow-x:auto}
 table.cv{width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap}
@@ -600,7 +604,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
           </div>
         </div>
         <div class="card-body">
-          <div class="infobar">💡 <b>调整金额</b>支持正负数：填<b>正数</b>表示追加（加到净额里），填<b>负数</b>表示扣减（从净额里减去）。本笔净额 ＝ 折人民币 ＋ 调整金额 − 银行手续费 − 代理费；代理费 ＝ 折人民币 × 代理费率。</div>
+          <div class="infobar">💡 <b>银行手续费</b>与<b>收汇金额同币种</b>（紧跟在金额后面）。<b>调整金额</b>支持正负数：正数追加、负数扣减。本笔净额 ＝ 折人民币 ＋ 调整金额 − 银行手续费×汇率 − 代理费；代理费 ＝ 折人民币 × 代理费率。<b>欠款判断</b>按「收汇金额＋银行手续费」计客户实付，不会误判客户还欠外汇。</div>
           <div class="tbl-wrap"><table id="tblRec" style="min-width:1030px">
             <thead><tr>
               <th style="width:95px">收款抬头<small>Payee</small></th>
@@ -707,6 +711,29 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
             <tfoot><tr><td colspan="3">开票总计 Total</td><td></td><td></td><td class="tfoot-num" id="sumInv" style="color:var(--primary)">0.00</td><td colspan="2"></td></tr></tfoot>
           </table></div>
           <button class="addrow" data-add="invoices">＋ 添加一项开票品名</button>
+        </div>
+      </div>
+
+      <!-- 发票登记：龙力/普利美 开给 无锡天梁，每个抬头一张 -->
+      <div class="card">
+        <div class="card-head">
+          <h3>发票登记 <small>Invoice Registration · 每个抬头一张</small></h3>
+          <span class="hinttxt">开票金额自动＝该抬头明细合计，不可手改</span>
+        </div>
+        <div class="card-body">
+          <div class="tbl-wrap"><table class="min" style="min-width:780px">
+            <thead><tr>
+              <th style="width:95px">开票方<small>From</small></th>
+              <th style="width:170px">发票号码<small>Invoice No.</small></th>
+              <th style="width:145px">开票日期<small>Date</small></th>
+              <th class="r">开票金额<small>Amount(auto)</small></th>
+              <th class="r">明细合计<small>Items</small></th>
+              <th class="r">差额<small>Diff</small></th>
+              <th>状态<small>Status</small></th>
+            </tr></thead>
+            <tbody id="bodyInvDoc"></tbody>
+          </table></div>
+          <div class="note">💡 <b>开票方</b>＝龙力／普利美，购买方为无锡天梁。开票金额由该抬头「开票明细」合计自动计算，不可手改；填齐<b>发票号码 + 开票日期</b>后，该抬头才算「已开票」。发票号码全系统不可重复。</div>
         </div>
       </div>
 
@@ -989,7 +1016,7 @@ function newRecord(name){
   return {
     id:uid(),name:name||'新票 '+today(),createdAt:Date.now(),
     info:{yunNo:'',blNo:'',orderNo:'',customer:'',port:'',transportMode:'',shipDate:today(),container:'',containerNo:'',containerCount:'',currency:'EUR',invoiceNo:'',customsNo:'',status:'待收汇',sales:'李胜男',remark:'',vatRate:'13',rebateRate:'13',rebateBase:'net',agentRate:'0.8'},
-    receipts:[newReceipt()],orders:[],expenses:[],invoices:[newInvoice()],prepays:[],balances:[]
+    receipts:[newReceipt()],orders:[],expenses:[],invoices:[newInvoice()],invoiceDocs:[],prepays:[],balances:[]
   };
 }
 function demoRecord(){
@@ -1019,15 +1046,17 @@ function orderLedgerNos(){return [...new Set(state.orderLedger.map(o=>String(o.o
            ② 尚未归档的收汇流水（已归档的不再重复计算）
            ③ 旧数据：父页面「收汇管理」实际收汇（仅补足上面都没覆盖到的订单） */
 function recvByOrderNo(){
-  const m={},covered=new Set();
+  const m={},covered=new Set(),synced=new Set();
   const add=(k,v)=>{k=String(k||'').trim();if(!k)return;m[k]=(m[k]||0)+v;covered.add(k)};
   state.records.forEach(r=>(r.receipts||[]).forEach(x=>{
+    if(x.srcId)synced.add(x.srcId);
     const k=String(x.orderNo||'').trim();if(!k)return;
     if(num(x.amount)||num(x.bankFee))add(k,num(x.amount)+num(x.bankFee));
     else covered.add(k);
   }));
   state.receiptLedger.forEach(x=>{
     if(String(x.yunNo||'').trim())return; // 已归档：金额已在档案里，避免重复
+    if(synced.has(x.id))return;            // 已同步成档案收汇行，避免重复
     add(x.orderNo,num(x.amount)+num(x.bankFee));
   });
   const legacy=legacyReceiptsByOrderNo();
@@ -1276,6 +1305,7 @@ function migrate(d){
     r.receipts.forEach(x=>{if(!x.payee)x.payee='无锡天梁';if(x.orderNo===undefined)x.orderNo=(r.info.orderNo||'');delete x.agentFee;delete x.domesticFee;delete x.freight;delete x.otherFee});
     const recNos=[...new Set((r.receipts||[]).map(x=>(x.orderNo||'').trim()).filter(Boolean))];
     r.invoices.forEach(x=>{if(!x.name)x.name='烘房用炉架';if(!x.payee)x.payee='龙力';if(x.orderNo===undefined)x.orderNo=(recNos.length===1?recNos[0]:'')});
+    if(!Array.isArray(r.invoiceDocs))r.invoiceDocs=[];
     /* 付款记录按订单号拆分登记：旧档案在只有一个订单号时自动带入 */
     const payNos=[...new Set([...(r.invoices||[]).map(x=>(x.orderNo||'').trim()),...recNos].filter(Boolean))];
     ['prepays','balances'].forEach(k=>{
@@ -1509,24 +1539,135 @@ function renderOrders(){
     </tr>`).join('')
     : '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:10px">在下方「收汇记录」中填写订单号后，此处会自动生成对应行</td></tr>';
 }
+/* ===== 发票登记：龙力／普利美 开给 无锡天梁，每个抬头一张 ===== */
+function payeeInvTotals(r){
+  const m={};
+  (r.invoices||[]).forEach(x=>{const p=x.payee||'龙力';m[p]=(m[p]||0)+num(x.qty)*num(x.price)});
+  return m;
+}
+function invDocFor(r,payee){return (r.invoiceDocs||[]).find(d=>d.payee===payee)}
+/* 发票号是否在其它档案/其它抬头中重复 */
+function invDocNoDuplicated(rec,payee,no){
+  const key=String(no||'').trim().toUpperCase();if(!key)return false;
+  return state.records.some(r=>(r.invoiceDocs||[]).some(d=>{
+    if(r.id===rec.id&&d.payee===payee)return false;
+    return String(d.no||'').trim().toUpperCase()===key;
+  }));
+}
+/* 单抬头发票状态：na 无需开票 / wait 未登记 / info 信息不全 / dup 号码重复 / done 已开票 */
+function invDocStatus(r,payee){
+  const total=(payeeInvTotals(r)[payee]||0);
+  if(total<=0)return 'na';
+  const d=invDocFor(r,payee);
+  if(!d)return 'wait';
+  if(!String(d.no||'').trim()||!String(d.date||'').trim())return 'info';
+  if(invDocNoDuplicated(r,payee,d.no))return 'dup';
+  return 'done';
+}
+const INV_DOC_TEXT={na:['—','#94a3b8'],wait:['⚠️ 未登记','#6b7280'],info:['⚠️ 缺发票号/日期','#b45309'],dup:['⚠️ 发票号重复','#dc2626'],done:['✅ 已开票','#059669']};
+/* 档案级开票状态：none 无明细 / wait 未开票 / partial 部分开票 / done 已开票 */
+function recordInvState(r){
+  const t=payeeInvTotals(r),keys=Object.keys(t).filter(k=>t[k]>0);
+  if(!keys.length)return 'none';
+  const done=keys.filter(k=>invDocStatus(r,k)==='done').length;
+  if(done===keys.length)return 'done';
+  return done?'partial':'wait';
+}
+function invStateText(st){return st==='done'?'已开票':st==='partial'?'部分开票':st==='wait'?'未开票':'无明细'}
+const INV_STATE_COLOR={done:'#059669',partial:'#b45309',wait:'#6b7280',none:'#94a3b8'};
+function invStateBadgeHTML(r){
+  const st=recordInvState(r),c=INV_STATE_COLOR[st]||'#6b7280';
+  return '<span class="badge" style="background:'+c+'1a;color:'+c+'">'+invStateText(st)+'</span>';
+}
+/* 订单级开票状态：扫所有档案中该订单号的开票明细，按抬头判断是否都已开票 */
+function orderInvState(orderNo){
+  let total=0,ok=0;
+  state.records.forEach(r=>{
+    (r.invoices||[]).forEach(x=>{
+      if(String(x.orderNo||'').trim()!==orderNo)return;
+      total++;
+      if(invDocStatus(r,x.payee||'龙力')==='done')ok++;
+    });
+  });
+  if(!total)return 'none';
+  if(ok===total)return 'done';
+  return ok?'partial':'wait';
+}
+/* 只刷新发票登记行的状态/金额，不重建表格（避免输入时丢焦点） */
+function refreshInvDocStatus(r){
+  const totals=payeeInvTotals(r);
+  Object.keys(totals).forEach(p=>{
+    if(totals[p]<=0)return;
+    const st=invDocStatus(r,p),m=INV_DOC_TEXT[st]||INV_DOC_TEXT.wait;
+    const el=document.getElementById('docSt_'+p);
+    if(el){el.textContent=m[0];el.style.color=m[1]}
+    const ea=document.getElementById('docAmt_'+p);if(ea)ea.textContent=fmt(totals[p]);
+  });
+}
+/* 档案的「收汇记录」以「收汇流水」为准：按订单号把流水带进来，只保留「调整金额」由本页填写。
+   流程：先收汇 → 再出运生成运编号档案，所以档案不应重复录入收汇信息。 */
+function syncReceiptsFromLedger(r){
+  if(!r)return false;
+  if(!Array.isArray(r.receipts))r.receipts=[];
+  const nos=new Set();
+  const addNo=v=>{const k=String(v||'').trim();if(k)nos.add(k)};
+  (r.orders||[]).forEach(o=>addNo(o.orderNo));
+  (r.invoices||[]).forEach(x=>addNo(x.orderNo));
+  r.receipts.forEach(x=>addNo(x.orderNo));
+  addNo(r.info&&r.info.orderNo);
+  const myYun=String((r.info&&r.info.yunNo)||'').trim();
+  let changed=false;const used=new Set();
+  state.receiptLedger.forEach(l=>{
+    const k=String(l.orderNo||'').trim();
+    if(!nos.has(k))return;
+    const ly=String(l.yunNo||'').trim();
+    if(ly&&ly!==myYun)return; // 已归属其它运编号
+    let e=r.receipts.find(x=>x.srcId===l.id);
+    if(!e){
+      // 兼容旧数据：同订单号+日期+金额视为同一条，直接认领
+      e=r.receipts.find(x=>!x.srcId&&String(x.orderNo||'').trim()===k
+        &&String(x.date||'')===String(l.date||'')&&Math.abs(num(x.amount)-num(l.amount))<0.005);
+      if(e){e.srcId=l.id;changed=true}
+    }
+    if(!e){
+      e={id:uid(),srcId:l.id,date:l.date,orderNo:l.orderNo,amount:l.amount,bankFee:l.bankFee,
+        rate:l.rate,currency:l.currency||'',payee:l.payee||'无锡天梁',note:l.note||'',adjust:''};
+      r.receipts.push(e);changed=true;
+    }else{
+      ['date','orderNo','amount','bankFee','rate','payee','note'].forEach(key=>{
+        if(String(e[key]??'')!==String(l[key]??'')){e[key]=l[key];changed=true}
+      });
+      if(l.currency&&e.currency!==l.currency){e.currency=l.currency;changed=true}
+    }
+    used.add(e.id);
+  });
+  // 流水里已删除/改归属的同步行，一并从档案移除（手工行不受影响）
+  const before=r.receipts.length;
+  r.receipts=r.receipts.filter(x=>!x.srcId||used.has(x.id));
+  if(r.receipts.length!==before)changed=true;
+  return changed;
+}
 function renderRows(){
   const r=active();
-  if(!r){['#bodyRec','#bodyOrder','#bodyExp','#bodyInv','#bodyPre','#bodyBal'].forEach(id=>{const el=$(id);if(el)el.innerHTML='';});return;}
-  $('#bodyRec').innerHTML=r.receipts.map((x,i)=>`
-    <tr>
-      <td><select data-t="receipts" data-i="${i}" data-k="payee">${PAYEES.map(p=>`<option ${p===(x.payee||'无锡天梁')?'selected':''}>${p}</option>`).join('')}</select></td>
-      <td><input list="orderNoList" data-t="receipts" data-i="${i}" data-k="orderNo" value="${esc(x.orderNo)}" placeholder="订单号"></td>
-      <td><input type="date" data-t="receipts" data-i="${i}" data-k="date" value="${esc(x.date)}"></td>
-      <td class="r"><input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="amount" value="${esc(x.amount)}"></td>
-      <td class="r"><input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="bankFee" value="${esc(x.bankFee)}" title="银行手续费：与收汇金额同币种；本笔净额会扣除，欠款判断时加回"></td>
+  if(!r){['#bodyRec','#bodyOrder','#bodyExp','#bodyInv','#bodyInvDoc','#bodyPre','#bodyBal'].forEach(id=>{const el=$(id);if(el)el.innerHTML='';});return;}
+  $('#bodyRec').innerHTML=r.receipts.map((x,i)=>{
+    const ro=!!x.srcId; // 来自「收汇流水」的同步行：除调整金额外只读
+    const rd=(v,title)=>'<span'+(title?' title="'+esc(title)+'"':'')+'>'+esc(v||'—')+'</span>';
+    return `
+    <tr${ro?' class="row-src"':''}>
+      <td>${ro?'<b>'+esc(x.payee||'无锡天梁')+'</b>':`<select data-t="receipts" data-i="${i}" data-k="payee">${PAYEES.map(p=>`<option ${p===(x.payee||'无锡天梁')?'selected':''}>${p}</option>`).join('')}</select>`}</td>
+      <td>${ro?'<b>'+esc(x.orderNo||'—')+'</b>':`<input list="orderNoList" data-t="receipts" data-i="${i}" data-k="orderNo" value="${esc(x.orderNo)}" placeholder="订单号">`}</td>
+      <td>${ro?rd(fmtDate(x.date)):`<input type="date" data-t="receipts" data-i="${i}" data-k="date" value="${esc(x.date)}">`}</td>
+      <td class="r">${ro?rd(fmt(num(x.amount))):`<input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="amount" value="${esc(x.amount)}">`}</td>
+      <td class="r">${ro?rd(x.bankFee,'银行手续费（与收汇金额同币种）'):`<input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="bankFee" value="${esc(x.bankFee)}" title="银行手续费：与收汇金额同币种；本笔净额会扣除，欠款判断时加回">`}</td>
       <td class="calc-cell pct" id="rcPct${i}">—</td>
-      <td class="r"><input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="rate" value="${esc(x.rate)}"></td>
+      <td class="r">${ro?rd(x.rate):`<input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="rate" value="${esc(x.rate)}">`}</td>
       <td class="calc-cell" id="rcCny${i}">0.00</td>
       <td class="r"><input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="adjust" value="${esc(x.adjust)}" placeholder="+/−" title="正数为追加，负数为扣减"></td>
       <td class="calc-cell agent" id="rcAgent${i}">0.00</td>
       <td class="calc-cell" id="rcNet${i}">0.00</td>
-      <td class="rowdel" data-del-row="receipts" data-i="${i}">×</td>
-    </tr>`).join('');
+      <td class="rowdel"${ro?' style="color:#cbd5e1;cursor:default" title="请在「收汇流水」中修改或删除"':` data-del-row="receipts" data-i="${i}"`}>×</td>
+    </tr>`;}).join('');
 
   // datalist：收汇记录中已出现的订单号，供录入时提示
   const allOrderNos=receiptOrderNos();
@@ -1557,6 +1698,22 @@ function renderRows(){
       <td><input data-t="invoices" data-i="${i}" data-k="note" value="${esc(x.note)}"></td>
       <td class="rowdel" data-del-row="invoices" data-i="${i}">×</td>
     </tr>`).join('');
+
+  // 发票登记：按开票明细里出现过的抬头逐行生成，开票金额自动等于该抬头明细合计
+  const docTotals=payeeInvTotals(r);
+  const docPayees=Object.keys(docTotals).filter(p=>docTotals[p]>0);
+  $('#bodyInvDoc').innerHTML=docPayees.length?docPayees.map(p=>{
+    const d=invDocFor(r,p)||{},st=invDocStatus(r,p),m=INV_DOC_TEXT[st]||INV_DOC_TEXT.wait;
+    return `<tr>
+      <td><b>${esc(p)}</b></td>
+      <td><input data-doc="${esc(p)}" data-k="no" value="${esc(d.no||'')}" placeholder="发票号码"></td>
+      <td><input type="date" data-doc="${esc(p)}" data-k="date" value="${esc(d.date||'')}"></td>
+      <td class="calc-cell" id="docAmt_${esc(p)}">${fmt(docTotals[p])}</td>
+      <td class="calc-cell">${fmt(docTotals[p])}</td>
+      <td class="calc-cell" style="color:var(--green)">0.00</td>
+      <td id="docSt_${esc(p)}" style="color:${m[1]};font-weight:600">${m[0]}</td>
+    </tr>`;
+  }).join(''):'<tr><td colspan="7" style="text-align:center;color:#9ca3af">暂无开票明细，无需发票登记</td></tr>';
 
   // 付款订单号：下拉选择，选项实时来自「收汇记录」（与订单欠款对比 / 开票明细同源）
   const payRows=(arr,type)=>arr.map((x,i)=>`
@@ -1637,6 +1794,7 @@ function calc(){
 
   const expTotal=r.expenses.reduce((a,x)=>a+num(x.amount),0);
   const netTotal=recNetTotal-expTotal;
+  refreshInvDocStatus(r); // 开票明细变动 → 发票登记金额/状态随之刷新
 
   let invTotal=0;
   r.invoices.forEach((x,i)=>{
@@ -1717,6 +1875,8 @@ function calc(){
 let autoTotalCache=0,autoTotalOk=false;
 
 function renderAll(){
+  const act0=active();
+  if(act0&&syncReceiptsFromLedger(act0))scheduleSave();
   const hasRecord=!!active();
   $('#dash').style.display=hasRecord?'':'none';
   document.querySelectorAll('.content > .card').forEach((el,i)=>{el.style.display=(!hasRecord&&i>0)?'none':''});
@@ -1726,6 +1886,13 @@ function renderAll(){
 /* ---------- events ---------- */
 document.addEventListener('input',e=>{
   const t=e.target,r=active();
+  if(t.dataset.doc!==undefined){
+    if(!r)return;
+    let d=invDocFor(r,t.dataset.doc);
+    if(!d){d={id:uid(),payee:t.dataset.doc,no:'',date:''};if(!Array.isArray(r.invoiceDocs))r.invoiceDocs=[];r.invoiceDocs.push(d)}
+    d[t.dataset.k]=t.value;
+    scheduleSave();return;
+  }
   if(t.dataset.info!==undefined){if(!r)return;r.info[t.dataset.info]=t.value;calc();scheduleSave();return}
   if(t.dataset.t){
     if(!r)return;
@@ -1738,6 +1905,13 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   const t=e.target,r=active();
+  if(r&&t.dataset.doc!==undefined){
+    let d=invDocFor(r,t.dataset.doc);
+    if(!d){d={id:uid(),payee:t.dataset.doc,no:'',date:''};if(!Array.isArray(r.invoiceDocs))r.invoiceDocs=[];r.invoiceDocs.push(d)}
+    d[t.dataset.k]=t.value;
+    if(t.dataset.k==='no'&&invDocNoDuplicated(r,t.dataset.doc,d.no))toast('发票号码「'+String(d.no||'').trim()+'」已在其它档案/抬头使用');
+    refreshInvDocStatus(r);scheduleSave();return;
+  }
   if(t.name==='rebateBase'&&r){r.info.rebateBase=t.value;calc();scheduleSave()}
   if(r&&t.dataset.info&&t.tagName==='SELECT'){r.info[t.dataset.info]=t.value;calc();scheduleSave()}
   if(r&&t.dataset.t&&t.tagName==='SELECT'){r[t.dataset.t][+t.dataset.i][t.dataset.k]=t.value;calc();scheduleSave()}
@@ -1817,8 +1991,8 @@ function buildFlowHTML(){
 
   // 1 收汇明细
   h+=`<div class="flow-sec"><h5><span class="n">1</span> 每笔收汇净额 <small>Receipts · 代理费 ${fmt(ar,2)}% 自动计算</small></h5>
-    <div class="flow-note">本笔净额 ＝ <b>金额 × 汇率 ＋ 调整 − 银行手续费 − 代理费</b>；代理费 ＝ 折人民币 × ${fmt(ar,2)}%。调整填正数为追加，负数为扣减。</div>
-    <table class="flow-tbl"><thead><tr><th>收汇日期</th><th>订单号</th><th class="r">金额</th><th class="r">汇率</th><th class="r">折人民币</th><th class="r">调整</th><th class="r">银行费</th><th class="r">代理费</th><th class="r">本笔净额</th></tr></thead>
+    <div class="flow-note">本笔净额 ＝ <b>金额 × 汇率 ＋ 调整 − 银行手续费 × 汇率 − 代理费</b>；代理费 ＝ 折人民币 × ${fmt(ar,2)}%。<b>银行手续费与收汇金额同币种</b>，调整填正数为追加，负数为扣减。</div>
+    <table class="flow-tbl"><thead><tr><th>收汇日期</th><th>订单号</th><th class="r">金额</th><th class="r">银行费(原币)</th><th class="r">汇率</th><th class="r">折人民币</th><th class="r">调整</th><th class="r">银行费(CNY)</th><th class="r">代理费</th><th class="r">本笔净额</th></tr></thead>
     <tbody>${recRows||'<tr><td colspan="9" style="text-align:center;color:#9ca3af">无收汇记录</td></tr>'}</tbody>
     <tfoot><tr><td colspan="2">合计</td><td class="r">${fmt(sumAmt)}</td><td class="r">—</td><td class="r">${fmt(sumCny)}</td><td class="r">${fmt(sumAdj)}</td><td class="r">${fmt(sumBank)}</td><td class="r">${fmt(sumAgent)}</td><td class="r">${fmt(recNet)}</td></tr></tfoot></table>
   </div>`;
@@ -2012,18 +2186,19 @@ $('#btnCsv').onclick=()=>{
   const s=r.info,lines=[];
   lines.push(['外贸开票核算','运编号',s.yunNo,'客户',s.customer,'提单号',s.blNo,'目的港',s.port,'运输方式',s.transportMode||'','出货日期',s.shipDate,'柜型',s.container,'集装箱号',s.containerNo||'','柜数',s.containerCount||'','代理费率%',s.agentRate]);
   lines.push([]);
-  lines.push(['收款抬头','订单号','收汇日期','收汇金额','占订单%','币种','汇率','折人民币','调整金额','银行手续费','代理费(自动)','本笔净额']);
+  lines.push(['收款抬头','订单号','收汇日期','收汇金额','银行手续费(原币)','占订单%','币种','汇率','折人民币','调整金额','银行卡费(CNY)','代理费(自动)','本笔净额']);
   let net=0,inv=0,agentTotal=0;
   const recvByOrder={},orderAmtByNo={};
   r.orders.forEach(o=>{const k=(o.orderNo||'').trim();if(k)orderAmtByNo[k]=num(o.amount)});
   r.receipts.forEach(x=>{
-    const cny=num(x.amount)*num(x.rate),agent=cny*num(s.agentRate)/100;
-    const n=cny+num(x.adjust)-num(x.bankFee)-agent;net+=n;agentTotal+=agent;
-    const k=(x.orderNo||'').trim();if(k)recvByOrder[k]=(recvByOrder[k]||0)+num(x.amount);
-    const oa=orderAmtByNo[k],pct=(oa>0&&num(x.amount)>0)?fmt(num(x.amount)/oa*100,1)+'%':'';
-    lines.push([x.payee||'无锡天梁',x.orderNo||'',x.date,x.amount,pct,s.currency,x.rate,fmt(cny),x.adjust,x.bankFee,fmt(agent),fmt(n)]);
+    const rate=num(x.rate),cny=num(x.amount)*rate,fee=num(x.bankFee),bank=fee*rate,agent=cny*num(s.agentRate)/100;
+    const n=cny+num(x.adjust)-bank-agent;net+=n;agentTotal+=agent;
+    const k=(x.orderNo||'').trim();
+    if(k)recvByOrder[k]=(recvByOrder[k]||0)+num(x.amount)+fee;
+    const oa=orderAmtByNo[k],paidAmt=num(x.amount)+fee,pct=(oa>0&&paidAmt>0)?fmt(paidAmt/oa*100,1)+'%':'';
+    lines.push([x.payee||'无锡天梁',x.orderNo||'',x.date,x.amount,x.bankFee,pct,s.currency,rate,fmt(cny),x.adjust,fmt(bank),fmt(agent),fmt(n)]);
   });
-  lines.push(['合计','','','','','','','','','',fmt(agentTotal),fmt(net)]);lines.push([]);
+  lines.push(['合计','','','','','','','','','','',fmt(agentTotal),fmt(net)]);lines.push([]);
   lines.push(['订单号','订单金额','已收汇','欠款','备注']);
   let soAmt=0,soRecv=0,soDue=0;
   r.orders.forEach(o=>{
@@ -2167,10 +2342,11 @@ const LEDGER_FIELDS={
   receipts:[
     {k:'date',l:'收汇日期',type:'date'},
     {k:'orderNo',l:'订单号',type:'text',list:'ledgerOrderNos',ph:'输入或点选，下拉显示客户/规格/数量/金额/已收/欠款'},
+    {k:'currency',l:'币种（选订单号自动带出）',type:'text',ph:'如 EUR'},
     {k:'amount',l:'收汇金额',type:'number'},
+    {k:'bankFee',l:'银行手续费（与收汇金额同币种）',type:'number'},
     {k:'rate',l:'汇率',type:'number'},
     {k:'adjust',l:'调整金额',type:'number'},
-    {k:'bankFee',l:'银行手续费',type:'number'},
     {k:'payee',l:'收款抬头',type:'select',opts:['无锡天梁']},
     {k:'note',l:'备注',full:true}
   ]
@@ -2192,7 +2368,7 @@ const CV_SEARCH_PH={
 };
 const CV_EXPORT_HEAD={
   orders:['客户','订单号','日期','订单数量','规格','单价','包装单价','订单金额','币种','交货日期','交易条款','运输方式','付款方式','备注','出运状态','运编号'],
-  receipts:['收汇日期','订单号','收汇金额','汇率','调整金额','银行手续费','收款抬头','备注','核销状态','运编号'],
+  receipts:['收汇日期','订单号','收汇金额','币种','银行手续费','汇率','调整金额','收款抬头','备注','核销状态','运编号'],
   payflow:['付款日期','运编号','客户','类型','订单号','收款抬头(自动推断)','付款金额','备注']
 };
 function cvBadge(t,cls){return '<span class="badge '+(cls||'')+'">'+esc(t)+'</span>'}
@@ -2226,7 +2402,7 @@ function orderPayAgg(no){
 }
 /* 订单台账状态：收汇 + 出运 + 付款 三个组合标签；
    旧数据（发票管理已付清）的订单直接显示 收汇完毕 / 已出运 / 已开票 */
-function orderStatus3(yunNo,rv,amt,agg,legacyPaid){
+function orderStatus3(yunNo,rv,amt,agg,legacyPaid,invSt){
   function b(t,c){return '<span class="badge" style="background:'+c+'1a;color:'+c+'">'+esc(t)+'</span>';}
   const wrap=function(inner){return '<div style="display:flex;flex-direction:column;gap:3px;align-items:flex-start;white-space:nowrap">'+inner+'</div>'};
   if(legacyPaid)return wrap(b('收汇完毕','#059669')+b('已出运','#059669')+b('已开票','#059669'));
@@ -2236,7 +2412,8 @@ function orderStatus3(yunNo,rv,amt,agg,legacyPaid){
   else{rt='部分收';rc='#b45309';}
   var st=yunNo?'已出运':'待出运',sc=yunNo?'#059669':'#b45309';
   var ps=payStatusText(agg);
-  return wrap(b('收汇 '+rt,rc)+b('出运 '+st,sc)+b('付款 '+ps.txt,ps.color));
+  var ic=INV_STATE_COLOR[invSt]||'#6b7280';
+  return wrap(b('收汇 '+rt,rc)+b('出运 '+st,sc)+b('开票 '+invStateText(invSt),ic)+b('付款 '+ps.txt,ps.color));
 }
 /* 备注列：省略号截断 + 悬停显示完整，避免长备注撑宽列 */
 function cvNote(note){
@@ -2350,7 +2527,7 @@ function cvOrdersData(){
         esc(o.qty||'—'),'<span class="cell-spec" title="'+esc(o.spec||'')+'">'+esc(o.spec||'—')+'</span>',fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
         fmt(amt),esc(o.currency||'EUR'),fmtDate(o.deliveryDate),
         esc(o.tradeTerms||'—'),esc(o.transportMethod||'—'),esc(o.paymentMethod||'—'),
-        fmt(rv),fmt(due),orderStatus3(o.yunNo,rv,amt,orderPayAgg(o.orderNo),lp),esc(o.yunNo||'—'),cvNote(o.note),
+        fmt(rv),fmt(due),orderStatus3(o.yunNo,rv,amt,orderPayAgg(o.orderNo),lp,orderInvState(String(o.orderNo||'').trim())),esc(o.yunNo||'—'),cvNote(o.note),
         '<div class="cv-op"><button data-po="'+esc(o.orderNo||'')+'" title="查看/下载PO">📄 PO</button></div>'],
       vals:{customer:o.customer,orderNo:o.orderNo,orderDate:o.orderDate,qty:num(o.qty),amount:amt,deliveryDate:o.deliveryDate,
         recv:rv,due:due,status:st,yunNo:o.yunNo,
@@ -2379,7 +2556,7 @@ function cvReceiptsData(){
     return {
       raw:x,
       cells:[fmtDate(x.date),'<b>'+esc(x.orderNo||'—')+'</b>',esc(o.customer||'—'),
-        fmt(num(x.amount)),esc(x.rate||'—'),esc(x.adjust||'—'),esc(x.bankFee||'—'),fmt(cny),
+        fmt(num(x.amount)),esc(x.currency||o.currency||'—'),esc(x.rate||'—'),esc(x.adjust||'—'),esc(x.bankFee||'—'),fmt(cny),
         esc(x.payee||'无锡天梁'),cvBadge(st,x.yunNo?'done':'wait'),esc(x.yunNo||'—'),cvNote(x.note),
         cvOps('receipts',x.id)],
       vals:{date:x.date,orderNo:x.orderNo,amount:num(x.amount),cny:cny,status:st,
@@ -2389,13 +2566,13 @@ function cvReceiptsData(){
   });
   return {
     lead:'num',
-    head:[{t:'收汇日期',k:'date'},{t:'订单号',k:'orderNo'},{t:'客户'},{t:'金额',k:'amount',r:1},
+    head:[{t:'收汇日期',k:'date'},{t:'订单号',k:'orderNo'},{t:'客户'},{t:'金额',k:'amount',r:1},{t:'币种'},
       {t:'汇率'},{t:'调整'},{t:'银行费'},{t:'折人民币',k:'cny',r:1},{t:'收款抬头',k:'payee'},
       {t:'状态'},{t:'运编号',k:'yunNo'},{t:'备注'},{t:'操作',w:100}],
     rows:rows,
     stats:[{l:'收汇笔数',v:state.receiptLedger.length},{l:'未核销',v:un},
       {l:'已核销',v:state.receiptLedger.length-un},{l:'原币合计',v:fmt(tAmt)},{l:'折人民币合计',v:fmt(tCny)}],
-    foot:['合计','','',fmt(tAmt),'','','',fmt(tCny),'','','','','']
+    foot:['合计','','',fmt(tAmt),'','','','',fmt(tCny),'','','','','']
   };
 }
 function cvGroupData(){
@@ -2442,18 +2619,18 @@ function cvArchiveData(){
       raw:r,
       cells:['<b class="cv-yun" data-yunid="'+r.id+'" title="点击可修改运编号（不可与其它档案重复）">'+esc(r.info.yunNo||'—')+'</b>',esc(r.info.customer||'—'),fmtDate(r.info.shipDate),
         esc(r.info.port||'—'),esc(r.info.container||'—'),esc(nos||'—'),esc(fp),
-        fmt(m.net),fmt(m.inv),fmt(m.rebate),fmt(m.profit),payStatusHTML(m),
+        fmt(m.net),fmt(m.inv),fmt(m.rebate),fmt(m.profit),payStatusHTML(m),invStateBadgeHTML(r),
         '<div class="cv-op"><button data-cvopen="'+r.id+'">查看</button><button class="dl" data-cvdel="'+r.id+'">删</button></div>'],
       vals:{yunNo:r.info.yunNo,customer:r.info.customer,shipDate:r.info.shipDate,net:m.net,inv:m.inv,
-        rebate:m.rebate,profit:m.profit,payee:fp,status:st,
-        search:[r.info.yunNo,r.info.blNo,r.info.customer,r.info.port,nos,r.info.invoiceNo,r.info.customsNo,r.info.sales,r.info.remark].join(' ')}
+        rebate:m.rebate,profit:m.profit,payee:fp,status:st,invState:invStateText(recordInvState(r)),
+        search:[r.info.yunNo,r.info.blNo,r.info.customer,r.info.port,nos,r.info.invoiceNo,r.info.customsNo,r.info.sales,r.info.remark,(r.invoiceDocs||[]).map(d=>d.no).join(' ')].join(' ')}
     };
   });
   return {
     lead:'num',
     head:[{t:'运编号',k:'yunNo'},{t:'客户',k:'customer'},{t:'出货日期',k:'shipDate'},{t:'目的港'},{t:'柜型'},
       {t:'订单号'},{t:'付货款抬头',k:'payee'},{t:'净收汇',k:'net',r:1},{t:'开票总额',k:'inv',r:1},
-      {t:'退税额',k:'rebate',r:1},{t:'盈亏',k:'profit',r:1},{t:'状态'},{t:'操作',w:120}],
+      {t:'退税额',k:'rebate',r:1},{t:'盈亏',k:'profit',r:1},{t:'状态'},{t:'开票',k:'invState'},{t:'操作',w:120}],
     rows:rows,
     stats:[
       {l:'档案总数',v:state.records.length},
@@ -2808,6 +2985,21 @@ function openLedgerForm(kind,id){
     }
     return '<div class="f'+(f.full?' full':'')+'"><label>'+esc(f.l)+'</label>'+ctrl+'</div>';
   }).join('');
+  // 选定订单号后自动带出该订单的币种
+  if(kind==='receipts'){
+    const fields=$('#lmFields');
+    const noEl=fields.querySelector('[data-lmk="orderNo"]'),curEl=fields.querySelector('[data-lmk="currency"]');
+    if(noEl&&curEl){
+      const fill=()=>{
+        const no=String(noEl.value||'').trim();
+        const o=state.orderLedger.find(x=>String(x.orderNo||'').trim()===no);
+        if(o&&o.currency)curEl.value=o.currency;
+      };
+      noEl.addEventListener('input',fill);
+      noEl.addEventListener('change',fill);
+      if(!String(curEl.value||'').trim())fill();
+    }
+  }
   $('#ledgerModal').style.display='flex';
 }
 function closeLedgerForm(){$('#ledgerModal').style.display='none';lmCtx=null}
@@ -2899,7 +3091,7 @@ document.addEventListener('click',e=>{
 });
 
 /* 导出记录中心：Excel(SpreadsheetML) / CSV */
-const CV_HEADERS=['运编号','客户','目的港','出货日期','柜型','订单号','状态','收款抬头','净收汇','开票总额','退税额','盈亏'];
+const CV_HEADERS=['运编号','客户','目的港','出货日期','柜型','订单号','状态','开票','收款抬头','净收汇','开票总额','退税额','盈亏'];
 function cvRows(){
   if(cv.tab==='group')return [];
   const list=cvFilteredRows();
@@ -2910,7 +3102,7 @@ function cvRows(){
   }
   if(cv.tab==='receipts'){
     const out=[CV_EXPORT_HEAD.receipts.slice()];
-    list.forEach(row=>{const x=row.raw;out.push([x.date,x.orderNo,x.amount,x.rate,x.adjust,x.bankFee,x.payee,x.note,x.yunNo?'已核销':'未核销',x.yunNo])});
+    list.forEach(row=>{const x=row.raw;out.push([x.date,x.orderNo,x.amount,x.currency||'',x.bankFee,x.rate,x.adjust,x.payee,x.note,x.yunNo?'已核销':'未核销',x.yunNo])});
     return out;
   }
   if(cv.tab==='payflow'){
@@ -2921,7 +3113,7 @@ function cvRows(){
   const out=[CV_HEADERS.slice()];
   list.forEach(row=>{
     const r=row.raw,s=r.info,m=computeSummary(r);
-    out.push([s.yunNo||'',s.customer||'',s.port||'',s.shipDate||'',s.container||'',s.orderNo||'',s.status||'',m.payee,
+    out.push([s.yunNo||'',s.customer||'',s.port||'',s.shipDate||'',s.container||'',s.orderNo||'',s.status||'',invStateText(recordInvState(r)),m.payee,
       +m.net.toFixed(2),+m.inv.toFixed(2),+m.rebate.toFixed(2),+m.profit.toFixed(2)]);
   });
   return out;
