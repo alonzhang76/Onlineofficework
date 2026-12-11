@@ -43,23 +43,23 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",s
 .rec-item .del:hover{color:#f87171}
 .sidebar-foot{padding:8px;border-top:1px solid #1f2937;display:flex;flex-wrap:wrap;gap:5px}
 .sidebar-foot button{background:#1f2937;border:1px solid #374151;color:#d1d5db;padding:4px 7px;border-radius:4px;cursor:pointer;font-size:10px}
-/* 左上角常驻的云端数据控制条：保存 / 云端下载 / 备份到电脑 / 从电脑恢复 */
-.cloud-bar{padding:8px;border-bottom:1px solid #1f2937;display:grid;grid-template-columns:1fr 1fr;gap:5px}
-.cloud-bar button{padding:7px 4px;border:1px solid #374151;background:#1f2937;color:#e5e7eb;border-radius:5px;cursor:pointer;font-size:10.5px;white-space:nowrap}
-.cloud-bar button:hover{background:#374151}
+/* 顶栏左侧的云端数据控制条：保存 / 云端下载 / 备份到电脑 / 从电脑恢复（一行排列） */
+.cloud-bar{display:flex;gap:6px;align-items:center;flex-shrink:0}
+.cloud-bar button{padding:6px 10px;border:1px solid var(--border);background:#fff;color:var(--text);border-radius:5px;cursor:pointer;font-size:11px;white-space:nowrap}
+.cloud-bar button:hover{background:#f9fafb}
 .cloud-bar button.pri{background:var(--primary);border-color:var(--primary);color:#fff}
 .cloud-bar button.pri:hover{background:#1d4ed8}
-.cloud-bar button.info{background:#1e3a8a;border-color:#1e3a8a;color:#dbeafe}
-.cloud-bar button.info:hover{background:#1d4ed8}
-.cloud-bar button.ok{background:#065f46;border-color:#065f46;color:#d1fae5}
-.cloud-bar button.ok:hover{background:#047857}
-.cloud-bar button.warn{background:#92400e;border-color:#92400e;color:#fef3c7}
-.cloud-bar button.warn:hover{background:#b45309}
-.cloud-bar .cb-hint{grid-column:1/-1;font-size:9px;color:#6b7280;text-align:center;line-height:1.4}
+.cloud-bar button.info{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
+.cloud-bar button.info:hover{background:#dbeafe}
+.cloud-bar button.ok{background:#ecfdf5;border-color:#a7f3d0;color:#047857}
+.cloud-bar button.ok:hover{background:#d1fae5}
+.cloud-bar button.warn{background:#fffbeb;border-color:#fde68a;color:#b45309}
+.cloud-bar button.warn:hover{background:#fef3c7}
 
 /* Main */
-.main{flex:1;min-width:0;overflow-y:auto;height:100vh}
-.topbar{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.96);backdrop-filter:blur(6px);border-bottom:1px solid var(--border);padding:8px 16px;display:flex;align-items:center;justify-content:space-between}
+.main{flex:1;min-width:0;overflow-y:auto;height:100vh;padding-top:52px}
+.topbar{position:fixed;top:0;left:0;right:0;z-index:70;background:rgba(255,255,255,.97);backdrop-filter:blur(6px);border-bottom:1px solid var(--border);padding:7px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:nowrap;overflow-x:auto}
+.tb-left{display:flex;align-items:center;gap:12px;flex-shrink:0}
 .topbar h2{font-size:14px;font-weight:650}
 .topbar h2 span{font-size:10px;color:var(--muted);font-weight:400;margin-left:7px}
 .topbar .tools{display:flex;gap:6px}
@@ -304,7 +304,7 @@ table.min{width:100%;min-width:0}
 .flow-tag.ok{background:#ecfdf5;color:#047857}
 
 /* Record center */
-.center-view{position:fixed;inset:0;z-index:60;background:var(--bg);overflow-y:auto;display:flex;flex-direction:column}
+.center-view{position:fixed;left:0;right:0;bottom:0;top:52px;z-index:60;background:var(--bg);overflow-y:auto;display:flex;flex-direction:column}
 .cv-head{background:#111827;color:#fff;padding:11px 20px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0;position:sticky;top:0;z-index:2}
 .cv-head h2{font-size:15px;font-weight:600}
 .cv-head h2 small{font-size:10px;color:#9ca3af;font-weight:400;margin-left:8px}
@@ -382,7 +382,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
   .sidebar,.topbar .tools,.sidebar-actions,.sidebar-foot,.addrow,.rowdel,
   .autopanel,.card-head .hinttxt,.note,.infobar,#orderWarn,.toast,
   #expTypeModal,#centerView,#ledgerModal,#yunRuleModal,.float-tools,button,.btn{display:none!important}
-  .main{height:auto;overflow:visible;display:block}
+  .main{height:auto;overflow:visible;display:block;padding-top:0}
   .topbar{position:static;padding:3px 0 5px;margin-bottom:6px;border-bottom:1px solid #bbb;background:#fff}
   .topbar h2{font-size:13px}
   .topbar h2 span{font-size:9px}
@@ -500,34 +500,24 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
 </head>
 <body>
 <div class="app">
-  <aside class="sidebar">
-    <div class="sidebar-head">
-      <h1>外贸开票核算</h1>
-      <p>EXPORT INVOICE CALCULATOR</p>
-    </div>
-    <div class="cloud-bar">
-      <button class="pri" id="cbSave" title="保存当前数据并立即上传云端，任意电脑登录都能看到">💾 保存</button>
-      <button class="info" id="cbPull" title="从云端下载最新数据覆盖本机">☁️ 云端下载</button>
-      <button class="ok" id="cbBackup" title="把当前数据导出为 JSON 文件存到电脑">💻 备份到电脑</button>
-      <button class="warn" id="cbRestore" title="从电脑选择 JSON 备份文件恢复，并上传到云端">↩️ 从电脑恢复</button>
-      <div class="cb-hint">数据存云端，换电脑 / 管理员均可查看</div>
-      <input type="file" id="fileInput" accept=".json" style="display:none">
-    </div>
-    <div class="rec-list" id="recList"></div>
-    <div class="sidebar-foot">
-      <button id="btnPrint">打印</button>
-    </div>
-  </aside>
-
   <div class="main">
     <div class="topbar">
-      <h2 id="title">开票核算 <span>Shipment Settlement</span></h2>
+      <div class="tb-left">
+        <div class="cloud-bar">
+          <button class="pri" id="cbSave" title="保存当前数据并立即上传云端，任意电脑登录都能看到">💾 保存</button>
+          <button class="info" id="cbPull" title="从云端下载最新数据覆盖本机">☁️ 云端下载</button>
+          <button class="ok" id="cbBackup" title="把当前数据导出为 JSON 文件存到电脑">💻 备份到电脑</button>
+          <button class="warn" id="cbRestore" title="从电脑选择 JSON 备份文件恢复，并上传到云端">↩️ 从电脑恢复</button>
+          <input type="file" id="fileInput" accept=".json" style="display:none">
+        </div>
+        <h2 id="title">开票核算 <span>Shipment Settlement</span></h2>
+      </div>
       <div class="tools">
         <button class="btn" id="btnFlow" style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8">📊 计算全过程</button>
         <button class="btn" id="btnOpenCenter">📋 记录中心</button>
         <button class="btn" id="btnSettings">⚙ 设置</button>
         <button class="btn" id="btnCsv">导出 CSV</button>
-        <button class="btn pri" id="btnSave">保存</button>
+        <button class="btn" id="btnPrint">🖨 打印</button>
       </div>
     </div>
     <div class="content">
@@ -1224,7 +1214,8 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 
 /* ---------- render ---------- */
 function renderSidebar(){
-  $('#recList').innerHTML=state.records.map(r=>`
+  const rl=$('#recList');if(!rl)return; // 左侧边栏已移除，档案的切换/新建/删除统一走「记录中心」
+  rl.innerHTML=state.records.map(r=>`
     <div class="rec-item ${r.id===state.activeId?'active':''}" data-id="${r.id}">
       <div class="t">${esc(r.info.yunNo||r.name)}</div>
       <div class="s">${esc(r.info.customer||'未填客户')} · ${esc(r.info.shipDate||'')}</div>
@@ -1913,7 +1904,6 @@ document.addEventListener('click',e=>{
 let saveTimer;
 function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>_ls.setItem(KEY,JSON.stringify(state)),600)}
 
-$('#btnSave').onclick=saveToCloud;
 $('#btnPrint').onclick=()=>window.print();
 $('#btnCsv').onclick=()=>{
   const r=active();if(!r){toast('请先从「组包出运」生成运编号档案');return}
@@ -2107,6 +2097,94 @@ function cvBadge(t,cls){return '<span class="badge '+(cls||'')+'">'+esc(t)+'</sp
 function cvOps(kind,id,extra){
   return '<div class="cv-op">'+(extra||'')+'<button data-lededit="'+kind+':'+id+'">编辑</button><button class="dl" data-leddel="'+kind+':'+id+'">删</button></div>';
 }
+/* ===== 订单台账：查看/下载客户 PO（云端目录 炉架业务/PDF 文件/PO订单，按订单号匹配） =====
+ * 与桌面端「订单管理 → 操作 → PO」、微信小程序共用同一云端 PO 目录。
+ * agent 在 iframe 中，cloudbase 兼容层由父页面加载并挂到父窗口 window.supabase。 */
+const PO_CLOUD_DIR='炉架业务/PDF 文件/PO订单';
+function _poSupabase(){
+  try{if(_hostWindow&&_hostWindow.supabase)return _hostWindow.supabase;}catch(e){}
+  try{if(window.top&&window.top.supabase)return window.top.supabase;}catch(e){}
+  return window.supabase||null;
+}
+function _poBucket(){try{return (_hostWindow&&_hostWindow.STORAGE_BUCKET)||'app-photos';}catch(e){return 'app-photos';}}
+function _poStorage(){
+  const sb=_poSupabase();
+  if(!sb||!sb.storage)throw new Error('云端未连接，请稍候再试');
+  return sb.storage.from(_poBucket());
+}
+async function _poWaitReady(ms){
+  ms=ms||12000;const t0=Date.now();
+  while(Date.now()-t0<ms){if(_poSupabase())return true;await new Promise(r=>setTimeout(r,300));}
+  return !!_poSupabase();
+}
+function _poIsFile(n){return /\.(pdf|png|jpe?g|gif|webp|bmp)$/i.test(n);}
+function _poNorm(s){return String(s||'').toLowerCase().replace(/[\s_\-]+/g,'');}
+function _poMatchNames(files,orderNo){
+  const q=_poNorm(orderNo);if(!q)return[];
+  const sc=[];
+  (files||[]).forEach(name=>{
+    const nb=_poNorm(name.replace(/\.(pdf|png|jpe?g|gif|webp|bmp)$/i,''));
+    let s=0;
+    if(nb===q)s=100;else if(nb.indexOf(q)===0)s=80;else if(nb.indexOf(q)>=0)s=60;
+    if(s)sc.push({name:name,score:s,len:nb.length});
+  });
+  sc.sort((a,b)=>b.score-a.score||a.len-b.len||(a.name<b.name?-1:1));
+  return sc.map(x=>x.name);
+}
+async function _poSignedUrl(name){
+  const r=await _poStorage().createSignedUrl(PO_CLOUD_DIR+'/'+name,7200);
+  if(r&&!r.error&&r.data&&r.data.signedUrl)return r.data.signedUrl;
+  throw new Error('获取 PO 地址失败');
+}
+async function _poDownload(name){
+  try{
+    const url=await _poSignedUrl(name);
+    const resp=await fetch(url);
+    if(!resp.ok)throw new Error('HTTP '+resp.status);
+    const blob=await resp.blob();
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download=name;
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  }catch(e){toast('PO 下载失败：'+((e&&e.message)||e));}
+}
+function _poCloseModal(){const ov=$('#poOverlay');if(ov&&ov.parentNode)ov.parentNode.removeChild(ov);}
+function openLedgerPOChooser(orderNo,matches){
+  _poCloseModal();
+  window.__poList=matches;
+  const rows=matches.map((n,i)=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #eee;">'
+    +'<span style="word-break:break-all;font-size:12px;">📄 '+esc(n)+'</span>'
+    +'<span style="white-space:nowrap;"><button class="btn pri" data-poprev="'+i+'">查看</button> '
+    +'<button class="btn" data-podl="'+i+'">下载</button></span></div>').join('');
+  const ov=document.createElement('div');
+  ov.id='poOverlay';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10001;display:flex;align-items:center;justify-content:center;';
+  ov.innerHTML='<div style="background:#fff;border-radius:10px;max-width:520px;width:92%;max-height:80vh;overflow:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.25);">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">'
+    +'<h3 style="margin:0;font-size:15px;">订单 '+esc(orderNo)+' 的 PO（'+matches.length+' 个）</h3>'
+    +'<button id="poOverlayClose" style="border:none;background:none;font-size:20px;cursor:pointer;color:#666;">×</button></div>'
+    +'<p style="margin:0 0 8px;color:#666;font-size:12px;">请选择要查看 / 下载的 PO 文件：</p>'+rows+'</div>';
+  ov.addEventListener('click',e=>{if(e.target===ov)_poCloseModal();});
+  document.body.appendChild(ov);
+  $('#poOverlayClose').onclick=_poCloseModal;
+  ov.querySelectorAll('[data-poprev]').forEach(b=>b.onclick=async()=>{const n=window.__poList[+b.dataset.poprev];if(!n)return;try{const url=await _poSignedUrl(n);window.open(url,'_blank');}catch(e){toast('打开失败：'+((e&&e.message)||e));}});
+  ov.querySelectorAll('[data-podl]').forEach(b=>b.onclick=()=>{const n=window.__poList[+b.dataset.podl];if(n)_poDownload(n);});
+}
+async function viewOrderLedgerPO(orderNo){
+  orderNo=String(orderNo||'').trim();
+  if(!orderNo){toast('该订单无订单号');return;}
+  toast('正在检索云端 PO…');
+  try{
+    await _poWaitReady();
+    const r=await _poStorage().list(PO_CLOUD_DIR,{limit:1000});
+    if(r&&r.error)throw new Error((r.error&&(r.error.message||r.error))||'列目录失败');
+    const files=((r&&r.data)||[]).filter(it=>it.type!=='folder'&&_poIsFile(it.name)).map(it=>it.name);
+    const matches=_poMatchNames(files,orderNo);
+    if(!matches.length){toast('未找到订单 '+orderNo+' 的 PO，请先在「订单管理」上传');return;}
+    if(matches.length===1){const url=await _poSignedUrl(matches[0]);const w=window.open(url,'_blank');if(!w)toast('浏览器拦截了新窗口，请允许弹出');return;}
+    openLedgerPOChooser(orderNo,matches);
+  }catch(e){toast('PO 检索失败：'+((e&&e.message)||e));}
+}
 function cvOrdersData(){
   const recv=recvByOrderNo();
   let tAmt=0,tRecv=0,tDue=0,pend=0,ship=0;
@@ -2120,7 +2198,8 @@ function cvOrdersData(){
         esc(o.qty||'—'),'<span class="cell-spec" title="'+esc(o.spec||'')+'">'+esc(o.spec||'—')+'</span>',fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
         fmt(amt),esc(o.currency||'EUR'),fmtDate(o.deliveryDate),
         esc(o.tradeTerms||'—'),esc(o.transportMethod||'—'),esc(o.paymentMethod||'—'),
-        fmt(rv),fmt(due),cvBadge(st,o.yunNo?'done':'wait'),esc(o.yunNo||'—'),esc(o.note||'')],
+        fmt(rv),fmt(due),cvBadge(st,o.yunNo?'done':'wait'),esc(o.yunNo||'—'),esc(o.note||''),
+        '<div class="cv-op"><button data-po="'+esc(o.orderNo||'')+'" title="查看/下载PO">📄 PO</button></div>'],
       vals:{customer:o.customer,orderNo:o.orderNo,orderDate:o.orderDate,qty:num(o.qty),amount:amt,deliveryDate:o.deliveryDate,
         recv:rv,due:due,status:st,yunNo:o.yunNo,
         search:[o.customer,o.orderNo,o.orderDate,o.spec,o.tradeTerms,o.transportMethod,o.paymentMethod,o.note,o.yunNo].join(' ')}
@@ -2131,11 +2210,11 @@ function cvOrdersData(){
     head:[{t:'客户',k:'customer'},{t:'订单号',k:'orderNo'},{t:'日期',k:'orderDate'},{t:'数量',k:'qty',r:1},{t:'规格'},
       {t:'单价',k:'unitPrice',r:1},{t:'包装单价',k:'packPrice',r:1},{t:'订单金额',k:'amount',r:1},{t:'币种'},{t:'交货日期',k:'deliveryDate'},
       {t:'交易条款',k:'tradeTerms'},{t:'运输方式',k:'transportMethod'},{t:'付款方式',k:'paymentMethod'},
-      {t:'已收汇',k:'recv',r:1},{t:'欠款',k:'due',r:1},{t:'状态'},{t:'运编号',k:'yunNo'},{t:'备注'}],
+      {t:'已收汇',k:'recv',r:1},{t:'欠款',k:'due',r:1},{t:'状态'},{t:'运编号',k:'yunNo'},{t:'备注'},{t:'操作',w:70}],
     rows:rows,
     stats:[{l:'订单总数',v:state.orderLedger.length},{l:'待出运',v:pend},{l:'已出运',v:ship},
       {l:'订单金额合计',v:fmt(tAmt)},{l:'欠款合计',v:fmt(tDue)}],
-    foot:['合计','','','','','','',fmt(tAmt),'','','','','',fmt(tRecv),fmt(tDue),'','','']
+    foot:['合计','','','','','','',fmt(tAmt),'','','','','',fmt(tRecv),fmt(tDue),'','','','']
   };
 }
 function cvReceiptsData(){
@@ -2590,6 +2669,8 @@ document.addEventListener('click',e=>{
     if(cv.expanded.has(k))cv.expanded.delete(k);else cv.expanded.add(k);
     renderCenter();return;
   }
+  const po=e.target.closest('[data-po]');
+  if(po){viewOrderLedgerPO(po.dataset.po);return}
   const pg=e.target.closest('[data-cvpage]');
   if(pg){const v=pg.dataset.cvpage,pages=Math.max(1,Math.ceil(cvFilteredRows().length/cv.size));
     if(v==='prev')cv.page=Math.max(1,cv.page-1);else if(v==='next')cv.page=Math.min(pages,cv.page+1);else cv.page=+v;

@@ -963,6 +963,9 @@ class PageController {
                         <button class="btn btn-primary btn-sm table-action-btn" onclick="viewOrderDrawing('${record.id}')" title="查看/下载图纸">
                             📐
                         </button>
+                        <button class="btn btn-primary btn-sm table-action-btn" onclick="viewOrderPO('${record.id}')" title="查看/下载PO">
+                            📄
+                        </button>
                         <button class="btn btn-primary btn-sm table-action-btn" onclick="editOrder('${record.id}')" title="编辑">
                             <i class="fa fa-pencil"></i>
                         </button>
@@ -7450,6 +7453,137 @@ async function uploadDrawingFile(input) {
         inp.accept = 'application/pdf,.pdf';
         inp.style.display = 'none';
         inp.addEventListener('change', function () { uploadDrawingFile(inp); });
+        document.body.appendChild(inp);
+    }
+    if (document.body) make(); else document.addEventListener('DOMContentLoaded', make);
+})();
+
+/* ================= PO 查看/下载/上传（与图纸同一云端文件中心，目录：炉架业务/PDF 文件/PO订单） =================
+ * 按「订单号 orderNo」匹配云端 PO 目录中的文件（PDF / 图片），与图纸按图号匹配同一套机制。
+ * 桌面端、开票核算订单台账、微信小程序共用此目录，无需改动订单字段或云同步结构。 */
+var PO_DIR = 'PDF 文件/PO订单';
+function _poIsFile(name) { return /\.(pdf|png|jpe?g|gif|webp|bmp)$/i.test(name); }
+function _poPath(name) { return '/' + PO_DIR + '/' + name; }
+async function _poListFiles() {
+    if (!(window.CFB && CFB._st)) throw new Error('云端文件模块未就绪，请稍后重试');
+    await CFB._waitSb(10000);
+    var r = await CFB._st().list(PO_DIR, { limit: 1000 });
+    if (r && r.error) throw new Error((r.error && (r.error.message || r.error)) || '列目录失败');
+    return ((r && r.data) || []).filter(function (it) {
+        return it.type !== 'folder' && _poIsFile(it.name);
+    }).map(function (it) { return it.name; });
+}
+// 匹配：去掉扩展名后按订单号归一化匹配（沿用图纸的 _dwNorm 归一化规则）
+function _poMatches(files, orderNo) {
+    var q = _dwNorm(orderNo);
+    if (!q) return [];
+    var scored = [];
+    files.forEach(function (name) {
+        var nb = _dwNorm(name.replace(/\.(pdf|png|jpe?g|gif|webp|bmp)$/i, ''));
+        var score = 0;
+        if (nb === q) score = 100;
+        else if (nb.indexOf(q) === 0) score = 80;
+        else if (nb.indexOf(q) >= 0) score = 60;
+        if (score) scored.push({ name: name, score: score, len: nb.length });
+    });
+    scored.sort(function (a, b) { return b.score - a.score || a.len - b.len || (a.name < b.name ? -1 : 1); });
+    return scored.map(function (x) { return x.name; });
+}
+async function _poOpen(name) {
+    try {
+        var url = await CFB._signed(_poPath(name), 7200);
+        if (!url) throw new Error('获取访问地址失败');
+        var w = window.open(url, '_blank');
+        if (!w) pageController.showNotification('浏览器拦截了新窗口，请允许弹出窗口后重试', 'error');
+    } catch (e) {
+        pageController.showNotification('PO 打开失败：' + ((e && e.message) || e), 'error');
+    }
+}
+// 入口：按订单号检索云端 PO
+async function viewOrderPO(id) {
+    var order = (storage.getOrderRecords() || []).find(function (o) { return o.id === id; });
+    if (!order) return;
+    var orderNo = String(order.orderNo || '').trim();
+    if (!orderNo) { pageController.showNotification('该订单未填写订单号，请先编辑补充', 'error'); return; }
+    pageController.showNotification('正在检索云端 PO…');
+    try {
+        var files = await _poListFiles();
+        var matches = _poMatches(files, orderNo);
+        if (matches.length === 1) { await _poOpen(matches[0]); return; }
+        if (matches.length > 1) { openPOChooser(orderNo, matches); return; }
+        openPONotFound(orderNo);
+    } catch (e) {
+        pageController.showNotification('PO 检索失败：' + ((e && e.message) || e), 'error');
+    }
+}
+function openPOChooser(orderNo, matches) {
+    window.__poMatches = matches;
+    window.__poOrderNo = orderNo;
+    var rows = matches.map(function (name, i) {
+        return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #eee;">'
+            + '<span style="word-break:break-all;">📄 ' + _dwEsc(name) + '</span>'
+            + '<span style="white-space:nowrap;">'
+            + '<button class="btn btn-primary btn-sm" onclick="previewPOFile(' + i + ')">查看</button> '
+            + '<button class="btn btn-sm" onclick="downloadPOFile(' + i + ')">下载</button></span>'
+            + '</div>';
+    }).join('');
+    _dwModalOpen('订单号 ' + _dwEsc(orderNo) + '：找到 ' + matches.length + ' 个 PO 文件',
+        '<p style="margin:0 0 8px;color:#666;font-size:13px;">请选择要查看的 PO：</p>' + rows,
+        '<button class="btn btn-sm" onclick="_dwModalClose()">关闭</button>'
+        + '<button class="btn btn-primary btn-sm" onclick="document.getElementById(\'poUploadInput\').click()">上传 PO</button>');
+}
+function openPONotFound(orderNo) {
+    window.__poOrderNo = orderNo;
+    _dwModalOpen('未找到订单 ' + _dwEsc(orderNo) + ' 的 PO',
+        '<p style="margin:0;">PO 库（PO订单）中没有与「<b>' + _dwEsc(orderNo) + '</b>」匹配的文件。</p>'
+        + '<p style="margin:8px 0 0;color:#666;font-size:13px;">请上传客户 PO（PDF 或图片），文件名建议包含订单号；从本窗口上传会自动带上订单号前缀，上传成功后自动打开。</p>',
+        '<button class="btn btn-sm" onclick="_dwModalClose()">取消</button>'
+        + '<button class="btn btn-primary btn-sm" onclick="document.getElementById(\'poUploadInput\').click()">上传 PO</button>');
+}
+function previewPOFile(i) {
+    var name = (window.__poMatches || [])[i];
+    if (!name) return;
+    _dwModalClose();
+    _poOpen(name);
+}
+function downloadPOFile(i) {
+    var name = (window.__poMatches || [])[i];
+    if (!name) return;
+    CFB.download(_poPath(name));
+}
+async function uploadPOFile(input) {
+    var file = input && input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    if (!_poIsFile(file.name)) { pageController.showNotification('请选择 PDF 或图片文件', 'error'); return; }
+    var orderNo = window.__poOrderNo || '';
+    var uploadName = file.name;
+    // 从订单入口上传时，若文件名不含订单号则自动加「订单号_」前缀，确保之后能按订单号检索到
+    if (orderNo && _poMatches([file.name], orderNo).length === 0) {
+        uploadName = orderNo + '_' + file.name;
+    }
+    _dwModalClose();
+    pageController.showNotification('正在上传 PO ' + uploadName + ' …');
+    try {
+        await CFB._waitSb(10000);
+        var r = await CFB._st().upload(PO_DIR + '/' + uploadName, file, { upsert: true });
+        if (r && r.error) throw new Error((r.error && (r.error.message || r.error)) || '上传失败');
+        pageController.showNotification('PO 已上传：' + uploadName, 'success');
+        setTimeout(function () { _poOpen(uploadName); }, 600);
+    } catch (e) {
+        pageController.showNotification('上传失败：' + ((e && e.message) || e), 'error');
+    }
+}
+// 懒创建隐藏的 PO 选择框（PDF / 图片）
+(function ensurePOUploadInput() {
+    function make() {
+        if (document.getElementById('poUploadInput')) return;
+        var inp = document.createElement('input');
+        inp.type = 'file';
+        inp.id = 'poUploadInput';
+        inp.accept = 'application/pdf,.pdf,image/*';
+        inp.style.display = 'none';
+        inp.addEventListener('change', function () { uploadPOFile(inp); });
         document.body.appendChild(inp);
     }
     if (document.body) make(); else document.addEventListener('DOMContentLoaded', make);
