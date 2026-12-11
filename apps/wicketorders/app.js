@@ -408,7 +408,7 @@ function syncAgentOrderLedger() {
         let state = null;
         try { state = JSON.parse(localStorage.getItem(AGENT_STATE_KEY) || 'null'); } catch (e) { state = null; }
         if (!state || typeof state !== 'object') {
-            state = { records: [], activeId: null, orderLedger: [], receiptLedger: [], yunRule: { prefix: String(new Date().getFullYear()), letters: 'LORI', digits: 4, start: 1 } };
+            state = { records: [], activeId: null, orderLedger: [], receiptLedger: [], notes: [], yunRule: { prefix: String(new Date().getFullYear()), letters: 'LORI', digits: 4, start: 1 } };
         }
         if (!Array.isArray(state.orderLedger)) state.orderLedger = [];
         // 档案只由「组包出运 → 生成运编号并开票核算」产生，不再自动补空白票；允许为空
