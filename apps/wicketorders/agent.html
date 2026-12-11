@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<script>
+/* 访问守卫：被 wicketorders 首页或 invoice-standalone 以 iframe 嵌入时放行；
+   被直接当作顶层网址打开时，统一跳转到 invoice-standalone（由它校验独立登录态
+   并加载云端同步层），杜绝无登录态直接访问 agent.html。 */
+(function(){try{if(window.parent&&window.parent!==window)return;}catch(e){}location.replace('invoice-standalone.html');})();
+</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>外贸开票核算工具 · Export Invoice Calculator</title>

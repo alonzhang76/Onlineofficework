@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>开票核算</title>
+<!-- 独立承载页：给外部操作员的唯一工作区。
+     - 不加 portal-auth-guard：操作员没有门户登录态。
+     - 只校验 wo_invoice_session，过期/缺失即跳回 invoice-login.html。
+     - 加载 cloudbase-sync.js 同步 wicketorders 云端数据；并在本页复制 app.js 的
+       「订单台账聚合」逻辑，使 agent.html 在无父页面 app.js 时也能拿到最新订单台账。
+     - 全屏 iframe 嵌入 agent.html，顶部仅保留「退出登录」，不放任何其它入口。 -->
+<script>window.SUPABASE_APP_ID='wicketorders';</script>
+<script src="../cloudbase-sync.js?v=20261210a"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:#f4f6fa;overflow:hidden}
+  .topbar{height:40px;background:#111827;color:#e5e7eb;display:flex;align-items:center;justify-content:space-between;padding:0 14px;flex-shrink:0}
+  .topbar .t{font-size:13px;font-weight:600;letter-spacing:.5px}
+  .topbar .t small{font-size:9.5px;color:#9ca3af;margin-left:8px;font-weight:400}
+  .topbar .sync{font-size:10px;color:#9ca3af}
+  .topbar button{background:#374151;border:1px solid #4b5563;color:#e5e7eb;padding:5px 12px;border-radius:5px;cursor:pointer;font-size:11px}
+  .topbar button:hover{background:#4b5563}
+  iframe{width:100%;height:calc(100% - 40px);border:none;display:block;background:#fff}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="t">外贸开票核算<small id="syncState">正在连接云端…</small></div>
+    <button id="btnLogout">退出登录</button>
+  </div>
+  <iframe id="agentFrame" src="agent.html" title="开票核算"></iframe>
+<script>
+'use strict';
+(function(){
+  // ===== 会话校验（独立入口专用，与门户 portal_auth_session 互不干扰）=====
+  var SESSION_KEY='wo_invoice_session';
+  function hasSession(){
+    try{
+      var raw=localStorage.getItem(SESSION_KEY);
+      if(!raw)return false;
+      var s=JSON.parse(raw);
+      return !!(s&&typeof s.ts==='number'&&s.ttl&&(Date.now()-s.ts)<s.ttl);
+    }catch(e){return false;}
+  }
+  if(!hasSession()){location.replace('invoice-login.html');return;}
+
+  document.getElementById('btnLogout').addEventListener('click',function(){
+    try{localStorage.removeItem(SESSION_KEY);}catch(e){}
+    location.replace('invoice-login.html');
+  });
+
+  // ===== 订单台账聚合（复制自 app.js 的 syncAgentOrderLedger，独立页无 app.js）=====
+  var AGENT_STATE_KEY='invoice_calc_v4';
+  var AGENT_SYNC_PREFIX='wo_';
+  var AGENT_SYNC_DATE_FLOOR='2026-08-01';
+  function agentNormDate(v){
+    if(v===null||v===undefined||v==='')return '';
+    if(typeof v==='number'){
+      var ms=v<100000?(v-25568)*86400000:v;
+      var d=new Date(ms);
+      if(isNaN(d.getTime()))return String(v);
+      return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    }
+    var s=String(v).trim();
+    if(!s)return '';
+    var m=s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+    var d2=new Date(s);
+    if(!isNaN(d2.getTime()))return d2.getFullYear()+'-'+String(d2.getMonth()+1).padStart(2,'0')+'-'+String(d2.getDate()).padStart(2,'0');
+    return s;
+  }
+  function refreshAgentFrame(){
+    try{
+      var af=document.getElementById('agentFrame');
+      if(af&&af.contentWindow&&af.contentWindow.AgentApp&&typeof af.contentWindow.AgentApp.reload==='function'){
+        af.contentWindow.AgentApp.reload();
+      }
+    }catch(e){/* iframe 未就绪时忽略，storage 事件兜底 */}
+  }
+  function syncAgentOrderLedger(){
+    try{
+      var orders=[];
+      try{orders=JSON.parse(localStorage.getItem('orderRecords')||'[]');}catch(e){orders=[];}
+      var byNo={};
+      orders.forEach(function(o){
+        if((o.businessMode||'agency')!=='agency')return;
+        var od=agentNormDate(o.orderDate);
+        if(!od||od<AGENT_SYNC_DATE_FLOOR)return;
+        var no=String(o.orderNo||'').trim();
+        if(!no)return;
+        var g=byNo[no];
+        if(!g){
+          g={customer:'',currency:'EUR',orderDate:'',deliveryDate:'',tradeTerms:'',transportMethod:'',paymentMethod:'',unitPrices:[],packPrices:[],remark:'',specs:[],qty:0,amount:0,products:[]};
+          byNo[no]=g;
+        }
+        if(!g.orderDate)g.orderDate=od;
+        if(!g.customer&&o.customer)g.customer=String(o.customer);
+        if(o.currency)g.currency=String(o.currency);
+        var dd=agentNormDate(o.deliveryDate);
+        if(dd&&(!g.deliveryDate||dd>g.deliveryDate))g.deliveryDate=dd;
+        if(!g.tradeTerms&&o.tradeTerms)g.tradeTerms=String(o.tradeTerms);
+        if(!g.transportMethod&&o.transportMethod)g.transportMethod=String(o.transportMethod);
+        if(!g.paymentMethod&&o.paymentMethod)g.paymentMethod=String(o.paymentMethod);
+        var up=(o.unitPrice===undefined||o.unitPrice==='')?'':String(o.unitPrice);
+        if(up&&g.unitPrices.indexOf(up)<0)g.unitPrices.push(up);
+        var pp=(o.packPrice===undefined||o.packPrice==='')?'':String(o.packPrice);
+        if(pp&&g.packPrices.indexOf(pp)<0)g.packPrices.push(pp);
+        if(!g.remark&&o.remark)g.remark=String(o.remark);
+        var label=[o.productName,o.spec].filter(Boolean).join(' ');
+        if(label&&g.specs.indexOf(label)<0)g.specs.push(label);
+        g.qty+=parseFloat(o.quantity)||0;
+        g.amount+=parseFloat(o.amount)||0;
+        g.products.push({
+          name:String(o.productName||''),spec:String(o.spec||''),
+          qty:(o.quantity===undefined||o.quantity==='')?'':String(o.quantity),
+          unitPrice:(o.unitPrice===undefined||o.unitPrice==='')?'':String(o.unitPrice),
+          packPrice:(o.packPrice===undefined||o.packPrice==='')?'':String(o.packPrice),
+          amount:(o.amount===undefined||o.amount==='')?'':String(o.amount)
+        });
+      });
+
+      var state=null;
+      try{state=JSON.parse(localStorage.getItem(AGENT_STATE_KEY)||'null');}catch(e){state=null;}
+      if(!state||typeof state!=='object'){
+        state={records:[],activeId:null,orderLedger:[],receiptLedger:[],yunRule:{prefix:String(new Date().getFullYear()),letters:'LORI',digits:4,start:1}};
+      }
+      if(!Array.isArray(state.orderLedger))state.orderLedger=[];
+      if(!Array.isArray(state.records))state.records=[];
+
+      var userOrders=state.orderLedger.filter(function(o){return !o||String(o.id||'').indexOf(AGENT_SYNC_PREFIX)!==0;});
+      var prevSynced=state.orderLedger.filter(function(o){return o&&String(o.id||'').indexOf(AGENT_SYNC_PREFIX)===0;});
+      var prevMap={};
+      prevSynced.forEach(function(o){prevMap[String(o.orderNo||'').trim()]=o;});
+
+      var synced=[];
+      Object.keys(byNo).forEach(function(no){
+        var g=byNo[no];var prev=prevMap[no];
+        synced.push({
+          id:AGENT_SYNC_PREFIX+no,customer:g.customer,orderNo:no,orderDate:g.orderDate,
+          qty:g.qty?String(g.qty):'',spec:g.specs.join('；'),unitPrice:g.unitPrices.join('；'),
+          packPrice:g.packPrices.join('；'),amount:g.amount?String(Math.round(g.amount*100)/100):'',
+          currency:['USD','EUR','CNY'].indexOf(g.currency)>=0?g.currency:'EUR',
+          deliveryDate:g.deliveryDate,tradeTerms:g.tradeTerms,transportMethod:g.transportMethod,
+          paymentMethod:g.paymentMethod,note:g.remark||(prev&&prev.note)||'',
+          yunNo:(prev&&prev.yunNo)||'',createdAt:(prev&&prev.createdAt)||Date.now(),
+          products:g.products,synced:true,syncSource:'wicketorders'
+        });
+      });
+
+      var sig=JSON.stringify(synced.map(function(o){return [o.orderNo,o.customer,o.orderDate,o.qty,o.spec,o.unitPrice,o.packPrice,o.amount,o.currency,o.deliveryDate,o.tradeTerms,o.transportMethod,o.paymentMethod,o.note,o.yunNo,o.products];}));
+      var prevSig=JSON.stringify(prevSynced.map(function(o){return [o.orderNo,o.customer,o.orderDate,o.qty,o.spec,o.unitPrice,o.packPrice,o.amount,o.currency,o.deliveryDate,o.tradeTerms,o.transportMethod,o.paymentMethod,o.note,o.yunNo,o.products];}));
+      if(sig===prevSig)return;
+
+      state.orderLedger=userOrders.concat(synced);
+      if(!state.records.length){state.activeId=null;}
+      else if(!state.activeId||!state.records.find(function(r){return r.id===state.activeId;})){state.activeId=state.records[0].id;}
+      localStorage.setItem(AGENT_STATE_KEY,JSON.stringify(state));
+      refreshAgentFrame();
+    }catch(e){console.warn('同步外贸代理订单到开票核算台账失败:',e);}
+  }
+
+  var _t=null;
+  function scheduleSync(){clearTimeout(_t);_t=setTimeout(syncAgentOrderLedger,300);}
+
+  // 云端数据更新后重跑台账同步（订单/收汇/出口变化都要刷新台账与 iframe）
+  window.addEventListener('cloud-data-updated',function(e){
+    var keys=(e&&e.detail&&e.detail.keys)||[];
+    if(keys.length===0||keys.indexOf('orderRecords')>=0||keys.indexOf('invoice_calc_v4')>=0){
+      scheduleSync();
+    }
+    var ss=document.getElementById('syncState');
+    if(ss)ss.textContent='云端已连接';
+  });
+  // 本页直接写入（如初始化）也触发
+  window.addEventListener('storage',function(e){
+    if(e&&(e.key==='orderRecords'||e.key==='invoice_calc_v4'))scheduleSync();
+  });
+
+  // iframe 加载完成后跑一次台账同步，确保进入即有最新订单数据
+  document.getElementById('agentFrame').addEventListener('load',function(){
+    scheduleSync();
+  });
+
+  // 每 30 秒兜底同步一次（防止云端拉取后事件未触发的边角情况）
+  setInterval(scheduleSync,30000);
+})();
+</script>
+</body>
+</html>

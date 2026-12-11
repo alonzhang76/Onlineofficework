@@ -1,0 +1,15 @@
+{
+  "$schema": "https://static.cloudbase.net/cli/cloudbaserc.schema.json",
+  "envId": "onlineofficework-d4e93l98bdf879e",
+  "functions": [
+    {
+      "name": "verify-invoice-password",
+      "timeout": 10,
+      "runtime": "Nodejs20.19",
+      "handler": "index.main",
+      "memorySize": 128,
+      "description": "校验开票核算独立登录入口的操作员密码（哈希仅存云端）",
+      "installDependency": false
+    }
+  ]
+}
