@@ -345,18 +345,20 @@ table.min{width:100%;min-width:0}
 .cv-card{background:#fff;border:1px solid var(--border);border-radius:8px;overflow:hidden;box-shadow:var(--shadow)}
 .cv-card .tbl-wrap{overflow-x:auto}
 table.cv{width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap}
-table.cv th{position:sticky;top:0;z-index:1;background:#f8fafc;padding:7px 9px;font-size:9.5px}
+table.cv th{position:sticky;top:0;z-index:4;background:#f8fafc;padding:7px 9px;font-size:9.5px}
 table.cv th.srt{cursor:pointer;user-select:none}
 table.cv th.srt:hover{color:var(--primary)}
 table.cv td{padding:6px 9px}
 table.cv th.r,table.cv td.r{text-align:right;font-variant-numeric:tabular-nums}
+.cv-note{display:inline-block;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;cursor:default}
+.cv-note-empty{color:#9ca3af}
 /* 规格列：内容过长时省略号截断，悬停 title 显示全文 */
 .cell-spec{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;cursor:help}
 table.cv tbody tr:hover{background:#f5f9ff}
 table.cv tfoot td{position:static;background:#f8fafc;font-weight:650}
 /* 冻结「操作」列：横向滚动时固定在最右，与订单管理一致 */
 table.cv td.sticky-op{position:sticky;right:0;background:#fff;z-index:2;box-shadow:-4px 0 6px -4px rgba(0,0,0,.1)}
-table.cv th.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3;box-shadow:-4px 0 6px -4px rgba(0,0,0,.1)}
+table.cv th.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:5;box-shadow:-4px 0 6px -4px rgba(0,0,0,.1)}
 table.cv tbody tr:hover td.sticky-op{background:#f5f9ff}
 table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2}
 .cv-op{display:flex;gap:5px}
@@ -2152,6 +2154,12 @@ function orderStatus3(yunNo,rv,amt,agg){
   return '<div style="display:flex;flex-direction:column;gap:3px;align-items:flex-start;white-space:nowrap">'
     +b('收汇 '+rt,rc)+b('出运 '+st,sc)+b('付款 '+ps.txt,ps.color)+'</div>';
 }
+/* 备注列：省略号截断 + 悬停显示完整，避免长备注撑宽列 */
+function cvNote(note){
+  var t=String(note||'').trim();
+  if(!t)return '<span class="cv-note cv-note-empty">—</span>';
+  return '<span class="cv-note" title="'+esc(t)+'">'+esc(t)+'</span>';
+}
 function cvOps(kind,id,extra){
   return '<div class="cv-op">'+(extra||'')+'<button data-lededit="'+kind+':'+id+'">编辑</button><button class="dl" data-leddel="'+kind+':'+id+'">删</button></div>';
 }
@@ -2256,7 +2264,7 @@ function cvOrdersData(){
         esc(o.qty||'—'),'<span class="cell-spec" title="'+esc(o.spec||'')+'">'+esc(o.spec||'—')+'</span>',fmtPrice(o.unitPrice),fmtPrice(o.packPrice),
         fmt(amt),esc(o.currency||'EUR'),fmtDate(o.deliveryDate),
         esc(o.tradeTerms||'—'),esc(o.transportMethod||'—'),esc(o.paymentMethod||'—'),
-        fmt(rv),fmt(due),orderStatus3(o.yunNo,rv,amt,orderPayAgg(o.orderNo)),esc(o.yunNo||'—'),esc(o.note||''),
+        fmt(rv),fmt(due),orderStatus3(o.yunNo,rv,amt,orderPayAgg(o.orderNo)),esc(o.yunNo||'—'),cvNote(o.note),
         '<div class="cv-op"><button data-po="'+esc(o.orderNo||'')+'" title="查看/下载PO">📄 PO</button></div>'],
       vals:{customer:o.customer,orderNo:o.orderNo,orderDate:o.orderDate,qty:num(o.qty),amount:amt,deliveryDate:o.deliveryDate,
         recv:rv,due:due,status:st,yunNo:o.yunNo,
@@ -2286,7 +2294,7 @@ function cvReceiptsData(){
       raw:x,
       cells:[fmtDate(x.date),'<b>'+esc(x.orderNo||'—')+'</b>',esc(o.customer||'—'),
         fmt(num(x.amount)),esc(x.rate||'—'),esc(x.adjust||'—'),esc(x.bankFee||'—'),fmt(cny),
-        esc(x.payee||'无锡天梁'),cvBadge(st,x.yunNo?'done':'wait'),esc(x.yunNo||'—'),esc(x.note||''),
+        esc(x.payee||'无锡天梁'),cvBadge(st,x.yunNo?'done':'wait'),esc(x.yunNo||'—'),cvNote(x.note),
         cvOps('receipts',x.id)],
       vals:{date:x.date,orderNo:x.orderNo,amount:num(x.amount),cny:cny,status:st,
         payee:x.payee||'无锡天梁',yunNo:x.yunNo,
@@ -2399,7 +2407,7 @@ function cvPayflowData(){
       '<span class="pf-caret">▸</span>'+fmtDate(x.date),
       esc(x.yunNo||'—'),esc(x.customer||'—'),
       cvBadge(x.kindName,x.kindName==='预付款'?'':'done'),
-      '<b>'+esc(x.orderNo||'—')+'</b>',esc(x.payee),fmt(x.amount),esc(x.note||'—')
+      '<b>'+esc(x.orderNo||'—')+'</b>',esc(x.payee),fmt(x.amount),cvNote(x.note)
     ],
     detailHTML:payDetailHTML(x.rec,x.pay),
     vals:{date:x.date,yunNo:x.yunNo,customer:x.customer,orderNo:x.orderNo,payee:x.payee,
