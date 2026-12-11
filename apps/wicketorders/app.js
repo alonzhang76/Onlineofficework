@@ -408,10 +408,11 @@ function syncAgentOrderLedger() {
         let state = null;
         try { state = JSON.parse(localStorage.getItem(AGENT_STATE_KEY) || 'null'); } catch (e) { state = null; }
         if (!state || typeof state !== 'object') {
-            state = { records: [agentDefaultRecord()], activeId: null, orderLedger: [], receiptLedger: [], yunRule: { prefix: String(new Date().getFullYear()), letters: 'LORI', digits: 4, start: 1 } };
+            state = { records: [], activeId: null, orderLedger: [], receiptLedger: [], yunRule: { prefix: String(new Date().getFullYear()), letters: 'LORI', digits: 4, start: 1 } };
         }
         if (!Array.isArray(state.orderLedger)) state.orderLedger = [];
-        if (!Array.isArray(state.records) || !state.records.length) { state.records = [agentDefaultRecord()]; }
+        // 档案只由「组包出运 → 生成运编号并开票核算」产生，不再自动补空白票；允许为空
+        if (!Array.isArray(state.records)) { state.records = []; }
 
         const userOrders = state.orderLedger.filter(o => !o || String(o.id || '').indexOf(AGENT_SYNC_PREFIX) !== 0);
         const prevSynced = state.orderLedger.filter(o => o && String(o.id || '').indexOf(AGENT_SYNC_PREFIX) === 0);
@@ -452,7 +453,11 @@ function syncAgentOrderLedger() {
         if (sig === prevSig) return;
 
         state.orderLedger = userOrders.concat(synced);
-        if (!state.activeId || !state.records.find(r => r.id === state.activeId)) state.activeId = state.records[0].id;
+        if (!state.records.length) {
+            state.activeId = null;
+        } else if (!state.activeId || !state.records.find(r => r.id === state.activeId)) {
+            state.activeId = state.records[0].id;
+        }
         localStorage.setItem(AGENT_STATE_KEY, JSON.stringify(state));
         // 立即刷新「开票核算」iframe（直接调用，比 storage 事件更可靠、更快；iframe 未加载时下次打开自动读取最新值）
         try {
