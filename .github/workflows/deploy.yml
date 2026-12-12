@@ -83,6 +83,11 @@ jobs:
           CURRENT_SHA: ${{ github.sha }}
         run: |
           set -uo pipefail
+          # 含非 ASCII 字符的路径（如中文名 apps/wicketorders/发票.html）在 core.quotepath=true 时
+          # 会被 git 用双引号包裹并八进制转义输出（形如 "apps/wicketorders/\345\217\221..."），
+          # 导致下面 case "$f" in apps/*/*) 因字符串以引号开头而匹配失败，变更被漏判为"无需部署"，
+          # Deploy Static Hosting 被跳过、线上文件不更新。关闭 quotepath 让路径原样输出。
+          git config --local core.quotepath false
           APPS_FILE=$(mktemp)
           MODE=full
           APPS=""
