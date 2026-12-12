@@ -148,6 +148,10 @@
             .__cs_fallback_badge {
                 display: none !important;
             }
+
+            /* 打印时隐藏空白的其它费用行及无费用的整个区块，避免出现空行/0 合计 */
+            .charge-row-empty { display: none !important; }
+            #otherChargesSection.no-charges-print { display: none !important; }
         }
 
         /* 渐变标题 */
@@ -626,6 +630,20 @@
                     </select>
                     <span id="paymentAmount" class="font-bold text-base" style="min-width: 200px; text-align: right; white-space: nowrap;"></span>
                 </div>
+                <!-- 余款明细拆分（货款余款 + 其它费用），仅选余款时显示 -->
+                <div id="balanceBreakdown" class="text-xs text-gray-600 mt-1" style="display: none; text-align: right;"></div>
+                <!-- 其它费用（运费/附加费等）：可增删多行，自动合计并叠加到余款金额 -->
+                <div id="otherChargesSection" class="mt-3 border-t border-gray-200 pt-2" style="display: none;">
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="font-semibold text-xs">其它费用 Other Charges</span>
+                        <button type="button" id="addChargeBtn" class="no-print w-6 h-6 text-xs bg-blue-50 text-blue-600 border border-blue-200 rounded hover:bg-blue-100 leading-none" title="添加一行其它费用">+</button>
+                    </div>
+                    <div id="otherChargesList" class="space-y-1"></div>
+                    <div class="flex justify-between mt-1 text-xs">
+                        <span class="font-semibold">其它费用合计 Total Other:</span>
+                        <span id="otherChargesTotal"></span>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -637,16 +655,11 @@
             </div>
         </div>
 
-        <!-- European agent 印章切换（与出口与报关页一致） -->
-        <div class="no-print mb-1">
-            <button type="button" onclick="toggleEuAgentImg()"
-                style="padding:4px 12px;font-size:11px;border:1px solid #000;background:#fff;cursor:pointer;border-radius:3px;">European agent</button>
-        </div>
         <!-- 交货备注 -->
         <div class="p-4 border border-gray-200 rounded-lg mb-8">
             <div class="flex">
                 <span class="font-semibold text-xs w-36">备注<br><span class="text-xs">Remarks:</span></span>
-                <span id="remarks" class="text-xs ml-2"></span>
+                <textarea id="remarks" class="editable-input text-xs ml-2" rows="2" style="flex:1; min-height: 2.5rem; resize: vertical;" placeholder="请输入备注"></textarea>
             </div>
         </div>
 
@@ -716,12 +729,6 @@
                 <p>3. 所有产品均受我们的标准保修条件约束。 All products are subject to our standard warranty conditions.</p>
                 <p>4. 如有任何疑问，请与我们联系。 Please contact us with any questions.</p>
             </div>
-        </div>
-
-        <!-- European agent 印章图片：置于条款与条件下方，展开时在文档流中占位 -->
-        <div id="euAgentStampRow" style="display:none;margin-bottom:8px;">
-            <img src="rene.png" alt="European agent"
-                 style="margin-left:5mm;width:100%;max-width:300px;height:auto;display:block;" />
         </div>
 
     <script>
@@ -924,7 +931,7 @@
             document.getElementById('deliveryMethod').textContent = data.deliveryMethod;
             document.getElementById('deliveryLocation').textContent = data.deliveryLocation;
             document.getElementById('deliveryDate').textContent = data.deliveryDate;
-            document.getElementById('remarks').textContent = data.remarks;
+            document.getElementById('remarks').value = data.remarks || '';
             
             // 填充付款信息
             document.getElementById('terms').textContent = data.terms;
@@ -938,50 +945,106 @@
             document.getElementById('tax').textContent = `${data.currency} ${formatNumber(data.tax)}`;
             document.getElementById('total').textContent = `${data.currency} ${formatNumber(data.total)}`;
             
-            // 处理付款类型和金额的显示和计算
+            // 处理付款类型和金额的显示和计算（余款可叠加运费/其它费用）
             const paymentRow = document.getElementById('paymentRow');
             const paymentType = document.getElementById('paymentType');
             const paymentAmount = document.getElementById('paymentAmount');
-            
-            // 检查付款比例是否包含"预付"字样
+            const balanceBreakdown = document.getElementById('balanceBreakdown');
+            const otherChargesSection = document.getElementById('otherChargesSection');
+            const otherChargesList = document.getElementById('otherChargesList');
+            const otherChargesTotal = document.getElementById('otherChargesTotal');
+            const addChargeBtn = document.getElementById('addChargeBtn');
+
+            // 解析付款比例中的预付比例（如"预付30%"）
+            let advanceMatch = null;
             if (data.paymentRatio && data.paymentRatio.includes('预付')) {
-                // 提取预付比例
-                const match = data.paymentRatio.match(/预付(\d+)%/);
-                if (match) {
-                    const advancePercentage = parseFloat(match[1]) / 100;
-                    
-                    // 计算预付和余款金额
-                    const advanceAmount = data.total * advancePercentage;
-                    const balanceAmount = data.total - advanceAmount;
-                    
-                    // 显示付款行
-                    paymentRow.style.display = 'flex';
-                    
-                    // 定义金额计算和显示函数
-                    function updatePaymentAmount() {
-                        const selectedValue = paymentType.value;
-                        let calculatedAmount, percentageText;
-                        
-                        if (selectedValue === 'advance') {
-                            calculatedAmount = advanceAmount;
-                            percentageText = `(${match[1]}%)`;
-                        } else {
-                            calculatedAmount = balanceAmount;
-                            percentageText = `(${formatNumber((1 - advancePercentage) * 100)}%)`;
-                        }
-                        
-                        paymentAmount.textContent = `${data.currency} ${formatNumber(calculatedAmount)} ${percentageText}`;
-                    }
-                    
-                    // 初始计算并显示预付金额
-                    updatePaymentAmount();
-                    
-                    // 添加选择事件监听器，当选择变化时重新计算金额
-                    paymentType.addEventListener('change', updatePaymentAmount);
+                advanceMatch = data.paymentRatio.match(/预付(\d+)%/);
+            }
+
+            if (advanceMatch) {
+                const advancePercentage = parseFloat(advanceMatch[1]) / 100;
+                const advanceAmount = data.total * advancePercentage;       // 预付货款
+                const balanceGoodsAmount = data.total - advanceAmount;      // 余款货款（不含其它费用）
+
+                paymentRow.style.display = 'flex';
+                otherChargesSection.style.display = 'block';
+
+                // 合计其它费用（强制数值化，避免空值/非数字导致 NaN 污染）
+                function calcOtherChargesTotal() {
+                    let sum = 0;
+                    otherChargesList.querySelectorAll('.charge-row').forEach(row => {
+                        const v = Number(row.querySelector('.charge-amount').value);
+                        if (Number.isFinite(v)) sum += v;
+                    });
+                    otherChargesTotal.textContent = `${data.currency} ${formatNumber(sum)}`;
+                    return sum;
                 }
+
+                // 标记空白费用行（打印时隐藏），并判断整个费用区块是否需要打印
+                function syncChargePrintVisibility() {
+                    let hasAny = false;
+                    otherChargesList.querySelectorAll('.charge-row').forEach(row => {
+                        const d = row.querySelector('.charge-desc').value.trim();
+                        const a = row.querySelector('.charge-amount').value.trim();
+                        const empty = !d && !a;
+                        row.classList.toggle('charge-row-empty', empty);
+                        if (!empty) hasAny = true;
+                    });
+                    otherChargesSection.classList.toggle('no-charges-print', !hasAny);
+                }
+
+                function createChargeRow(desc, amount) {
+                    const row = document.createElement('div');
+                    row.className = 'charge-row flex gap-2 items-center charge-row-empty';
+                    row.innerHTML =
+                        '<input type="text" class="charge-desc editable-input text-xs" placeholder="费用名称，如：运费 Freight" style="flex:1; min-width:0;">' +
+                        '<input type="number" class="charge-amount editable-input text-xs" placeholder="金额" style="width:110px;" step="0.01" min="0">' +
+                        '<button type="button" class="del-charge no-print w-6 h-6 text-xs text-red-500 border border-red-200 rounded hover:bg-red-50 leading-none" title="删除该行">×</button>';
+                    const descInput = row.querySelector('.charge-desc');
+                    const amtInput = row.querySelector('.charge-amount');
+                    descInput.value = desc || '';
+                    amtInput.value = amount != null ? amount : '';
+                    const onInput = () => { syncChargePrintVisibility(); updatePaymentAmount(); };
+                    descInput.addEventListener('input', onInput);
+                    amtInput.addEventListener('input', onInput);
+                    row.querySelector('.del-charge').addEventListener('click', () => {
+                        row.remove();
+                        syncChargePrintVisibility();
+                        updatePaymentAmount();
+                    });
+                    otherChargesList.appendChild(row);
+                    syncChargePrintVisibility();
+                }
+
+                function updatePaymentAmount() {
+                    const selectedValue = paymentType.value;
+                    const otherTotal = calcOtherChargesTotal();
+                    syncChargePrintVisibility();
+                    if (selectedValue === 'advance') {
+                        paymentAmount.textContent = `${data.currency} ${formatNumber(advanceAmount)} (${advanceMatch[1]}%)`;
+                        balanceBreakdown.style.display = 'none';
+                    } else {
+                        const balanceTotal = balanceGoodsAmount + otherTotal;
+                        paymentAmount.textContent = `${data.currency} ${formatNumber(balanceTotal)} (${formatNumber((1 - advancePercentage) * 100)}%)`;
+                        balanceBreakdown.textContent =
+                            `余款货款 ${data.currency} ${formatNumber(balanceGoodsAmount)}` +
+                            (otherTotal ? ` + 其它费用 ${data.currency} ${formatNumber(otherTotal)}` : '') +
+                            ` = 合计 ${data.currency} ${formatNumber(balanceTotal)}`;
+                        balanceBreakdown.style.display = 'block';
+                    }
+                }
+
+                addChargeBtn.addEventListener('click', () => { createChargeRow(); updatePaymentAmount(); });
+
+                // 默认留一行空白费用行，便于直接输入运费等
+                createChargeRow();
+                updatePaymentAmount();
+                paymentType.addEventListener('change', updatePaymentAmount);
             } else {
-                // 隐藏付款行
+                // 无预付比例：隐藏付款行、明细与其它费用
                 paymentRow.style.display = 'none';
+                balanceBreakdown.style.display = 'none';
+                otherChargesSection.style.display = 'none';
             }
             
             // 填充产品明细
@@ -1064,13 +1127,6 @@
             populateInvoiceData();
         }
     </script>
-    <script>
-        // European agent 印章显示/隐藏（与出口与报关页功能一致）
-        function toggleEuAgentImg() {
-            const row = document.getElementById('euAgentStampRow');
-            if (!row) return;
-            row.style.display = (row.style.display === 'none') ? 'block' : 'none';
-        }
-    </script>
+
 </body>
 </html>
