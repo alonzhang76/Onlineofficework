@@ -4278,16 +4278,38 @@
             params.set('deliveryDate', firstOrder.deadline || '');
             params.set('remark', firstOrder.remark || '');
             
-            // 产品信息（最多10条）
-            selectedOrders.forEach((order, index) => {
-                if (index < 10) {
-                    params.set('product' + (index + 1), order.product || '');
-                    params.set('spec' + (index + 1), order.spec || '');
-                    params.set('drawing' + (index + 1), order.drawing || '');
-                    params.set('plated' + (index + 1), order.plating || '');
-                    params.set('bow' + (index + 1), order.logo || '');
-                    params.set('quantity' + (index + 1), order.quantity || '');
-                }
+            // 产品信息：按每条订单的 items[] 明细逐项展开，不能只取顶层的第一条产品
+            const noticeItems = [];
+            selectedOrders.forEach(order => {
+                const items = Array.isArray(order.items) && order.items.length ? order.items : [{
+                    product: order.product || '',
+                    spec: order.spec || '',
+                    drawing: order.drawing || '',
+                    plating: order.plating || '',
+                    quantity: order.quantity || ''
+                }];
+                items.forEach(item => {
+                    noticeItems.push({
+                        product: item.product || '',
+                        spec: item.spec || '',
+                        drawing: item.drawing || '',
+                        plating: item.plating || '',
+                        logo: order.logo || '',
+                        quantity: item.quantity || ''
+                    });
+                });
+            });
+            if (noticeItems.length > 10) {
+                showToast('一张生产通知单最多 10 个产品明细，请分批生成！', 'error');
+                return;
+            }
+            noticeItems.forEach((item, index) => {
+                params.set('product' + (index + 1), item.product);
+                params.set('spec' + (index + 1), item.spec);
+                params.set('drawing' + (index + 1), item.drawing);
+                params.set('plated' + (index + 1), item.plating);
+                params.set('bow' + (index + 1), item.logo);
+                params.set('quantity' + (index + 1), item.quantity);
             });
             
             // 打开生产通知单页面并传递参数

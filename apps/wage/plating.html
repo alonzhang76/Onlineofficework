@@ -8145,10 +8145,11 @@
             // 设置收发日期默认为今日（关闭弹窗时 form.reset() 会清空，重新打开时再次设置）
             deliveryDate.value = todayLocalISO();
             
-            // 订单联想数据来自 wage「订单管理」：列出全部订单（含 orderschedule 推送的），按下单日期倒序
+            // 订单联想数据来自 wage「订单管理」：排除“不电镀”订单，按下单日期倒序
             function wageOrdersForDelivery() {
-                return getWageOrderList().slice().sort((a, b) =>
-                    (b.orderDate || '').localeCompare(a.orderDate || ''));
+                return getWageOrderList()
+                    .filter(o => String(o.plating || '').trim() !== '不电镀')
+                    .sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
             }
 
             // 每次打开弹窗/切换类型时刷新订单号与客户联想
