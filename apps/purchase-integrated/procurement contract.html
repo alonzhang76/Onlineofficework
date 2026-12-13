@@ -104,21 +104,31 @@
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 10px;
+            table-layout: auto; /* 列宽按内容自适应，避免固定列宽导致内容过窄或整列被截断 */
         }
         
         .contract-table th,
         .contract-table td {
             border: 1px solid #000;
-            padding: 4px 6px;
+            padding: 3px 4px;
             text-align: center;
-            font-size: 12px;
+            font-size: 11.5px;
             line-height: 1.2;
+            word-break: break-word;
+            overflow-wrap: anywhere;
         }
         
         .contract-table th {
             background-color: #f5f5f5;
             font-weight: bold;
-            padding: 5px 6px;
+            padding: 4px;
+        }
+
+        /* 打印时表格不因新增列而溢出 A4 宽度 */
+        @media print {
+            .contract-table { table-layout: auto; width: 100%; }
+            .contract-table tr { page-break-inside: avoid; }
+            .contract-table input { min-width: 0 !important; width: 100% !important; }
         }
         
         .total-amount {
@@ -230,7 +240,6 @@
         <div class="contract-info" style="text-align: right;">
             <div style="display: inline-block; text-align: left; width: 250px;">
                 <div style="margin-bottom: 8px;"><strong>合同号：</strong><span id="contractNumber"></span></div>
-                <div style="margin-bottom: 8px;"><strong>客户PO：</strong><span id="poNumber">—</span></div>
                 <div style="margin-bottom: 8px;"><strong>签约地：</strong>常州</div>
                 <div><strong>合同日期：</strong><span id="orderDate"></span></div>
             </div>
@@ -263,6 +272,7 @@
                 <thead>
                     <tr>
                         <th>产品名称</th>
+                        <th>PO</th>
                         <th>规格型号</th>
                         <th>单价</th>
                         <th>数量</th>
@@ -452,12 +462,13 @@
             const row = document.createElement('tr');
             row.innerHTML = `
                 <td>${product.productName}</td>
+                <td>${product.po || contractData.po || '—'}</td>
                 <td>${product.specification}</td>
                 <td>${formatCurrency(product.unitPrice)}</td>
                 <td>${quantity.toLocaleString()}</td>
                 <td>${product.unit || '只'}</td>
                 <td>${formatCurrency(product.amount)}</td>
-                <td><input type="text" value="${product.remark || ''}" class="border-b border-gray-500 focus:outline-none focus:border-blue-500 px-1 w-full" /></td>
+                <td><input type="text" value="${product.remark || ''}" class="border-b border-gray-500 focus:outline-none focus:border-blue-500 px-1" style="width:100%;min-width:0;box-sizing:border-box" /></td>
             `;
             productsTableBody.appendChild(row);
         });
@@ -468,13 +479,7 @@
         // 填充总金额
         document.getElementById('totalAmount').textContent = formatCurrency(contractData.totalAmount);
         
-
-        
-        // 填充客户PO（采购管理表格中的PO列，显示在产品清单表格下方）
-        // null 防御：若旧版 HTML 缓存导致找不到 #poNumber 元素，不应中断后续渲染
-        const poNumEl = document.getElementById('poNumber');
-        if (poNumEl) poNumEl.textContent = contractData.po || '—';
-        else console.warn('[procurement contract] 未找到 #poNumber 元素，可能 HTML 缓存未刷新；请 Cmd/Ctrl+Shift+R 硬刷新后重试');
+        // PO 已改为按产品明细逐行显示（见上方产品清单 PO 列），合同级 PO 仅作为旧数据兜底
 
         // 设置订单备注
         document.getElementById('orderRemark').value = contractData.orderRemark || '';

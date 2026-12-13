@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>采购管理 · 采购一体化系统</title>
-<link rel="stylesheet" href="css/common.css?v=20261203b">
+<link rel="stylesheet" href="css/common.css?v=20261213a">
 </head>
 <body>
 <header>
@@ -416,13 +416,18 @@ function applyOrdersImport(aoa, srcName) {
     const price = num(r[C.price]), qty = num(r[C.qty]);
     const amount = (price * qty) ? (price * qty).toFixed(2) : num(C.amt > -1 ? r[C.amt] : 0).toFixed(2);
     // 列含义与表格一致：说明 = 产品级说明；备注 = 合同级备注（旧文件只有"备注"列时，备注仍按产品级说明导入）
-    const p = { name, spec: C.spec > -1 ? String(r[C.spec] || '').trim() : '', unit: C.unit > -1 ? String(r[C.unit] || '').trim() : '', unitPrice: price, quantity: qty, amount, category: C.cat > -1 ? String(r[C.cat] || '').trim() : '', remark: (C.desc > -1 ? String(r[C.desc] || '') : (C.rem > -1 ? String(r[C.rem] || '') : '')).trim() };
+    const p = { name, spec: C.spec > -1 ? String(r[C.spec] || '').trim() : '', po: C.po > -1 ? String(r[C.po] || '').trim() : '', unit: C.unit > -1 ? String(r[C.unit] || '').trim() : '', unitPrice: price, quantity: qty, amount, category: C.cat > -1 ? String(r[C.cat] || '').trim() : '', remark: (C.desc > -1 ? String(r[C.desc] || '') : (C.rem > -1 ? String(r[C.rem] || '') : '')).trim() };
     const g = byNo[no] = byNo[no] || { no, po: C.po > -1 ? String(r[C.po] || '').trim() : '', sup: String(r[C.sup] || '').trim(), od: C.od > -1 ? normDateStr(r[C.od]) : '', dd: C.dd > -1 ? normDateStr(r[C.dd]) : '', cat: '', rem: '', products: [] };
     if (!g.cat && C.cat > -1) g.cat = String(r[C.cat] || '').trim(); // 合同级成本类别取首个非空值
     if (C.desc > -1 && C.rem > -1 && !g.rem) g.rem = String(r[C.rem] || '').trim();
     g.products.push(p); rows++;
   }
   const list = Object.values(byNo);
+  // 合同级 PO 由明细行 PO 去重合并（兼容旧文件：所有行 PO 相同）
+  list.forEach(x => {
+    const poList = Array.from(new Set(x.products.map(p => String(p.po || '').trim()).filter(Boolean)));
+    if (poList.length) x.po = poList.join(' / ');
+  });
   if (!list.length) { toast('没有新合同可导入' + (skipDup ? '（' + skipDup + ' 行合同号已存在，已跳过）' : ''), 'info'); return; }
   if (!confirm('解析到 ' + list.length + ' 份新合同、' + rows + ' 条明细' + (skipDup ? '，跳过已存在 ' + skipDup + ' 行' : '') + '。\n确认导入到当前公司主体？')) return;
   const sups = DB.get('suppliers', []);
@@ -443,7 +448,7 @@ async function exportOrdersExcel() {
     const rows = [['合同号', 'PO', '供应商', '合同日期', '交货期', '产品名称', '规格型号', '单价', '数量', '单位', '总金额(含税)', '成本类别', '说明', '备注']];
     let qSum = 0, aSum = 0;
     orders.forEach(o => (o.products || []).forEach(p => {
-      rows.push([o.contractNumber, o.po || '', o.supplier, o.orderDate || '', o.deliveryDate || '', p.name, p.spec || '', p.unitPrice, p.quantity, p.unit || '', +poAmtOf(p).toFixed(2), p.category || o.category || '', p.remark || '', o.remark || '']);
+      rows.push([o.contractNumber, p.po || o.po || '', o.supplier, o.orderDate || '', o.deliveryDate || '', p.name, p.spec || '', p.unitPrice, p.quantity, p.unit || '', +poAmtOf(p).toFixed(2), p.category || o.category || '', p.remark || '', o.remark || '']);
       qSum += (+p.quantity || 0); aSum += poAmtOf(p);
     }));
     rows.push(['', '', '', '', '', '合计', '', '', +qSum.toFixed(2), '', +aSum.toFixed(2), '', '', '']);
@@ -541,10 +546,11 @@ function specOptionsHTML(name) {
 }
 
 function productRowHTML(p) {
-  p = p || { name: '', spec: '', unit: '', unitPrice: '', quantity: '', category: '', remark: '' };
+  p = p || { name: '', spec: '', unit: '', unitPrice: '', quantity: '', category: '', remark: '', po: '' };
   const units = DB.get('units', DEFAULT_UNITS);
   const specListId = 'poSpecList' + (++prRowSeq);
   return '<div class="product-row">' +
+    '<input class="pr-po" placeholder="PO号" value="' + esc(p.po || '') + '">' +
     '<input class="pr-name" list="poNameList" placeholder="产品名称（输入可搜索）" value="' + esc(p.name) + '">' +
     '<input class="pr-spec" list="' + specListId + '" placeholder="规格型号（输入可搜索）" value="' + esc(p.spec || '') + '">' +
     '<datalist id="' + specListId + '">' + specOptionsHTML(p.name) + '</datalist>' +
@@ -576,16 +582,15 @@ function orderForm(o, isCopy) {
   const isEdit = !!o && !isCopy;
   const gen = isEdit ? null : peekNo('HT-'); // 预生成合同号（保存成功时才消耗序号）
   openModal('<h3>' + (isEdit || isCopy ? '编辑采购合同' : '新建采购合同') + '</h3><form id="poForm">' +
-    '<div class="form-grid" style="grid-template-columns:repeat(6,1fr)">' +
+    '<div class="form-grid" style="grid-template-columns:repeat(5,1fr)">' +
     '<div><label>合同号</label><input id="poNo" class="po-ro" readonly value="' + esc(!isCopy && o ? o.contractNumber : gen.no) + '" placeholder="自动生成"></div>' +
     '<div><label class="req">合同日期</label><input id="poDate" type="date" required value="' + esc(o ? o.orderDate : todayStr()) + '"></div>' +
     '<div><label>交货期</label><input id="poDelivery" type="date" value="' + esc(o ? o.deliveryDate : '') + '"></div>' +
-    '<div><label>PO</label><input id="poPo" value="' + esc(o ? (o.po || '') : '') + '" placeholder="客户PO / 订单号"></div>' +
     '<div><label class="req">供应商</label><input id="poSup" list="supList" required value="' + esc(o ? o.supplier : '') + '" placeholder="输入或选择供应商"><datalist id="supList">' + Data.list('suppliers').map(s => '<option value="' + esc(s.supplierName) + '">').join('') + '</datalist></div>' +
     '<div><label>成本类别</label><input id="poCat" list="catList" value="' + esc(o ? (o.category || '') : '') + '" placeholder="选填，如：原材料 / 包装箱费用"></div></div>' +
     '<div class="po-divider"></div>' +
     '<div style="margin:0 0 8px;display:flex;align-items:center;gap:10px"><label style="margin:0">产品明细</label><button type="button" class="btn btn-outline btn-sm" id="poAddRow">＋ 添加产品</button><button type="button" class="btn btn-outline btn-sm btn-packcalc" id="poPackCalc">包装计算器</button></div>' +
-    '<div id="poRows">' + ((isEdit || isCopy) && o.products && o.products.length ? o.products.map(productRowHTML).join('') : productRowHTML()) + '</div>' +
+    '<div id="poRows">' + ((isEdit || isCopy) && o.products && o.products.length ? o.products.map(p => productRowHTML(Object.assign({}, p, { po: p.po || o.po || '' }))).join('') : productRowHTML()) + '</div>' +
     '<datalist id="poNameList">' + productNameOptionsHTML() + '</datalist>' +
     '<datalist id="catList">' + DEFAULT_CATEGORIES.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>' +
     '<div class="form-grid" style="margin-top:10px;grid-template-columns:repeat(3,1fr)">' +
@@ -683,6 +688,7 @@ function orderForm(o, isCopy) {
     if (gen && no === gen.no) DB.set(gen.key, gen.n); // 自动单号落号（手动修改过则不消耗）
     const poCat = $('#poCat') ? $('#poCat').value.trim() : ''; // 合同级成本类别，下推到每个产品行（修复：编辑时不再保留旧的产品级 category，否则改 #poCat 不生效）
     const products = $$('#modalBox .product-row').map((r, i) => ({
+      po: r.querySelector('.pr-po').value.trim(),
       name: r.querySelector('.pr-name').value.trim(), spec: r.querySelector('.pr-spec').value.trim(), category: poCat,
       unit: r.querySelector('.pr-unit').value, unitPrice: +r.querySelector('.pr-price').value || 0,
       quantity: +r.querySelector('.pr-qty').value || 0,
@@ -690,8 +696,10 @@ function orderForm(o, isCopy) {
       remark: r.querySelector('.pr-remark').value.trim()
     })).filter(p => p.name);
     if (!products.length) { toast('请至少填写一个产品', 'err'); return; }
+    // 合同级 PO 由各明细行 PO 去重合并（列表/搜索/导出仍沿用该字段）
+    const poList = Array.from(new Set(products.map(p => p.po).filter(Boolean)));
     const rec = {
-      id: isEdit ? o.id : uid(), company: targetCo, contractNumber: no, supplier: sup, po: $('#poPo').value.trim(),
+      id: isEdit ? o.id : uid(), company: targetCo, contractNumber: no, supplier: sup, po: poList.join(' / '),
       orderDate: $('#poDate').value, deliveryDate: $('#poDelivery').value, category: $('#poCat') ? $('#poCat').value.trim() : '',
       products, totalAmount: +$('#poTotal').value || 0, remark: $('#poRemark').value.trim(),
       createdAt: isEdit ? o.createdAt : new Date().toISOString()
@@ -719,7 +727,7 @@ function orderDetail(o) {
   const prods = orderProducts(o).map(p => {
     const rec = receivedQty(cno, p.name), ret = returnedQty(cno, p.name), shp = shippedQty(cno, p.name);
     const stock = rec - ret;
-    return '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.spec || '') + '</td><td class="subtle">' + esc(p.category || o.category || '—') + '</td><td>' + esc(p.unit || '') + '</td>' +
+    return '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.spec || '') + '</td><td class="mono">' + esc(p.po || o.po || '—') + '</td><td class="subtle">' + esc(p.category || o.category || '—') + '</td><td>' + esc(p.unit || '') + '</td>' +
       '<td class="num">' + fmtNum(p.quantity) + '</td><td class="num">' + fmtMoney(p.unitPrice) + '</td><td class="num">' + fmtMoney(p.amount) + '</td>' +
       '<td class="num">' + fmtNum(shp) + '</td><td class="num">' + fmtNum(rec) + '</td><td class="num">' + fmtNum(ret) + '</td>' +
       '<td class="num"><b>' + fmtNum(stock) + '</b></td></tr>';
@@ -744,8 +752,8 @@ function orderDetail(o) {
     '<div class="stat-card hl"><div class="l">合同金额(含税)</div><div class="v">' + fmtMoney(o.totalAmount) + '</div><div class="s">' + moneyCn(o.totalAmount) + '</div></div>' +
     '<div class="stat-card"><div class="l">已开票</div><div class="v">' + fmtMoney(inv) + '</div><div class="s">未开票 ' + fmtMoney(Math.max(0, o.totalAmount - inv)) + '</div></div>' +
     '<div class="stat-card ' + (paid >= o.totalAmount - 0.005 ? 'good' : 'warn') + '"><div class="l">已付款</div><div class="v">' + fmtMoney(paid) + '</div><div class="s">待付 ' + fmtMoney(Math.max(0, o.totalAmount - paid)) + '</div></div></div>' +
-    '<div class="tbl-wrap"><table><thead><tr><th>产品</th><th>规格</th><th>成本类别</th><th>单位</th><th class="num">合同数</th><th class="num">单价</th><th class="num">金额</th><th class="num">已发货</th><th class="num">已收货</th><th class="num">已退货</th><th class="num">结存</th></tr></thead><tbody>' +
-    (prods || '<tr><td colspan="11" class="empty">无产品</td></tr>') + '</tbody></table></div>' +
+    '<div class="tbl-wrap"><table><thead><tr><th>产品</th><th>规格</th><th>PO</th><th>成本类别</th><th>单位</th><th class="num">合同数</th><th class="num">单价</th><th class="num">金额</th><th class="num">已发货</th><th class="num">已收货</th><th class="num">已退货</th><th class="num">结存</th></tr></thead><tbody>' +
+    (prods || '<tr><td colspan="12" class="empty">无产品</td></tr>') + '</tbody></table></div>' +
     '<h4 style="margin:14px 0 6px;font-size:13px">付款流水</h4>' + payRowsHtml +
     (o.remark ? '<div class="hint" style="margin-top:10px"><b>备注：</b>' + esc(o.remark) + '</div>' : '') +
     '<div class="modal-foot"><button class="btn btn-outline" onclick="closeModal()">关闭</button></div>', 'wide');
@@ -776,6 +784,7 @@ function contractPrint(o) {
     // 字段名映射为合同页所需：name→productName、spec→specification
     products: (o.products || []).map(p => ({
       productName: p.name, specification: p.spec || '', unit: p.unit || '',
+      po: p.po || o.po || '',
       unitPrice: p.unitPrice, quantity: p.quantity,
       amount: p.amount != null && p.amount !== '' ? p.amount : ((+p.unitPrice || 0) * (+p.quantity || 0)).toFixed(2),
       remark: p.remark || ''

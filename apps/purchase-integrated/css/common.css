@@ -150,6 +150,9 @@ input:not([type=checkbox]):focus,select:focus,textarea:focus{border-color:var(--
 input[readonly],textarea[readonly]{background:#e9ecf1;color:#6b7686;cursor:default;box-shadow:inset 1px 2px 4px rgba(15,23,42,.07),inset -1px -1px 2px rgba(255,255,255,.7)}
 input.po-ro{background:#fef9c3;border-color:#ece3b4;color:#713f12;box-shadow:inset 1px 2px 4px rgba(15,23,42,.07),inset -1px -1px 2px rgba(255,255,255,.7)}
 input.po-ro:focus{border-color:#e3d27f;box-shadow:inset 2px 2px 5px rgba(15,23,42,.09),inset -2px -2px 4px rgba(255,255,255,.9),0 0 0 3px rgba(234,214,110,.25)}
+/* 各页签搜索框统一醒目底色（采购管理/发票/付款/对账/发货/收货/供应商/报表/工具箱） */
+#poSearch,#invSearch,#paySearch,#rcSearch,#rcvSearch,#shipSearch,#supSearch,#repSearch,#toolSearch{background:#dbeafe;border-color:#7ab0f5;box-shadow:inset 0 0 0 1px rgba(37,99,235,.10)}
+#poSearch:focus,#invSearch:focus,#paySearch:focus,#rcSearch:focus,#rcvSearch:focus,#shipSearch:focus,#supSearch:focus,#repSearch:focus,#toolSearch:focus{background:#dbeafe;border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.18)}
 input[type=checkbox]{width:auto;cursor:pointer}
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 .row-flex{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
@@ -291,7 +294,7 @@ html:not(.pis-can-restore) #cbBtnRestore{display:none!important}
 .co-dot{display:inline-flex;width:18px;height:18px;border-radius:50%;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;line-height:1;margin-right:6px;vertical-align:-4px;flex:none;user-select:none}
 .po-tb tfoot td{background:#f8fafc;font-weight:700;border-top:2px solid var(--border);position:sticky;bottom:0}
 .po-tb .subtle{color:var(--muted);font-size:12px}
-.product-row{display:grid;grid-template-columns:1.9fr 1.3fr .55fr .8fr .8fr 1fr 1.9fr 30px;gap:8px;margin-bottom:8px;align-items:center}
+.product-row{display:grid;grid-template-columns:.9fr 1.7fr 1.2fr .55fr .8fr .8fr 1fr 1.6fr 30px;gap:8px;margin-bottom:8px;align-items:center}
 .po-divider{height:5px;border-radius:3px;margin:20px 0 14px;background:linear-gradient(180deg,#16a34a,#22c55e);box-shadow:inset 0 3px 4px rgba(0,0,0,.32),inset 0 -2px 3px rgba(255,255,255,.45)}
 .product-row input,.product-row select{padding:7px 8px;font-size:13px}
 .icon-btn{width:28px;height:28px;border:none;background:#fef2f2;color:var(--red);border-radius:6px;cursor:pointer;font-size:14px}
