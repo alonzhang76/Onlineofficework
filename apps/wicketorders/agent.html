@@ -892,6 +892,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
       <button class="btn" id="cvBtnExportXlsx">⬇ 导出 Excel</button>
       <button class="btn" id="cvBtnExportCsv">⬇ 导出 CSV</button>
       <button class="btn" id="cvBtnNew">＋ 新增</button>
+      <button class="btn" id="cvBtnSyncData" title="按订单号把云端「收汇管理 / 出口管理 / 发票管理 / 账务管理」的数据补充到收汇流水、运编号档案、货款流水（已存在的不重复登记）">⬇ 同步业务数据</button>
       <button class="btn" id="cvBtnRemit" style="display:none">＋ 汇款水单</button>
       <button class="btn pri" id="cvBtnGroup" style="display:none">🚢 生成运编号并开票核算</button>
       <input type="file" id="cvFile" accept=".csv,.xlsx,.xls" style="display:none">
@@ -1332,6 +1333,204 @@ function parentExportFor(nos){
     containerNo:uniq(hits.map(x=>String(x.containerNo||x.containerSeal||'').trim())).join(','),
     exportDate:toDateInput(hits.map(x=>x.exportDate).find(Boolean)||'')
   };
+}
+/* ===== 从云端既有业务数据自动补登记（省去人工重复录入） =====
+   数据源（父页面 localStorage）：收汇管理 receiptRecords、出口管理 exportRecords、
+   发票管理 invoiceRecords、账务管理 indexPaymentRecords（兼容旧键 paymentRecords）；
+   订单管理 orderRecords 仅用于补足客户 / 金额 / 币种 / 运输方式。
+   落地位置：② 收汇流水、④ 运编号档案（出口记录生成档案 + 开票明细）、⑤ 货款流水。
+   幂等：按「订单号+日期+金额(+类型)」等业务键去重，重复点击不会重复登记。 */
+function readParentRecords(key){
+  try{const v=JSON.parse(_ls.getItem(key)||'[]');return Array.isArray(v)?v:[]}catch(e){return []}
+}
+function splitOrderNos(v){return String(v||'').split(/[,，;；、\s]+/).map(s=>s.trim()).filter(Boolean)}
+function kindFromPaymentMethod(v){
+  const s=String(v||'');
+  if(s.indexOf('进度')>=0)return '进度款';
+  if(s.indexOf('尾款')>=0||s.indexOf('全款')>=0)return '尾款';
+  return '预付款';
+}
+function normInvPayee(v){return String(v||'').indexOf('普利美')>=0?'普利美':'龙力'}
+/* 档案已关联的订单号：收汇 / 订单 / 开票 / 货款 / 基本信息 */
+function recOrderSet(r){
+  const set=new Set();
+  const add=v=>{const t=String(v||'').trim();if(t)set.add(t)};
+  ['receipts','orders','invoices','prepays','balances'].forEach(k=>(r[k]||[]).forEach(x=>add(x.orderNo)));
+  add(r.info&&r.info.orderNo);
+  return set;
+}
+function syncBusinessData(){
+  const recSrc=readParentRecords('receiptRecords');
+  const expSrc=readParentRecords('exportRecords');
+  const invSrc=readParentRecords('invoiceRecords');
+  let paySrc=readParentRecords('indexPaymentRecords');
+  if(!paySrc.length)paySrc=readParentRecords('paymentRecords');
+  const ordSrc=readParentRecords('orderRecords');
+  // 订单记录按订单号聚合（同一订单可能有多条产品行），供补客户/金额/币种/运输方式
+  const orderByNo={};
+  ordSrc.forEach(o=>{
+    const no=String(o.orderNo||'').trim();if(!no)return;
+    let g=orderByNo[no];
+    if(!g){g={customer:'',currency:'',qty:0,amount:0,specs:[],orderDate:'',deliveryDate:'',tradeTerms:'',transportMethod:'',paymentMethod:'',unitPrice:'',packPrice:'',note:''};orderByNo[no]=g}
+    if(!g.customer&&o.customer)g.customer=String(o.customer);
+    if(!g.currency&&o.currency)g.currency=String(o.currency);
+    ['tradeTerms','transportMethod','paymentMethod','unitPrice','packPrice'].forEach(k=>{
+      if(!g[k]&&o[k]!==undefined&&o[k]!=='')g[k]=String(o[k]);
+    });
+    const od=toDateInput(o.orderDate);if(od&&od>g.orderDate)g.orderDate=od;
+    const dd=toDateInput(o.deliveryDate);if(!g.deliveryDate&&dd)g.deliveryDate=dd;
+    const sp=String(o.spec||'').trim();if(sp&&g.specs.indexOf(sp)<0)g.specs.push(sp);
+    const rm=String(o.remark||'').trim();
+    if(rm&&g.note.indexOf(rm)<0)g.note=(g.note?g.note+'；':'')+rm;
+    g.qty+=num(o.quantity);g.amount+=num(o.amount);
+  });
+  // 0) 订单台账：只补登记业务数据实际引用到的订单，避免把历史订单全部灌进来
+  const ledgerNos=new Set(state.orderLedger.map(o=>String(o.orderNo||'').trim()).filter(Boolean));
+  const referenced=new Set();
+  [recSrc,paySrc,expSrc,invSrc].forEach(arr=>arr.forEach(x=>splitOrderNos(x.orderNo).forEach(no=>referenced.add(no))));
+  let ordAdd=0;
+  referenced.forEach(no=>{
+    const g=orderByNo[no];if(!g||ledgerNos.has(no))return;
+    state.orderLedger.push({
+      id:uid(),customer:g.customer,orderNo:no,qty:g.qty?String(+g.qty.toFixed(2)):'',
+      spec:g.specs.join('；'),amount:g.amount?String(+g.amount.toFixed(2)):'',
+      currency:['USD','EUR','CNY'].includes(g.currency)?g.currency:'EUR',
+      deliveryDate:g.deliveryDate,note:g.note,yunNo:'',createdAt:Date.now(),
+      orderDate:g.orderDate,unitPrice:g.unitPrice,packPrice:g.packPrice,
+      tradeTerms:g.tradeTerms,transportMethod:g.transportMethod,paymentMethod:g.paymentMethod
+    });
+    ledgerNos.add(no);ordAdd++;
+  });
+  // 1) 收汇管理 -> ② 收汇流水
+  const recKey=x=>[String(x.orderNo||'').trim(),String(x.date||''),num(x.amount).toFixed(2)].join('|');
+  const recSeen=new Set(state.receiptLedger.map(recKey));
+  let recAdd=0;
+  recSrc.forEach(x=>{
+    const nos=splitOrderNos(x.orderNo);if(!nos.length)return;
+    const amount=String(x.amountReceived??'');
+    if(!(num(amount)>0))return;
+    const o=orderByNo[nos[0]]||{};
+    const row={
+      id:uid(),date:toDateInput(x.receiptDate)||today(),orderNo:nos[0],
+      currency:String(x.currency||o.currency||''),amount:amount,
+      bankFee:String(x.fee??''),rate:String(x.exchangeRate??''),adjust:'',
+      payee:'无锡天梁',yunNo:'',createdAt:Date.now(),
+      note:[String(x.remark||'').trim(),nos.length>1?'涉及订单：'+nos.join('、'):''].filter(Boolean).join('；')
+    };
+    const k=recKey(row);if(recSeen.has(k))return;
+    recSeen.add(k);state.receiptLedger.push(row);recAdd++;
+  });
+  // 2) 账务管理 -> ⑤ 货款流水
+  const payKey=x=>[String(x.orderNo||'').trim(),String(x.date||''),num(x.amount).toFixed(2),String(x.kind||'')].join('|');
+  const paySeen=new Set(state.payLedger.map(payKey));
+  let payAdd=0;
+  paySrc.forEach(x=>{
+    const nos=splitOrderNos(x.orderNo);if(!nos.length)return;
+    const amount=String(x.amount??'');
+    if(!(num(amount)>0))return;
+    const row={
+      id:uid(),date:toDateInput(x.paymentDate)||today(),orderNo:nos[0],
+      kind:kindFromPaymentMethod(x.paymentMethod),amount:amount,yunNo:'',createdAt:Date.now(),
+      note:[String(x.remark||'').trim(),nos.length>1?'涉及订单：'+nos.join('、'):''].filter(Boolean).join('；')
+    };
+    const k=payKey(row);if(paySeen.has(k))return;
+    paySeen.add(k);state.payLedger.push(row);payAdd++;
+  });
+  // 3) 出口管理 -> ④ 运编号档案（一票出口一个档案，按运编号/订单号认领已有档案）
+  const archNos={};
+  state.records.forEach(r=>{archNos[r.id]=recOrderSet(r)});
+  const yunUsed=new Set(state.records.map(r=>normYunNo(r.info&&r.info.yunNo).toUpperCase()).filter(Boolean));
+  const archByNos=nos=>state.records.find(r=>nos.some(no=>archNos[r.id]&&archNos[r.id].has(no)));
+  let archAdd=0;
+  expSrc.slice().sort((a,b)=>String(a.exportDate||'').localeCompare(String(b.exportDate||''))).forEach(x=>{
+    const nos=splitOrderNos(x.orderNo);
+    const ship=String(x.shippingNo||'').trim();
+    let isNew=false;
+    let rec=ship?state.records.find(r=>normYunNo(r.info&&r.info.yunNo).toUpperCase()===ship.toUpperCase()):null;
+    if(!rec)rec=archByNos(nos);
+    if(!rec){
+      // 运编号优先沿用出口管理的 shippingNo；为空或已被占用时按规则重新生成
+      const y=(ship&&!yunUsed.has(ship.toUpperCase()))?ship:nextYunNo();
+      rec=newRecord(y);
+      rec.info.yunNo=y;
+      rec.receipts=[];rec.invoices=[];rec.prepays=[];rec.balances=[];rec.orders=[];
+      state.records.push(rec);
+      archNos[rec.id]=new Set();
+      yunUsed.add(y.toUpperCase());
+      isNew=true;archAdd++;
+    }
+    if(!archNos[rec.id])archNos[rec.id]=recOrderSet(rec);
+    nos.forEach(no=>archNos[rec.id].add(no));
+    // 订单行：先垫上出口记录的订单号，收汇同步时才能按订单号把流水拉进本档案
+    if(!Array.isArray(rec.orders))rec.orders=[];
+    nos.forEach(no=>{
+      if(rec.orders.some(o=>String(o.orderNo||'').trim()===no))return;
+      const g=orderByNo[no]||{};
+      rec.orders.push({id:uid(),orderNo:no,amount:g.amount?String(+g.amount.toFixed(2)):'',note:''});
+    });
+    const o=orderByNo[nos[0]]||{};
+    const setIf=(k,v)=>{if(v&&!String(rec.info[k]||'').trim())rec.info[k]=v};
+    if(isNew)rec.info.shipDate=toDateInput(x.exportDate)||today();else setIf('shipDate',toDateInput(x.exportDate));
+    setIf('customer',String(x.customer||o.customer||''));
+    setIf('blNo',String(x.billNo||''));
+    setIf('containerNo',String(x.containerNo||x.containerSeal||''));
+    setIf('transportMode',mapTransportMode(o.transportMethod));
+    setIf('remark',String(x.remark||''));
+    if(isNew&&nos.length===1)rec.info.orderNo=nos[0];
+    const cur=String(x.currency||o.currency||'');
+    if(['USD','EUR','CNY'].includes(cur)&&(isNew||!['USD','EUR','CNY'].includes(String(rec.info.currency||''))))rec.info.currency=cur;
+  });
+  // 4) 发票管理 -> 档案的开票明细（一票多行按品名逐行登记）
+  const invSeen=new Set();
+  state.records.forEach(r=>(r.invoices||[]).forEach(x=>{
+    invSeen.add(r.id+'|'+[String(x.orderNo||'').trim(),String(x.name||'').trim(),String(x.qty||'').trim(),num(x.price).toFixed(2)].join('|'));
+  }));
+  let invAdd=0;
+  invSrc.forEach(it=>{
+    const nos=splitOrderNos(it.orderNo);
+    const ship=String(it.shipmentNo||'').trim();
+    let rec=ship?state.records.find(r=>normYunNo(r.info&&r.info.yunNo).toUpperCase()===ship.toUpperCase()):null;
+    if(!rec)rec=archByNos(nos);
+    if(!rec)return; // 没有对应运编号档案的发票行先不落库，避免凭空生成运编号
+    if(!Array.isArray(rec.invoices))rec.invoices=[];
+    const owned=nos.filter(no=>archNos[rec.id]&&archNos[rec.id].has(no));
+    const orderNo=owned[0]||nos[0]||'';
+    const row={
+      id:uid(),payee:normInvPayee(it.payee),orderNo:orderNo,
+      name:String(it.itemName||'烘房用炉架'),qty:String(it.quantity??'1'),price:String(it.unitPrice??''),
+      note:[String(it.remark||'').trim(),nos.length>1?'涉及订单：'+nos.join('、'):''].filter(Boolean).join('；')
+    };
+    const k=rec.id+'|'+[orderNo,row.name,row.qty,num(row.price).toFixed(2)].join('|');
+    if(invSeen.has(k))return;
+    invSeen.add(k);rec.invoices.push(row);invAdd++;
+    // 来源若已带发票号码，一并登记到该抬头的发票登记处
+    const docNo=String(it.invoiceNo||'').trim();
+    if(docNo){
+      if(!Array.isArray(rec.invoiceDocs))rec.invoiceDocs=[];
+      const d=rec.invoiceDocs.find(x=>x&&x.payee===row.payee);
+      if(d){if(!d.no)d.no=docNo;if(!d.date)d.date=toDateInput(it.invoiceDate)}
+      else rec.invoiceDocs.push({id:uid(),payee:row.payee,no:docNo,date:toDateInput(it.invoiceDate)});
+    }
+  });
+  // 5) 订单 -> 运编号：同一订单只归属一个档案时才回写，避免误绑
+  const yunCand={};
+  state.records.forEach(r=>{
+    const y=normYunNo(r.info&&r.info.yunNo);if(!y)return;
+    (archNos[r.id]||new Set()).forEach(no=>{
+      if(!yunCand[no])yunCand[no]={y:y,multi:false};
+      else if(yunCand[no].y!==y)yunCand[no].multi=true;
+    });
+  });
+  const yunByNo={};
+  Object.keys(yunCand).forEach(no=>{if(!yunCand[no].multi)yunByNo[no]=yunCand[no].y});
+  [state.receiptLedger,state.payLedger,state.orderLedger].forEach(arr=>arr.forEach(x=>{
+    if(normYunNo(x.yunNo))return;
+    const y=yunByNo[String(x.orderNo||'').trim()];if(y)x.yunNo=y;
+  }));
+  // 6) 档案内收汇 / 货款以流水为准，全量返填一次
+  state.records.forEach(r=>{syncReceiptsFromLedger(r);syncPaymentsFromLedger(r)});
+  ensureActive();renderAll();renderCenter();save();
+  return {receipts:recAdd,payments:payAdd,archives:archAdd,invoices:invAdd,orders:ordAdd};
 }
 /* 勾选订单号 -> 生成运编号 -> 自动带入基本信息 / 收汇记录 / 订单金额，并按产品行拆分开票明细 */
 function groupShipment(nos){
@@ -3430,6 +3629,7 @@ function renderCenter(){
   $('#cvSearch').placeholder=CV_SEARCH_PH[cv.tab]||'🔍 搜索';
   const isFlow=cv.tab==='payflow';
   const ft=$('#cvFlowTip');if(ft)ft.style.display=isFlow?'':'none';
+  const sb=$('#cvBtnSyncData');if(sb)sb.style.display=cv.tab==='notes'?'none':'';
   if(cv.tab==='notes'){renderNotes();return}
   // 从记事本切回其它 tab：恢复表格与分页器、隐藏记事卡片
   const _tw=$('#cvTable').parentElement;if(_tw)_tw.style.display='';
@@ -3597,6 +3797,13 @@ $('#cvBtnNew').onclick=()=>{
   if(cv.tab==='receipts')openLedgerForm('receipts',null);
   else if(cv.tab==='payflow')openLedgerForm('payments',null);
   else if(cv.tab==='notes')openNoteForm(null);
+};
+/* 一键把云端既有业务数据补登记到收汇流水 / 运编号档案 / 货款流水（幂等，可反复点击） */
+$('#cvBtnSyncData').onclick=()=>{
+  if(!confirm('将按订单号把云端「收汇管理 / 出口管理 / 发票管理 / 账务管理」中已有的数据，补充到「收汇流水」「运编号档案」「货款流水」。\n已存在的数据会自动跳过，不会重复登记。确定继续吗？'))return;
+  let s;
+  try{s=syncBusinessData()}catch(e){alert('同步失败：'+((e&&e.message)||e));return}
+  alert('同步完成\n\n· 收汇流水新增 '+s.receipts+' 笔\n· 货款流水新增 '+s.payments+' 笔\n· 运编号档案新增 '+s.archives+' 个\n· 开票明细新增 '+s.invoices+' 条\n· 订单台账补齐 '+s.orders+' 条\n\n已存在的数据未重复登记。');
 };
 $('#cvBtnGroup').onclick=()=>{
   const sel=[...cv.selected];
