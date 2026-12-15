@@ -1977,6 +1977,19 @@ function refreshInvOrderSelects(){
     sel.innerHTML=invOrderOptsHTML(cur);
   });
 }
+/* 订单数量：订单台账合计优先，其次订单管理（同一订单多行按数量累加） */
+function orderQtyFor(no){
+  const k=String(no||'').trim();if(!k)return '';
+  let q=0;
+  state.orderLedger.forEach(o=>{if(String(o.orderNo||'').trim()===k)q+=num(o.qty)});
+  if(!q){
+    try{
+      const all=JSON.parse(_ls.getItem('orderRecords')||'[]');
+      if(Array.isArray(all))all.forEach(o=>{if(String(o.orderNo||'').trim()===k)q+=num(o.quantity)});
+    }catch(e){}
+  }
+  return q?String(+q.toFixed(4)):'';
+}
 /* ---------- 货款流水：收款抬头按开票明细自动推断，付款按订单号拆分登记 ---------- */
 /* 该票出现过的全部订单号（收汇 / 开票 / 订单对比 / 货款） */
 function payOrderNos(r){
@@ -2582,7 +2595,23 @@ document.addEventListener('change',e=>{
   }
   if(t.name==='rebateBase'&&r){r.info.rebateBase=t.value;calc();scheduleSave()}
   if(r&&t.dataset.info&&t.tagName==='SELECT'){r.info[t.dataset.info]=t.value;calc();scheduleSave()}
-  if(r&&t.dataset.t&&t.tagName==='SELECT'){r[t.dataset.t][+t.dataset.i][t.dataset.k]=t.value;calc();scheduleSave()}
+  if(r&&t.dataset.t&&t.tagName==='SELECT'){
+    const arr=r[t.dataset.t],i=+t.dataset.i;
+    if(arr&&arr[i]){
+      arr[i][t.dataset.k]=t.value;
+      // 开票明细选了订单号：自动带入该订单的数量
+      if(t.dataset.t==='invoices'&&t.dataset.k==='orderNo'){
+        const q=orderQtyFor(t.value);
+        if(q){
+          arr[i].qty=q;
+          const tr=t.closest&&t.closest('tr');
+          const qi=tr&&tr.querySelector('input[data-k=qty]');
+          if(qi)qi.value=q;
+        }
+      }
+    }
+    calc();scheduleSave();
+  }
   /* 收汇订单号经 datalist 选值只触发 change 时也能同步三处下拉 */
   if(r&&t.dataset.t==='receipts'&&t.dataset.k==='orderNo'){renderOrders();refreshInvOrderSelects();calc();scheduleSave()}
   if(['autoMode','splitMode'].includes(t.id))calc();
