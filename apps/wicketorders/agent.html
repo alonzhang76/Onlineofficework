@@ -1412,7 +1412,7 @@ function syncBusinessData(){
   // 手工在开票核算里新增的收汇、货款、档案、开票明细不会删除，也不会被改写。
   const recKey=x=>[String(x.orderNo||'').trim(),String(x.date||''),num(x.amount).toFixed(2)].join('|');
   const payKey=x=>[String(x.orderNo||'').trim(),String(x.date||''),num(x.amount).toFixed(2),String(x.kind||'')].join('|');
-  const removed={orders:0,receipts:0,payments:0,archives:0,invoices:0};
+  const removed={orders:0,receipts:0,payments:0,archives:0,invoices:0,dups:0};
   const badRecKeys=new Set(),badPayKeys=new Set(),badShipNos=new Set(),badInvKeys=new Set();
   recSrc.forEach(x=>{
     const nos=splitOrderNos(x.orderNo);if(!nos.length)return;
@@ -1490,42 +1490,111 @@ function syncBusinessData(){
     });
     ledgerNos.add(no);ordAdd++;
   });
+  // 云端记录按 id 对齐：改过日期 / 金额的记录更新原行，不再重复登记；
+  // 以前误重复导入的行（同订单+同金额、没有 parentId）按日期就近认领，多于云端记录数的移除
+  const dedupeLegacy=(rows,parents,keyOf,dateOf)=>{
+    const groups={},byKey={},drop=new Set(),claimed=new Set(),done=new Set();
+    parents.forEach(p=>{const k=keyOf(p);if(k)(groups[k]=groups[k]||[]).push(p)});
+    rows.forEach(r=>{if(r.parentId)return;const k=keyOf(r);if(groups[k])(byKey[k]=byKey[k]||[]).push(r)});
+    Object.keys(groups).forEach(k=>{
+      const ps=groups[k],ls=byKey[k]||[];if(!ls.length)return;
+      const used=new Set();
+      ps.forEach(p=>{
+        const pd=new Date(String(dateOf(p)).replace(/\//g,'-')).getTime();
+        let best=null,bestD=Infinity;
+        ls.forEach(l=>{
+          if(used.has(l.id))return;
+          const ld=new Date(String(dateOf(l)).replace(/\//g,'-')).getTime();
+          let d=Math.abs(ld-pd)/86400000;if(!isFinite(d))d=999;
+          if(d<bestD){bestD=d;best=l}
+        });
+        if(best&&bestD<=45){used.add(best.id);claimed.add(best.id);best.parentId=p.id;done.add(p.id)}
+      });
+      if(ls.length>ps.length)ls.forEach(l=>{if(!used.has(l.id))drop.add(l.id)});
+    });
+    // 金额被改过的云端记录：同订单 + 同日期直接认领，避免再生成一条
+    parents.forEach(p=>{
+      if(done.has(p.id))return;
+      const no=String(p.orderNo||'').trim(),d=String(dateOf(p)||'');
+      if(!no)return;
+      const t=rows.find(l=>!claimed.has(l.id)&&!drop.has(l.id)&&String(l.orderNo||'').trim()===no&&String(dateOf(l)||'')===d);
+      if(t){t.parentId=p.id;claimed.add(t.id);done.add(p.id)}
+    });
+    return drop;
+  };
   // 1) 收汇管理 -> ② 收汇流水
-  const recSeen=new Set(state.receiptLedger.map(recKey));
-  const syncRecKeys=new Set(); // 由云端收汇记录带入的流水键（重绑运编号时可覆盖）
-  let recAdd=0;
+  const recParents=[];
   recSrc.forEach(x=>{
     const nos=splitOrderNos(x.orderNo).filter(no=>eligibleNos.has(no));if(!nos.length)return;
     const amount=String(x.amountReceived??'');
     if(!(num(amount)>0))return;
+    recParents.push({id:x.id,orderNo:nos[0],date:toDateInput(x.receiptDate)||today(),amount:amount,src:x,nos:nos});
+  });
+  const recRowKey=r=>String(r.orderNo||'').trim()+'|'+num(r.amount).toFixed(2);
+  const dropRec=dedupeLegacy(state.receiptLedger,recParents,recRowKey,r=>r.date);
+  if(dropRec.size){state.receiptLedger=state.receiptLedger.filter(x=>!dropRec.has(x.id));removed.dups+=dropRec.size}
+  const recByParent={};state.receiptLedger.forEach(x=>{if(x.parentId)recByParent[x.parentId]=x});
+  const recSeen=new Set(state.receiptLedger.map(recKey));
+  const syncRecKeys=new Set(); // 由云端收汇记录带入的流水键（重绑运编号时可覆盖）
+  let recAdd=0,recUpd=0;
+  recParents.forEach(p=>{
+    const x=p.src,nos=p.nos;
+    const amount=String(x.amountReceived??'');
     const o=orderByNo[nos[0]]||{};
-    const row={
-      id:uid(),date:toDateInput(x.receiptDate)||today(),orderNo:nos[0],
+    const fields={
+      date:toDateInput(x.receiptDate)||today(),orderNo:nos[0],
       currency:String(x.currency||o.currency||''),amount:amount,
-      bankFee:String(x.fee??''),rate:String(x.exchangeRate??''),adjust:'',
-      payee:'无锡天梁',yunNo:'',createdAt:Date.now(),
+      bankFee:String(x.fee??''),rate:String(x.exchangeRate??''),
       note:[String(x.remark||'').trim(),nos.length>1?'涉及订单：'+nos.join('、'):''].filter(Boolean).join('；')
     };
-    const k=recKey(row);syncRecKeys.add(k);
+    const k=recKey(fields);syncRecKeys.add(k);
+    const hit=p.id?recByParent[p.id]:null;
+    if(hit){
+      let ch=false;
+      Object.keys(fields).forEach(f=>{if(String(hit[f]??'')!==String(fields[f]??'')){hit[f]=fields[f];ch=true}});
+      if(ch)recUpd++;
+      return;
+    }
     if(recSeen.has(k))return;
-    recSeen.add(k);state.receiptLedger.push(row);recAdd++;
+    recSeen.add(k);
+    state.receiptLedger.push(Object.assign({id:uid(),adjust:'',payee:'无锡天梁',yunNo:'',createdAt:Date.now(),parentId:p.id||''},fields));
+    recAdd++;
   });
   // 2) 账务管理 -> ⑤ 货款流水
-  const paySeen=new Set(state.payLedger.map(payKey));
-  const syncPayKeys=new Set(); // 由云端账务数据带入的货款键
-  let payAdd=0;
+  const payParents=[];
   paySrc.forEach(x=>{
     const nos=splitOrderNos(x.orderNo).filter(no=>eligibleNos.has(no));if(!nos.length)return;
     const amount=String(x.amount??'');
     if(!(num(amount)>0))return;
-    const row={
-      id:uid(),date:toDateInput(x.paymentDate)||today(),orderNo:nos[0],
-      kind:kindFromPaymentMethod(x.paymentMethod),amount:amount,yunNo:'',createdAt:Date.now(),
+    payParents.push({id:x.id,orderNo:nos[0],date:toDateInput(x.paymentDate)||today(),amount:amount,kind:kindFromPaymentMethod(x.paymentMethod),src:x,nos:nos});
+  });
+  const payRowKey=r=>String(r.orderNo||'').trim()+'|'+num(r.amount).toFixed(2)+'|'+String(r.kind||'');
+  const dropPay=dedupeLegacy(state.payLedger,payParents,payRowKey,r=>r.date);
+  if(dropPay.size){state.payLedger=state.payLedger.filter(x=>!dropPay.has(x.id));removed.dups+=dropPay.size}
+  const payByParent={};state.payLedger.forEach(x=>{if(x.parentId)payByParent[x.parentId]=x});
+  const paySeen=new Set(state.payLedger.map(payKey));
+  const syncPayKeys=new Set(); // 由云端账务数据带入的货款键
+  let payAdd=0,payUpd=0;
+  payParents.forEach(p=>{
+    const x=p.src,nos=p.nos;
+    const amount=String(x.amount??'');
+    const fields={
+      date:toDateInput(x.paymentDate)||today(),orderNo:nos[0],
+      kind:kindFromPaymentMethod(x.paymentMethod),amount:amount,
       note:[String(x.remark||'').trim(),nos.length>1?'涉及订单：'+nos.join('、'):''].filter(Boolean).join('；')
     };
-    const k=payKey(row);syncPayKeys.add(k);
+    const k=payKey(fields);syncPayKeys.add(k);
+    const hit=p.id?payByParent[p.id]:null;
+    if(hit){
+      let ch=false;
+      Object.keys(fields).forEach(f=>{if(String(hit[f]??'')!==String(fields[f]??'')){hit[f]=fields[f];ch=true}});
+      if(ch)payUpd++;
+      return;
+    }
     if(paySeen.has(k))return;
-    paySeen.add(k);state.payLedger.push(row);payAdd++;
+    paySeen.add(k);
+    state.payLedger.push(Object.assign({id:uid(),yunNo:'',createdAt:Date.now(),parentId:p.id||''},fields));
+    payAdd++;
   });
   // 3) 出口管理 -> ④ 运编号档案
   // 同一运编号下若混有多个客户的订单，按客户各自成档，避免把别家订单并进同一票
@@ -1669,12 +1738,12 @@ function syncBusinessData(){
   Object.keys(yunCand).forEach(no=>{if(!yunCand[no].multi)yunByNo[no]=yunCand[no].y});
   state.receiptLedger.forEach(x=>{
     const y=yunByNo[String(x.orderNo||'').trim()]||'';
-    if(syncRecKeys.has(recKey(x))){if(normYunNo(x.yunNo)!==normYunNo(y))x.yunNo=y;return}
+    if(x.parentId||syncRecKeys.has(recKey(x))){if(normYunNo(x.yunNo)!==normYunNo(y))x.yunNo=y;return}
     if(!normYunNo(x.yunNo)&&y)x.yunNo=y;
   });
   state.payLedger.forEach(x=>{
     const y=yunByNo[String(x.orderNo||'').trim()]||'';
-    if(syncPayKeys.has(payKey(x))){if(normYunNo(x.yunNo)!==normYunNo(y))x.yunNo=y;return}
+    if(x.parentId||syncPayKeys.has(payKey(x))){if(normYunNo(x.yunNo)!==normYunNo(y))x.yunNo=y;return}
     if(!normYunNo(x.yunNo)&&y)x.yunNo=y;
   });
   state.orderLedger.forEach(x=>{
@@ -4003,8 +4072,8 @@ $('#cvBtnSyncData').onclick=()=>{
   let s;
   try{s=syncBusinessData()}catch(e){alert('同步失败：'+((e&&e.message)||e));return}
   const rm=s.removed||{};
-  const rmTxt=(rm.orders||rm.receipts||rm.payments||rm.archives||rm.invoices)
-    ?'\n\n已清理上次同步自动带入、现已不符合口径的数据：\n· 订单台账 '+rm.orders+' 条\n· 收汇流水 '+rm.receipts+' 笔\n· 货款流水 '+rm.payments+' 笔\n· 运编号档案 '+rm.archives+' 个\n· 开票明细 '+rm.invoices+' 条'
+  const rmTxt=(rm.orders||rm.receipts||rm.payments||rm.archives||rm.invoices||rm.dups)
+    ?'\n\n已清理上次同步自动带入、现已不符合口径的数据：\n· 订单台账 '+rm.orders+' 条\n· 收汇流水 '+rm.receipts+' 笔\n· 货款流水 '+rm.payments+' 笔\n· 运编号档案 '+rm.archives+' 个\n· 开票明细 '+rm.invoices+' 条\n· 重复流水 '+rm.dups+' 笔（云端记录改过日期 / 金额留下的重复行）'
     :'';
   alert('同步完成\n\n· 收汇流水新增 '+s.receipts+' 笔\n· 货款流水新增 '+s.payments+' 笔\n· 运编号档案新增 '+s.archives+' 个\n· 开票明细新增 '+s.invoices+' 条\n· 订单台账补齐 '+s.orders+' 条'+rmTxt+'\n\n已存在的数据未重复登记。');
 };
