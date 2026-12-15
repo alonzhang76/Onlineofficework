@@ -338,10 +338,13 @@ table.min{width:100%;min-width:0}
 .cv-stats.many .cv-stat .v{font-size:15px;margin-top:2px}
 .cv-toolbar{background:#fff;border:1px solid var(--border);border-radius:8px;padding:9px 11px;display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .cv-toolbar input,.cv-toolbar select{width:auto;padding:5px 8px;font-size:11.5px}
-.cv-toolbar .cv-search{flex:1;min-width:200px;width:auto}
+.cv-toolbar .cv-search{flex:0 0 300px;min-width:180px;max-width:100%;width:300px}
 /* 新增收汇 / 新增记事：绿底白字醒目按钮 */
 #cvBtnNew{background:#059669!important;color:#fff!important;border:1px solid #059669!important;font-weight:600}
 #cvBtnNew:hover{background:#047857!important;border-color:#047857!important;color:#fff!important}
+/* 同步业务数据：绿底白字 */
+#cvBtnSyncData{background:#059669!important;color:#fff!important;border:1px solid #059669!important;font-weight:600}
+#cvBtnSyncData:hover{background:#047857!important;border-color:#047857!important;color:#fff!important}
 /* 记录中心：绿色按钮；打印：红色按钮 */
 #btnOpenCenter{background:#059669!important;color:#fff!important;border:1px solid #059669!important;font-weight:600}
 #btnOpenCenter:hover{background:#047857!important;border-color:#047857!important;color:#fff!important}
@@ -892,7 +895,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
       <button class="btn" id="cvBtnExportXlsx">⬇ 导出 Excel</button>
       <button class="btn" id="cvBtnExportCsv">⬇ 导出 CSV</button>
       <button class="btn" id="cvBtnNew">＋ 新增</button>
-      <button class="btn" id="cvBtnSyncData" title="按订单号把云端「收汇管理 / 出口管理 / 发票管理 / 账务管理」的数据补充到收汇流水、运编号档案、货款流水（已存在的不重复登记）">⬇ 同步业务数据</button>
+      <button class="btn" id="cvBtnSyncData" title="按订单号把云端「收汇管理 / 出口管理 / 发票管理 / 账务管理」的数据补充到收汇流水、运编号档案、货款流水；仅同步外贸代理且订单日期 ≥ 2026-08-01 的订单，并清理此前误导入的不符合条件数据">⬇ 同步业务数据</button>
       <button class="btn" id="cvBtnRemit" style="display:none">＋ 汇款水单</button>
       <button class="btn pri" id="cvBtnGroup" style="display:none">🚢 生成运编号并开票核算</button>
       <input type="file" id="cvFile" accept=".csv,.xlsx,.xls" style="display:none">
@@ -1338,8 +1341,18 @@ function parentExportFor(nos){
    数据源（父页面 localStorage）：收汇管理 receiptRecords、出口管理 exportRecords、
    发票管理 invoiceRecords、账务管理 indexPaymentRecords（兼容旧键 paymentRecords）；
    订单管理 orderRecords 仅用于补足客户 / 金额 / 币种 / 运输方式。
+   口径与「订单管理 → 开票核算」一致：只有「外贸代理」且订单日期 ≥ 2026-08-01 的订单才进入开票核算，
+   其余订单（自营 / 国内贸易 / 早于门槛）及其收汇、货款、出口、发票数据一律不导入。
    落地位置：② 收汇流水、④ 运编号档案（出口记录生成档案 + 开票明细）、⑤ 货款流水。
    幂等：按「订单号+日期+金额(+类型)」等业务键去重，重复点击不会重复登记。 */
+const AGENT_SYNC_DATE_FLOOR='2026-08-01';
+/* 订单是否应进入开票核算：外贸代理（businessMode 缺省视为代理）且订单日期不早于门槛 */
+function parentOrderEligible(o){
+  if(!o)return false;
+  if((o.businessMode||'agency')!=='agency')return false;
+  const od=toDateInput(o.orderDate);
+  return !!od&&od>=AGENT_SYNC_DATE_FLOOR;
+}
 function readParentRecords(key){
   try{const v=JSON.parse(_ls.getItem(key)||'[]');return Array.isArray(v)?v:[]}catch(e){return []}
 }
@@ -1366,10 +1379,18 @@ function syncBusinessData(){
   let paySrc=readParentRecords('indexPaymentRecords');
   if(!paySrc.length)paySrc=readParentRecords('paymentRecords');
   const ordSrc=readParentRecords('orderRecords');
-  // 订单记录按订单号聚合（同一订单可能有多条产品行），供补客户/金额/币种/运输方式
-  const orderByNo={};
+  // 符合口径的订单号（外贸代理 + 订单日期 ≥ 门槛）；knownNos 用于识别不符合条件的订单
+  const knownNos=new Set(),eligibleNos=new Set();
   ordSrc.forEach(o=>{
     const no=String(o.orderNo||'').trim();if(!no)return;
+    knownNos.add(no);
+    if(parentOrderEligible(o))eligibleNos.add(no);
+  });
+  const badNo=no=>{const t=String(no||'').trim();return !!t&&knownNos.has(t)&&!eligibleNos.has(t)};
+  // 订单记录按订单号聚合（仅限符合口径的订单），供补客户/金额/币种/运输方式
+  const orderByNo={};
+  ordSrc.forEach(o=>{
+    const no=String(o.orderNo||'').trim();if(!no||!eligibleNos.has(no))return;
     let g=orderByNo[no];
     if(!g){g={customer:'',currency:'',qty:0,amount:0,specs:[],orderDate:'',deliveryDate:'',tradeTerms:'',transportMethod:'',paymentMethod:'',unitPrice:'',packPrice:'',note:''};orderByNo[no]=g}
     if(!g.customer&&o.customer)g.customer=String(o.customer);
@@ -1384,6 +1405,34 @@ function syncBusinessData(){
     if(rm&&g.note.indexOf(rm)<0)g.note=(g.note?g.note+'；':'')+rm;
     g.qty+=num(o.quantity);g.amount+=num(o.amount);
   });
+  // 清理此前误导入的不符合口径数据：非外贸代理 / 订单日期早于 2026-08-01
+  const removed={orders:0,receipts:0,payments:0,archives:0,invoices:0};
+  const beforeR=state.receiptLedger.length;
+  state.receiptLedger=state.receiptLedger.filter(x=>!badNo(x.orderNo));
+  removed.receipts=beforeR-state.receiptLedger.length;
+  const beforeP=state.payLedger.length;
+  state.payLedger=state.payLedger.filter(x=>!badNo(x.orderNo));
+  removed.payments=beforeP-state.payLedger.length;
+  // 运编号档案：所关联订单全部不符合口径的整票移除；符合条件的（含混合）档案保留
+  const keptRecords=[];
+  state.records.forEach(r=>{
+    const owns=[...recOrderSet(r)];
+    const known=owns.filter(no=>knownNos.has(no));
+    const hasEligible=owns.some(no=>eligibleNos.has(no));
+    if(owns.length&&known.length===owns.length&&!hasEligible){
+      unlinkYunNo(normYunNo(r.info&&r.info.yunNo));
+      removed.archives++;
+      return;
+    }
+    const beforeI=(r.invoices||[]).length;
+    r.invoices=(r.invoices||[]).filter(x=>!badNo(x.orderNo));
+    removed.invoices+=beforeI-r.invoices.length;
+    keptRecords.push(r);
+  });
+  state.records=keptRecords;
+  const beforeO=state.orderLedger.length;
+  state.orderLedger=state.orderLedger.filter(o=>!badNo(o.orderNo)||String(o.id||'').indexOf('wo_')===0);
+  removed.orders=beforeO-state.orderLedger.length;
   // 0) 订单台账：只补登记业务数据实际引用到的订单，避免把历史订单全部灌进来
   const ledgerNos=new Set(state.orderLedger.map(o=>String(o.orderNo||'').trim()).filter(Boolean));
   const referenced=new Set();
@@ -1406,7 +1455,7 @@ function syncBusinessData(){
   const recSeen=new Set(state.receiptLedger.map(recKey));
   let recAdd=0;
   recSrc.forEach(x=>{
-    const nos=splitOrderNos(x.orderNo);if(!nos.length)return;
+    const nos=splitOrderNos(x.orderNo).filter(no=>eligibleNos.has(no));if(!nos.length)return;
     const amount=String(x.amountReceived??'');
     if(!(num(amount)>0))return;
     const o=orderByNo[nos[0]]||{};
@@ -1425,7 +1474,7 @@ function syncBusinessData(){
   const paySeen=new Set(state.payLedger.map(payKey));
   let payAdd=0;
   paySrc.forEach(x=>{
-    const nos=splitOrderNos(x.orderNo);if(!nos.length)return;
+    const nos=splitOrderNos(x.orderNo).filter(no=>eligibleNos.has(no));if(!nos.length)return;
     const amount=String(x.amount??'');
     if(!(num(amount)>0))return;
     const row={
@@ -1443,7 +1492,8 @@ function syncBusinessData(){
   const archByNos=nos=>state.records.find(r=>nos.some(no=>archNos[r.id]&&archNos[r.id].has(no)));
   let archAdd=0;
   expSrc.slice().sort((a,b)=>String(a.exportDate||'').localeCompare(String(b.exportDate||''))).forEach(x=>{
-    const nos=splitOrderNos(x.orderNo);
+    const nos=splitOrderNos(x.orderNo).filter(no=>eligibleNos.has(no));
+    if(!nos.length)return; // 该票出口没有符合口径的订单，跳过（不生成档案）
     const ship=String(x.shippingNo||'').trim();
     let isNew=false;
     let rec=ship?state.records.find(r=>normYunNo(r.info&&r.info.yunNo).toUpperCase()===ship.toUpperCase()):null;
@@ -1487,7 +1537,8 @@ function syncBusinessData(){
   }));
   let invAdd=0;
   invSrc.forEach(it=>{
-    const nos=splitOrderNos(it.orderNo);
+    const nos=splitOrderNos(it.orderNo).filter(no=>eligibleNos.has(no));
+    if(!nos.length)return; // 该发票行没有符合口径的订单，跳过
     const ship=String(it.shipmentNo||'').trim();
     let rec=ship?state.records.find(r=>normYunNo(r.info&&r.info.yunNo).toUpperCase()===ship.toUpperCase()):null;
     if(!rec)rec=archByNos(nos);
@@ -1530,7 +1581,7 @@ function syncBusinessData(){
   // 6) 档案内收汇 / 货款以流水为准，全量返填一次
   state.records.forEach(r=>{syncReceiptsFromLedger(r);syncPaymentsFromLedger(r)});
   ensureActive();renderAll();renderCenter();save();
-  return {receipts:recAdd,payments:payAdd,archives:archAdd,invoices:invAdd,orders:ordAdd};
+  return {receipts:recAdd,payments:payAdd,archives:archAdd,invoices:invAdd,orders:ordAdd,removed:removed};
 }
 /* 勾选订单号 -> 生成运编号 -> 自动带入基本信息 / 收汇记录 / 订单金额，并按产品行拆分开票明细 */
 function groupShipment(nos){
@@ -2818,9 +2869,38 @@ const CV_STATUS_OPTS={
   orders:[['','全部状态'],['待出运','待出运'],['已出运','已出运']],
   receipts:[['','全部状态'],['未核销','未核销'],['已核销','已核销']],
   group:[['','全部']],
-  archive:[['','全部状态'],['待收汇','待收汇'],['部分收汇','部分收汇'],['已收齐','已收齐'],['已完成','已完成']],
   payflow:[['','全部类型'],['预付款','预付款'],['进度款','进度款'],['尾款','尾款']]
 };
+/* 「状态」筛选下拉：运编号档案按表格里的「货款状态 / 开票状态」两列分组，选项与徽标一一对应 */
+function cvStatusOptionsHTML(tab){
+  if(tab==='archive'){
+    const g=(label,items)=>'<optgroup label="'+label+'">'+items.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('')+'</optgroup>';
+    return '<option value="">全部状态</option>'
+      +g('货款状态（付龙力 / 普利美）',[
+        ['pay:paid','已付清'],
+        ['pay:owe','欠款'],
+        ['pay:over','多付'],
+        ['pay:pre','预付款（未开票）'],
+        ['pay:bal','尾款（未开票）'],
+        ['pay:noinv','未开票（暂无货款）']])
+      +g('开票状态',[
+        ['inv:wait','未开票（待登记发票）'],
+        ['inv:partial','部分开票'],
+        ['inv:done','已开票'],
+        ['inv:none','无开票明细']]);
+  }
+  return (CV_STATUS_OPTS[tab]||[['','全部']]).map(o=>'<option value="'+o[0]+'">'+esc(o[1])+'</option>').join('');
+}
+/* 状态筛选匹配：运编号档案按「货款状态 / 开票状态」两个维度过滤，其它标签页按状态文字精确匹配 */
+function cvStatusMatch(row){
+  if(!cv.status)return true;
+  if(cv.tab==='archive'){
+    const p=String(cv.status).split(':');
+    if(p[0]==='pay')return row.vals.payState===p[1];
+    if(p[0]==='inv')return row.vals.invStateCode===p[1];
+  }
+  return row.vals.status===cv.status;
+}
 const CV_SEARCH_PH={
   orders:'🔍 搜索 客户/订单号/规格/备注/运编号',
   receipts:'🔍 搜索 订单号/备注/抬头/运编号',
@@ -2855,6 +2935,18 @@ function payStatusText(m){
   return {txt:'已付清',color:'#059669'};
 }
 function payStatusHTML(m){var s=payStatusText(m);return '<span class="badge" style="background:'+s.color+'1a;color:'+s.color+'">'+esc(s.txt)+'</span>';}
+/* 货款状态筛选代码：与「货款状态」列的徽标一一对应（paid已付清 / owe欠款 / over多付 / pre预付款 / bal尾款 / noinv未开票） */
+function payStateCode(m){
+  if(m.inv<=0.005){
+    if(m.pre>0.005)return 'pre';
+    if(m.bal>0.005)return 'bal';
+    return 'noinv';
+  }
+  if(m.bal>0.005)return 'paid';
+  if(m.owe>0.005)return 'owe';
+  if(m.paid-m.inv>0.005)return 'over';
+  return 'paid';
+}
 /* 订单「付给工厂货款」聚合：开票来自档案，已付来自「⑤ 货款流水」（预付款/进度款 vs 尾款） */
 function orderPayAgg(no){
   no=String(no||'').trim();var inv=0,pre=0,bal=0;
@@ -3250,6 +3342,7 @@ function cvArchiveData(){
         '<div class="cv-op"><button class="ico" data-cvopen="'+r.id+'" title="查看该运编号档案">👁</button><button data-cvsheet="'+r.id+'" title="生成供会计开票 / 核对的打印单据">🧾 开票</button><button class="ico dl" data-cvdel="'+r.id+'" title="删除该运编号档案">🗑</button></div>'],
       vals:{yunNo:r.info.yunNo,customer:r.info.customer,shipDate:r.info.shipDate,net:m.net,inv:m.inv,
         rebate:m.rebate,profit:m.profit,payee:fp,status:st,invState:invStateText(recordInvState(r)),
+        payState:payStateCode(m),invStateCode:recordInvState(r),
         search:[r.info.yunNo,r.info.blNo,r.info.customer,r.info.port,nos,r.info.invoiceNo,r.info.customsNo,r.info.sales,r.info.remark,(r.invoiceDocs||[]).map(d=>d.no).join(' ')].join(' ')}
     };
   });
@@ -3257,7 +3350,7 @@ function cvArchiveData(){
     lead:'num',
     head:[{t:'运编号',k:'yunNo'},{t:'客户',k:'customer'},{t:'出货日期',k:'shipDate'},{t:'目的港'},{t:'柜型'},
       {t:'订单号'},{t:'付货款抬头',k:'payee'},{t:'净收汇',k:'net',r:1},{t:'开票总额',k:'inv',r:1},
-      {t:'退税额',k:'rebate',r:1},{t:'盈亏',k:'profit',r:1},{t:'状态'},{t:'开票',k:'invState'},{t:'操作',w:150}],
+      {t:'退税额',k:'rebate',r:1},{t:'盈亏',k:'profit',r:1},{t:'货款状态'},{t:'开票',k:'invState'},{t:'操作',w:150}],
     rows:rows,
     stats:[
       {l:'档案总数',v:state.records.length},
@@ -3393,7 +3486,7 @@ function cvFilteredRows(){
   let rows=cvData().rows.slice();
   const q=cv.search.trim().toLowerCase();
   if(q)rows=rows.filter(r=>String(r.vals.search||'').toLowerCase().includes(q));
-  if(cv.status)rows=rows.filter(r=>r.vals.status===cv.status);
+  if(cv.status)rows=rows.filter(r=>cvStatusMatch(r));
   if(cv.payee)rows=rows.filter(r=>String(r.vals.payee||'').indexOf(cv.payee)>=0);
   if(cv.sort)rows.sort((a,b)=>{
     const va=a.vals[cv.sort],vb=b.vals[cv.sort];
@@ -3637,7 +3730,7 @@ function renderCenter(){
   const _nb=$('#cvNotes');if(_nb)_nb.style.display='none';
   const d=cvData(),isGroup=cv.tab==='group';
   const st=$('#cvStatus');
-  st.innerHTML=(CV_STATUS_OPTS[cv.tab]||[['','全部']]).map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('');
+  st.innerHTML=cvStatusOptionsHTML(cv.tab);
   st.value=cv.status;st.style.display=isGroup?'none':'';
   const pe=$('#cvPayee');
   const peOpts=cv.tab==='archive'?[['','全部抬头'],['龙力','龙力'],['普利美','普利美']]
@@ -3800,10 +3893,14 @@ $('#cvBtnNew').onclick=()=>{
 };
 /* 一键把云端既有业务数据补登记到收汇流水 / 运编号档案 / 货款流水（幂等，可反复点击） */
 $('#cvBtnSyncData').onclick=()=>{
-  if(!confirm('将按订单号把云端「收汇管理 / 出口管理 / 发票管理 / 账务管理」中已有的数据，补充到「收汇流水」「运编号档案」「货款流水」。\n已存在的数据会自动跳过，不会重复登记。确定继续吗？'))return;
+  if(!confirm('将按订单号把云端「收汇管理 / 出口管理 / 发票管理 / 账务管理」中已有的数据，补充到「收汇流水」「运编号档案」「货款流水」。\n\n仅同步「外贸代理」且订单日期 ≥ 2026-08-01 的订单；同时会清理此前误导入的不符合条件数据（订单台账、运编号档案、收汇、货款、开票明细）。\n已存在的数据不会重复登记。确定继续吗？'))return;
   let s;
   try{s=syncBusinessData()}catch(e){alert('同步失败：'+((e&&e.message)||e));return}
-  alert('同步完成\n\n· 收汇流水新增 '+s.receipts+' 笔\n· 货款流水新增 '+s.payments+' 笔\n· 运编号档案新增 '+s.archives+' 个\n· 开票明细新增 '+s.invoices+' 条\n· 订单台账补齐 '+s.orders+' 条\n\n已存在的数据未重复登记。');
+  const rm=s.removed||{};
+  const rmTxt=(rm.orders||rm.receipts||rm.payments||rm.archives||rm.invoices)
+    ?'\n\n已清理不符合条件的数据：\n· 订单台账 '+rm.orders+' 条\n· 收汇流水 '+rm.receipts+' 笔\n· 货款流水 '+rm.payments+' 笔\n· 运编号档案 '+rm.archives+' 个\n· 开票明细 '+rm.invoices+' 条'
+    :'';
+  alert('同步完成\n\n· 收汇流水新增 '+s.receipts+' 笔\n· 货款流水新增 '+s.payments+' 笔\n· 运编号档案新增 '+s.archives+' 个\n· 开票明细新增 '+s.invoices+' 条\n· 订单台账补齐 '+s.orders+' 条'+rmTxt+'\n\n已存在的数据未重复登记。');
 };
 $('#cvBtnGroup').onclick=()=>{
   const sel=[...cv.selected];
