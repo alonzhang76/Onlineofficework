@@ -358,7 +358,7 @@ tr.row-src td.r span{font-variant-numeric:tabular-nums}
 #tblRec th.r,#tblRec td.r{text-align:right;font-variant-numeric:tabular-nums}
 .cv-card{background:#fff;border:1px solid var(--border);border-radius:8px;overflow:hidden;box-shadow:var(--shadow)}
 .cv-card .tbl-wrap{overflow-x:auto}
-table.cv{width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap}
+table.cv{width:100%;border-collapse:separate;border-spacing:0;font-size:11px;white-space:nowrap}
 table.cv th{position:sticky;top:0;z-index:4;background:#f8fafc;padding:7px 9px;font-size:9.5px}
 table.cv th.srt{cursor:pointer;user-select:none}
 table.cv th.srt:hover{color:var(--primary)}
@@ -371,12 +371,15 @@ table.cv th.r,table.cv td.r{text-align:right;font-variant-numeric:tabular-nums}
 table.cv tbody tr:hover{background:#f5f9ff}
 table.cv tfoot td{position:static;background:#f8fafc;font-weight:650}
 /* 冻结「操作」列：横向滚动时固定在最右，与订单管理一致 */
-table.cv td.sticky-op{position:sticky;right:0;background:#fff;z-index:2;box-shadow:-4px 0 6px -4px rgba(0,0,0,.1)}
-table.cv th.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:5;box-shadow:-4px 0 6px -4px rgba(0,0,0,.1)}
+table.cv td.sticky-op,table.cv th.sticky-op{position:sticky;right:0;background-clip:padding-box;border-left:1px solid var(--border)}
+table.cv td.sticky-op{background:#fff;z-index:3;box-shadow:-4px 0 6px -4px rgba(0,0,0,.1)}
+table.cv th.sticky-op{background:#f8fafc;z-index:6;box-shadow:-4px 0 6px -4px rgba(0,0,0,.1)}
 table.cv tbody tr:hover td.sticky-op{background:#f5f9ff}
-table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2}
+table.cv tr.row-done td.sticky-op{background:#f0fdf4}
+table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3}
 .cv-op{display:flex;gap:5px}
 .cv-op button{border:1px solid var(--border);background:#fff;color:var(--primary);padding:3px 7px;border-radius:4px;cursor:pointer;font-size:10px}
+.cv-op button.ico{padding:3px 5px;font-size:12px;line-height:1.1}
 .cv-op button:hover{background:var(--primary-soft)}
 .cv-op button.dl{color:var(--accent)}
 .cv-op button.dl:hover{background:var(--accent-soft)}
@@ -542,7 +545,55 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
   body.flow-print .flow-final .t .k{font-size:9.5px}
   body.flow-print .flow-final .t .d{font-size:8px;margin-top:1px}
   body.flow-print .flow-final .big b{font-size:17px}
+  /* 开票信息单打印：只保留单据本身 */
+  body.sheet-print .app,body.sheet-print .center-view,body.sheet-print .toast,
+  body.sheet-print #yunRuleModal,body.sheet-print #expTypeModal,body.sheet-print #ledgerModal,
+  body.sheet-print #flowModal{display:none!important}
+  body.sheet-print #sheetModal{position:static;inset:auto;display:block!important;background:#fff;padding:0}
+  body.sheet-print #sheetModal .modal-box{max-width:none;box-shadow:none;border:none;overflow:visible!important;display:block!important}
+  body.sheet-print #sheetModal .modal-body{max-height:none!important;overflow:visible!important;padding:0}
+  body.sheet-print #sheetModal .modal-head,body.sheet-print #sheetModal .modal-foot,
+  body.sheet-print #sheetModal button{display:none!important}
+  body.sheet-print .sheet-head{background:#fff!important;color:#000!important;border-bottom:1.5px solid #000;padding:0 0 5px}
+  body.sheet-print .sheet-head h4{font-size:14px}
+  body.sheet-print .sheet-head p{color:#333;font-size:9px}
+  body.sheet-print .sheet-sec{padding:5px 0;break-inside:avoid}
+  body.sheet-print .sheet-sec>h5{font-size:10px;margin-bottom:3px}
+  body.sheet-print .sheet-sec>h5 .n{background:#000;color:#fff;width:14px;height:14px;font-size:8px}
+  body.sheet-print .sheet-meta{font-size:8.5px;gap:3px 10px}
+  body.sheet-print .sheet-tbl{font-size:8px}
+  body.sheet-print .sheet-tbl th,body.sheet-print .sheet-tbl td{padding:2px 3px}
+  body.sheet-print .sheet-docs{font-size:8.5px}
+  body.sheet-print .sheet-sign{font-size:9px;padding:8px 0 0}
 }
+/* 开票信息单（供会计开票 / 核对） */
+#sheetModal .modal-box{max-width:980px}
+#sheetModal .modal-body{padding:0;max-height:82vh}
+.sheet-wrap{font-size:11px;color:#111827;background:#fff}
+.sheet-head{padding:12px 18px;background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff}
+.sheet-head h4{font-size:15px;font-weight:650;letter-spacing:.5px}
+.sheet-head p{font-size:10px;color:#c7d2fe;margin-top:3px}
+.sheet-sec{padding:10px 18px;border-bottom:1px solid var(--border)}
+.sheet-sec:last-child{border-bottom:none}
+.sheet-sec>h5{font-size:11.5px;font-weight:650;color:#1e40af;margin-bottom:6px;display:flex;align-items:center;gap:7px}
+.sheet-sec>h5 .n{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--primary);color:#fff;font-size:9.5px}
+.sheet-sec>h5 small{font-size:9px;color:#9ca3af;font-weight:400}
+.sheet-meta{display:grid;grid-template-columns:repeat(4,1fr);gap:5px 14px;font-size:10.5px}
+.sheet-meta div{display:flex;gap:5px;border-bottom:1px dashed #e5e7eb;padding-bottom:3px;min-width:0}
+.sheet-meta span{color:#6b7280;flex-shrink:0}
+.sheet-meta b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet-tbl{width:100%;border-collapse:collapse;font-size:10px}
+.sheet-tbl th,.sheet-tbl td{border:1px solid #cbd5e1;padding:3px 5px;vertical-align:top}
+.sheet-tbl th{background:#f1f5f9;color:#334155;font-weight:600;white-space:nowrap}
+.sheet-tbl td.r,.sheet-tbl th.r{text-align:right;font-variant-numeric:tabular-nums}
+.sheet-tbl tfoot td{background:#f8fafc;font-weight:650}
+.sheet-tbl .muted{color:#94a3b8}
+.sheet-docs{font-size:10px;color:#374151;margin-bottom:6px;line-height:1.6}
+.sheet-docs b{color:#1d4ed8}
+.sheet-cmp .ok{color:var(--green);font-weight:650}
+.sheet-cmp .bad{color:var(--accent);font-weight:650}
+.sheet-sign{display:flex;gap:26px;padding:8px 18px 14px;font-size:10px;color:#6b7280}
+.sheet-sign span{flex:1;border-bottom:1px solid #9ca3af;padding-bottom:14px}
 </style>
 </head>
 <body>
@@ -933,6 +984,21 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
     <div class="modal-foot">
       <button class="btn" id="flowPrint">🖨 打印此示意图</button>
       <button class="btn pri" id="flowDone">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 开票信息单弹窗：供会计开票 / 核对的打印单据 -->
+<div id="sheetModal" class="modal-mask" style="display:none">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3>🧾 开票信息单 <small>Invoice Sheet · 供会计开票与核对</small></h3>
+      <span class="modal-close" id="sheetClose">×</span>
+    </div>
+    <div class="modal-body"><div class="sheet-wrap" id="sheetContent"></div></div>
+    <div class="modal-foot">
+      <button class="btn" id="sheetPrint">🖨 打印此单据</button>
+      <button class="btn pri" id="sheetDone">关闭</button>
     </div>
   </div>
 </div>
@@ -2230,6 +2296,10 @@ $('#flowClose').onclick=closeFlow;
 $('#flowDone').onclick=closeFlow;
 $('#flowModal').addEventListener('click',e=>{if(e.target===$('#flowModal'))closeFlow()});
 $('#flowPrint').onclick=()=>{document.body.classList.add('flow-print');window.print();setTimeout(()=>document.body.classList.remove('flow-print'),300)};
+$('#sheetClose').onclick=closeSheet;
+$('#sheetDone').onclick=closeSheet;
+$('#sheetPrint').onclick=()=>{document.body.classList.add('sheet-print');window.print();setTimeout(()=>document.body.classList.remove('sheet-print'),300)};
+$('#sheetModal').addEventListener('click',e=>{if(e.target===$('#sheetModal'))closeSheet()});
 
 /* ---- 费用类型管理 ---- */
 let editExpTypes=[];
@@ -2821,6 +2891,147 @@ function cvGroupData(){
     foot:[]
   };
 }
+/* ===== 开票信息单：汇总本运编号的收汇、费用、开票、货款，供会计开票与核对 ===== */
+function buildInvoiceSheetHTML(r){
+  const s=r.info||{},ar=num(s.agentRate),cur=esc(s.currency||'EUR');
+  const nos=payOrderNos(r);
+  const empty=(n,t)=>`<tr><td colspan="${n}" class="muted" style="text-align:center">${t}</td></tr>`;
+  // 一、收汇明细
+  let recAmt=0,recFee=0,recCny=0,recAdj=0,recAgent=0,recNet=0;
+  const recBody=(r.receipts||[]).map(x=>{
+    const amt=num(x.amount),fee=num(x.bankFee),rate=num(x.rate),cny=amt*rate,adj=num(x.adjust),agent=cny*ar/100,net=cny+adj-agent;
+    recAmt+=amt;recFee+=fee;recCny+=cny;recAdj+=adj;recAgent+=agent;recNet+=net;
+    return `<tr><td>${esc(fmtDate(x.date))}</td><td>${esc(x.orderNo||'—')}</td><td class="r">${fmt(amt)}</td><td class="r">${fmt(fee)}</td><td class="r">${fmt(rate)}</td><td class="r">${fmt(cny)}</td><td class="r">${fmt(adj)}</td><td class="r">${fmt(agent)}</td><td class="r">${fmt(net)}</td><td>${esc(x.note||'—')}</td></tr>`;
+  }).join('')||empty(10,'无收汇记录');
+  // 二、费用明细：代理费（按收汇逐笔）+ 其它支出费用
+  const feeAgentRows=(r.receipts||[]).map(x=>{
+    const cny=num(x.amount)*num(x.rate),agent=cny*ar/100;
+    if(!agent)return '';
+    return `<tr><td>${esc(fmtDate(x.date))}</td><td>代理费</td><td>${esc(x.orderNo||'—')}</td><td class="r">${fmt(agent)}</td><td>折人民币 ${fmt(cny)} × 代理费率 ${fmt(ar,2)}%</td></tr>`;
+  }).join('');
+  let expTotal=0;
+  const expRows=(r.expenses||[]).map(x=>{
+    const a=num(x.amount);expTotal+=a;
+    return `<tr><td>${esc(fmtDate(x.date))}</td><td>${esc(x.type||'其它费用')}</td><td>—</td><td class="r">${fmt(a)}</td><td>${esc(x.note||'—')}</td></tr>`;
+  }).join('');
+  const feeTotal=recAgent+expTotal;
+  const feeBody=(feeAgentRows+expRows)||empty(5,'暂无费用');
+  // 三、开票明细
+  let invTotal=0;
+  const invRows=(r.invoices||[]).map(x=>{
+    const sub=num(x.qty)*num(x.price);invTotal+=sub;
+    return `<tr><td>${esc(x.payee||'龙力')}</td><td>${esc(x.orderNo||'—')}</td><td>${esc(x.name||'—')}</td><td class="r">${esc(x.qty||'1')}</td><td class="r">${fmt(num(x.price))}</td><td class="r">${fmt(sub)}</td><td>${esc(x.note||'—')}</td></tr>`;
+  }).join('')||empty(7,'暂无开票明细');
+  const docTotals=payeeInvTotals(r);
+  const docList=Object.keys(docTotals).filter(p=>docTotals[p]>0).map(p=>{
+    const d=invDocFor(r,p)||{},st=invDocStatus(r,p),m=INV_DOC_TEXT[st]||INV_DOC_TEXT.wait;
+    return `<div>${esc(p)}：发票号码 <b>${esc(d.no||'（未登记）')}</b>　开票日期 <b>${esc(d.date?fmtDate(d.date):'（未登记）')}</b>　开票金额 <b>${fmt(docTotals[p])}</b>　<span style="color:${m[1]}">${m[0]}</span></div>`;
+  }).join('')||'<div>暂无发票登记信息</div>';
+  // 四、货款（已付明细）
+  const myYun=normYunNo(s.yunNo);
+  const payList=payflowRows().filter(x=>(myYun&&x.yunNo===myYun)||nos.includes(x.orderNo));
+  let pre=0,prog=0,bal=0;
+  const payRows=payList.map(x=>{
+    if(x.kind==='尾款')bal+=x.amount;else if(x.kind==='进度款')prog+=x.amount;else pre+=x.amount;
+    return `<tr><td>${esc(fmtDate(x.date))}</td><td>${esc(x.kind)}</td><td>${esc(x.orderNo||'—')}</td><td class="r">${fmt(x.amount)}</td><td>${esc(x.note||'—')}</td></tr>`;
+  }).join('')||empty(5,'暂无货款支付记录');
+  const paid=pre+prog+bal,owed=invTotal-paid;
+  // 五、核对：按订单号 + 汇总
+  const invByNo={},paidByNo={};
+  (r.invoices||[]).forEach(x=>{const k=String(x.orderNo||'').trim();if(k)invByNo[k]=(invByNo[k]||0)+num(x.qty)*num(x.price)});
+  payList.forEach(x=>{const k=String(x.orderNo||'').trim();if(k)paidByNo[k]=(paidByNo[k]||0)+x.amount});
+  const cmpNos=[...new Set([...nos,...Object.keys(invByNo),...Object.keys(paidByNo)])];
+  const ordRows=cmpNos.map(k=>{
+    const iv=invByNo[k]||0,pd=paidByNo[k]||0,ow=iv-pd;
+    let st='未开票',color='#6b7280';
+    if(iv<=0.005){if(pd>0.005){st='未开票（已有付款）';color='#b45309'}else{st='未开票'}}
+    else if(ow>0.005){st='待付 '+fmt(ow);color='#dc2626'}
+    else if(ow<-0.005){st='多付 '+fmt(-ow);color='#2563eb'}
+    else{st='已付清';color='#059669'}
+    return `<tr><td>${esc(k||'未指定')}</td><td class="r">${fmt(iv)}</td><td class="r">${fmt(pd)}</td><td class="r">${fmt(ow)}</td><td style="color:${color}">${esc(st)}</td></tr>`;
+  }).join('')||empty(5,'暂无订单数据');
+  const pct=invTotal>0?paid/invTotal*100:0;
+  let conclusion,cls;
+  if(invTotal<=0.005){conclusion='本票尚未开票（发票金额为 0），请先填写开票明细并完成发票登记。';cls='bad'}
+  else if(owed>0.005){conclusion=`已付 ${fmt(paid)} ＋ 待付 ${fmt(owed)} ＝ 发票金额 ${fmt(invTotal)} ✓ 金额相符，尚有 ${fmt(owed)} 待支付。`;cls='ok'}
+  else if(owed<-0.005){conclusion=`已付 ${fmt(paid)} 超出 发票金额 ${fmt(invTotal)} 共 ${fmt(-owed)}，请核对是否重复付款。`;cls='bad'}
+  else{conclusion=`已付 ${fmt(paid)} 与 发票金额 ${fmt(invTotal)} 完全一致，货款已结清。`;cls='ok'}
+  return `
+  <div class="sheet-head">
+    <h4>🧾 开票信息单 / Invoice Sheet</h4>
+    <p>运编号 ${esc(s.yunNo||'—')} · 客户 ${esc(s.customer||'—')} · 制单日期 ${esc(today())}</p>
+  </div>
+  <div class="sheet-sec">
+    <div class="sheet-meta">
+      <div><span>日期</span><b>${esc(fmtDate(s.shipDate))}</b></div>
+      <div><span>运编号</span><b>${esc(s.yunNo||'—')}</b></div>
+      <div><span>客户</span><b>${esc(s.customer||'—')}</b></div>
+      <div><span>订单号</span><b>${esc(nos.join('、')||'—')}</b></div>
+      <div><span>目的港</span><b>${esc(s.port||'—')}</b></div>
+      <div><span>提单号</span><b>${esc(s.blNo||'—')}</b></div>
+      <div><span>币种</span><b>${cur}</b></div>
+      <div><span>代理费率</span><b>${fmt(ar,2)}%</b></div>
+      <div><span>开票状态</span><b>${esc(invStateText(recordInvState(r)))}</b></div>
+      <div><span>货款状态</span><b>${esc(payStatusText({inv:invTotal,pre:pre,bal:bal,paid:paid,owe:owed}).txt)}</b></div>
+    </div>
+  </div>
+  <div class="sheet-sec">
+    <h5><span class="n">1</span> 收汇记录明细 <small>Receipts · 原币合计 ${cur} ${fmt(recAmt)}</small></h5>
+    <table class="sheet-tbl"><thead><tr>
+      <th>收汇日期</th><th>订单号</th><th class="r">收汇金额</th><th class="r">银行手续费</th><th class="r">汇率</th>
+      <th class="r">折人民币</th><th class="r">调整</th><th class="r">代理费</th><th class="r">本笔净额</th><th>备注</th>
+    </tr></thead><tbody>${recBody}</tbody>
+    <tfoot><tr><td colspan="2">合计</td><td class="r">${fmt(recAmt)}</td><td class="r">${fmt(recFee)}</td><td class="r">—</td>
+      <td class="r">${fmt(recCny)}</td><td class="r">${fmt(recAdj)}</td><td class="r">${fmt(recAgent)}</td><td class="r">${fmt(recNet)}</td><td></td></tr></tfoot></table>
+  </div>
+  <div class="sheet-sec">
+    <h5><span class="n">2</span> 费用明细 <small>代理费 ${fmt(recAgent)} ＋ 其它费用 ${fmt(expTotal)} ＝ ${fmt(feeTotal)}</small></h5>
+    <table class="sheet-tbl"><thead><tr>
+      <th>日期</th><th>费用项目</th><th>订单号</th><th class="r">金额(元)</th><th>计算说明 / 备注</th>
+    </tr></thead><tbody>${feeBody}</tbody>
+    <tfoot><tr><td colspan="3">费用合计（代理费＋其它费用）</td><td class="r">${fmt(feeTotal)}</td><td></td></tr></tfoot></table>
+  </div>
+  <div class="sheet-sec">
+    <h5><span class="n">3</span> 开票明细 <small>Invoice · 发票金额合计 ${fmt(invTotal)} 元</small></h5>
+    <div class="sheet-docs">${docList}</div>
+    <table class="sheet-tbl"><thead><tr>
+      <th>开票方</th><th>订单号</th><th>开票品名</th><th class="r">数量</th><th class="r">单价</th><th class="r">金额</th><th>备注</th>
+    </tr></thead><tbody>${invRows}</tbody>
+    <tfoot><tr><td colspan="5">发票金额合计</td><td class="r">${fmt(invTotal)}</td><td></td></tr></tfoot></table>
+  </div>
+  <div class="sheet-sec">
+    <h5><span class="n">4</span> 货款支付明细 <small>预付款 ${fmt(pre)} ＋ 进度款 ${fmt(prog)} ＋ 尾款 ${fmt(bal)} ＝ ${fmt(paid)}</small></h5>
+    <table class="sheet-tbl"><thead><tr>
+      <th>付款日期</th><th>类型</th><th>订单号</th><th class="r">金额(元)</th><th>备注</th>
+    </tr></thead><tbody>${payRows}</tbody>
+    <tfoot><tr><td colspan="3">已付货款合计</td><td class="r">${fmt(paid)}</td><td></td></tr></tfoot></table>
+  </div>
+  <div class="sheet-sec">
+    <h5><span class="n">5</span> 核对汇总 <small>Reconciliation · 按订单号与发票金额比对</small></h5>
+    <table class="sheet-tbl"><thead><tr>
+      <th>订单号</th><th class="r">开票金额</th><th class="r">已付货款</th><th class="r">待付余额</th><th>状态</th>
+    </tr></thead><tbody>${ordRows}</tbody>
+    <tfoot><tr><td>合计</td><td class="r">${fmt(invTotal)}</td><td class="r">${fmt(paid)}</td><td class="r">${fmt(owed)}</td><td>—</td></tr></tfoot></table>
+    <table class="sheet-tbl sheet-cmp" style="margin-top:6px"><tbody>
+      <tr><td>发票金额（价税合计）</td><td class="r">${fmt(invTotal)}</td><td>元</td></tr>
+      <tr><td>已付货款合计（预付款＋进度款＋尾款）</td><td class="r">${fmt(paid)}</td><td>已付比例 ${fmt(pct,1)}%</td></tr>
+      <tr><td>待付余额（发票金额 − 已付货款）</td><td class="r">${fmt(owed)}</td><td>${owed>0.005?'尚需支付':(owed<-0.005?'多付，请核对':'已结清')}</td></tr>
+      <tr><td>核对结论</td><td colspan="2" class="${cls}">${esc(conclusion)}</td></tr>
+    </tbody></table>
+  </div>
+  <div class="sheet-sign"><span>制单人：</span><span>会计核对：</span><span>负责人：</span></div>`;
+}
+function openSheet(recId){
+  const r=state.records.find(x=>x.id===recId);
+  if(!r){toast('档案不存在或已被删除');return}
+  let ch=false;
+  if(syncReceiptsFromLedger(r))ch=true; // 收汇、货款均以流水为准，打印前先对齐
+  if(syncPaymentsFromLedger(r))ch=true;
+  if(ch)scheduleSave();
+  $('#sheetContent').innerHTML=buildInvoiceSheetHTML(r);
+  $('#sheetModal').style.display='flex';
+}
+function closeSheet(){$('#sheetModal').style.display='none'}
 function cvArchiveData(){
   const sums=state.records.map(computeSummary);
   const T=k=>sums.reduce((a,x)=>a+(x[k]||0),0);
@@ -2834,7 +3045,7 @@ function cvArchiveData(){
       cells:['<b class="cv-yun" data-yunid="'+r.id+'" title="点击可修改运编号（不可与其它档案重复）">'+esc(r.info.yunNo||'—')+'</b>',esc(r.info.customer||'—'),fmtDate(r.info.shipDate),
         esc(r.info.port||'—'),esc(r.info.container||'—'),esc(nos||'—'),esc(fp),
         fmt(m.net),fmt(m.inv),fmt(m.rebate),fmt(m.profit),payStatusHTML(m),invStateBadgeHTML(r),
-        '<div class="cv-op"><button data-cvopen="'+r.id+'">查看</button><button class="dl" data-cvdel="'+r.id+'">删</button></div>'],
+        '<div class="cv-op"><button class="ico" data-cvopen="'+r.id+'" title="查看该运编号档案">👁</button><button data-cvsheet="'+r.id+'" title="生成供会计开票 / 核对的打印单据">🧾 开票</button><button class="ico dl" data-cvdel="'+r.id+'" title="删除该运编号档案">🗑</button></div>'],
       vals:{yunNo:r.info.yunNo,customer:r.info.customer,shipDate:r.info.shipDate,net:m.net,inv:m.inv,
         rebate:m.rebate,profit:m.profit,payee:fp,status:st,invState:invStateText(recordInvState(r)),
         search:[r.info.yunNo,r.info.blNo,r.info.customer,r.info.port,nos,r.info.invoiceNo,r.info.customsNo,r.info.sales,r.info.remark,(r.invoiceDocs||[]).map(d=>d.no).join(' ')].join(' ')}
@@ -2844,7 +3055,7 @@ function cvArchiveData(){
     lead:'num',
     head:[{t:'运编号',k:'yunNo'},{t:'客户',k:'customer'},{t:'出货日期',k:'shipDate'},{t:'目的港'},{t:'柜型'},
       {t:'订单号'},{t:'付货款抬头',k:'payee'},{t:'净收汇',k:'net',r:1},{t:'开票总额',k:'inv',r:1},
-      {t:'退税额',k:'rebate',r:1},{t:'盈亏',k:'profit',r:1},{t:'状态'},{t:'开票',k:'invState'},{t:'操作',w:120}],
+      {t:'退税额',k:'rebate',r:1},{t:'盈亏',k:'profit',r:1},{t:'状态'},{t:'开票',k:'invState'},{t:'操作',w:150}],
     rows:rows,
     stats:[
       {l:'档案总数',v:state.records.length},
@@ -3442,6 +3653,8 @@ document.addEventListener('click',e=>{
   if(dd){const p=dd.dataset.leddel.split(':');delLedger(p[0],p[1]);return}
   const yn=e.target.closest('[data-yunid]');
   if(yn&&!yn.querySelector('input')){startYunEdit(yn);return}
+  const sh=e.target.closest('[data-cvsheet]');
+  if(sh){openSheet(sh.dataset.cvsheet);return}
   const op=e.target.closest('[data-cvopen]');
   if(op){state.activeId=op.dataset.cvopen;$('#centerView').style.display='none';renderAll();scheduleSave();return}
   const dl=e.target.closest('[data-cvdel]');
