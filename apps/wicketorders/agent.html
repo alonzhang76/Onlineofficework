@@ -751,41 +751,40 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
         </div>
       </div>
 
-      <!-- 预付款 / 尾款 -->
+      <!-- 货款收付记录：来源「记录中心 → ⑤ 货款流水」，只读返填 -->
       <div class="card">
-        <div class="card-head"><h3>收付款记录 <small>Advance &amp; Balance Payments</small></h3></div>
+        <div class="card-head">
+          <h3>货款收付记录 <small>Advance · Progress · Balance</small></h3>
+          <span class="hinttxt">预付款 / 进度款 / 尾款统一在「记录中心 → ⑤ 货款流水」登记，此处只读返填</span>
+        </div>
         <div class="card-body">
           <div class="owe-box">
             <span class="lbl">💳 应付欠款 <small>Due to Supplier</small></span>
             <span class="formula">
               <span class="v" id="oweInv">0.00</span><span class="op">−</span>
-              预付 <span class="v" id="owePre">0.00</span><span class="op">−</span>
+              预付/进度 <span class="v" id="owePre">0.00</span><span class="op">−</span>
               尾款 <span class="v" id="oweBal">0.00</span>
             </span>
             <span class="equals"><small>=</small><b id="oweTotal">0.00</b></span>
           </div>
           <div class="pay-head-sum" id="payHeadSummary"></div>
-          <div class="two">
-            <div>
-              <div class="mini-title">预付款（可多次） <span>Advance Payments</span></div>
-              <div class="tbl-wrap"><table class="min" style="min-width:0">
-                <thead><tr><th>日期</th><th>订单号</th><th class="r" style="width:88px">金额</th><th>备注</th><th></th></tr></thead>
-                <tbody id="bodyPre"></tbody>
-                <tfoot><tr><td>合计</td><td></td><td class="tfoot-num" id="sumPre">0.00</td><td colspan="2"></td></tr></tfoot>
-              </table></div>
-              <button class="addrow" data-add="prepays">＋ 添加预付款</button>
-            </div>
-            <div>
-              <div class="mini-title">尾款（可多次） <span>Balance Payments</span></div>
-              <div class="tbl-wrap"><table class="min" style="min-width:0">
-                <thead><tr><th>日期</th><th>订单号</th><th class="r" style="width:88px">金额</th><th>备注</th><th></th></tr></thead>
-                <tbody id="bodyBal"></tbody>
-                <tfoot><tr><td>合计</td><td></td><td class="tfoot-num" id="sumBal">0.00</td><td colspan="2"></td></tr></tfoot>
-              </table></div>
-              <button class="addrow" data-add="balances">＋ 添加尾款</button>
-            </div>
-          </div>
-          <div class="note">💡 <b>欠款</b> = 开票总额 − 预付款合计 − 尾款合计，表示尚需支付供应商的金额。每笔货款请从下拉<b>选择订单号</b>（选项实时来自「收汇记录」，与「订单欠款对比」同源），收款抬头由「开票明细」自动推断并汇总到「记录中心 → ⑤ 货款流水」。</div>
+          <div class="tbl-wrap"><table class="min" style="min-width:720px">
+            <thead><tr>
+              <th style="width:105px">日期<small>Date</small></th>
+              <th style="width:90px">类型<small>Kind</small></th>
+              <th>订单号<small>Order No.</small></th>
+              <th>收款抬头<small>Payee</small></th>
+              <th class="r" style="width:105px">金额<small>Amount</small></th>
+              <th>备注<small>Note</small></th>
+            </tr></thead>
+            <tbody id="bodyPay"></tbody>
+            <tfoot><tr>
+              <td colspan="4">合计（预付/进度 <span id="sumPre">0.00</span> ／ 尾款 <span id="sumBal">0.00</span>）</td>
+              <td class="tfoot-num" id="sumPay">0.00</td><td></td>
+            </tr></tfoot>
+          </table></div>
+          <button class="addrow" id="btnAddPay">＋ 登记货款（预付款 / 进度款 / 尾款）</button>
+          <div class="note">💡 付款按业务顺序登记：<b>预付款 →（可多次）进度款 → 开票后一次性尾款</b>。欠款 = 开票总额 −（预付款＋进度款＋尾款）。本表与「收汇记录」同机制，由「记录中心 → ⑤ 货款流水」按订单号只读返填，如需修改请到流水中编辑。</div>
         </div>
       </div>
 
@@ -828,7 +827,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
     <button class="cv-tab" data-tab="notes">⑥ 记事本</button>
   </div>
   <div class="cv-body">
-    <div class="pf-tip" id="cvFlowTip" style="display:none">💡 本流水由各运编号档案中的<b>预付款 / 尾款</b>自动按日期生成，<b>收款抬头由开票明细自动推断</b>。点击任意一行可展开该运编号下<b>各订单号的金额明细</b>。如需修改，请到对应运编号的「收付款记录」中编辑。</div>
+    <div class="pf-tip" id="cvFlowTip" style="display:none">💡 货款在此登记（唯一入口）：付款发生在出运之前，所以<b>预付款</b>可先于运编号档案登记，后续可再登记多笔<b>进度款</b>；<b>尾款</b>在开票之后登记，且每个订单号最多一笔。登记后按订单号<b>只读返填</b>到对应运编号档案的「货款收付记录」（与收汇记录同机制），并参与欠款计算。点击任意一行可展开明细。</div>
     <div class="cv-stats" id="cvStats"></div>
     <div class="cv-toolbar">
       <input id="cvSearch" class="cv-search" placeholder="🔍 搜索">
@@ -994,6 +993,8 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:2
 const _hostWindow=(function(){try{if(window.parent&&window.parent!==window&&window.parent.location.origin===location.origin)return window.parent}catch(e){}return window})();
 const _ls=_hostWindow.localStorage;
 const KEY='invoice_calc_v4';
+/* 货款类型：预付款 → 进度款（均可多次）→ 开票后尾款（每单最多一次） */
+const PAY_KINDS=['预付款','进度款','尾款'];
 const $=s=>document.querySelector(s);
 const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0};
 const fmt=(n,d=2)=>Number(n).toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1048,7 +1049,6 @@ const INFO_FIELDS=[
 function newReceipt(){return {id:uid(),payee:'无锡天梁',orderNo:'',date:today(),amount:'',rate:'',adjust:'',bankFee:''}}
 function newExpense(){return {id:uid(),date:today(),type:EXP_TYPES[0]||'',amount:'',note:''}}
 function newInvoice(){return {id:uid(),payee:'龙力',orderNo:'',name:'烘房用炉架',qty:'1',price:'',note:''}}
-function newPay(){return {id:uid(),date:today(),orderNo:'',amount:'',note:''}}
 function newRecord(name){
   return {
     id:uid(),name:name||'新票 '+today(),createdAt:Date.now(),
@@ -1225,6 +1225,7 @@ function unlinkYunNo(yunNo){
   if(!yunNo)return;
   state.orderLedger.forEach(o=>{if(o.yunNo===yunNo)o.yunNo=''});
   state.receiptLedger.forEach(x=>{if(x.yunNo===yunNo)x.yunNo=''});
+  state.payLedger.forEach(x=>{if(x.yunNo===yunNo)x.yunNo=''});
 }
 /* 运输方式：订单的 transportMethod → 基本信息下拉选项值 */
 function mapTransportMode(v){
@@ -1314,6 +1315,10 @@ function groupShipment(nos){
   r.invoices=invLines.length?invLines:[{...newInvoice(),orderNo:nos.length===1?nos[0]:''}];
   state.orderLedger.forEach(o=>{if(nos.includes(String(o.orderNo||'').trim()))o.yunNo=yunNo});
   picked.forEach(x=>{x.yunNo=yunNo});
+  /* 已登记的货款（预付款 / 进度款）随订单归入本运编号 */
+  state.payLedger.forEach(x=>{
+    if(nos.includes(String(x.orderNo||'').trim())&&!String(x.yunNo||'').trim())x.yunNo=yunNo;
+  });
   state.records.push(r);
   state.activeId=r.id;
   return r;
@@ -1332,7 +1337,7 @@ function load(){
       }
     }catch(e){}
   }
-  return {records:[],activeId:null,orderLedger:[],receiptLedger:[],notes:[],yunRule:defaultYunRule()};
+  return {records:[],activeId:null,orderLedger:[],receiptLedger:[],payLedger:[],notes:[],yunRule:defaultYunRule()};
 }
 function migrate(d){
   const __seenIds=new Set();
@@ -1369,6 +1374,38 @@ function migrate(d){
   if(!Array.isArray(d.receiptLedger))d.receiptLedger=[];
   d.orderLedger.forEach(o=>{if(!o.id)o.id=uid();if(o.yunNo===undefined)o.yunNo='';if(o.currency===undefined)o.currency='EUR'});
   d.receiptLedger.forEach(x=>{if(!x.id)x.id=uid();if(x.yunNo===undefined)x.yunNo='';if(!x.payee)x.payee='无锡天梁'});
+  /* v5：货款台账（预付款 / 进度款 / 尾款）——付款发生在出运前，必须先于运编号档案存在 */
+  if(!Array.isArray(d.payLedger))d.payLedger=[];
+  d.payLedger.forEach(x=>{
+    if(!x.id)x.id=uid();
+    if(x.date===undefined)x.date='';
+    if(x.orderNo===undefined)x.orderNo='';
+    if(x.amount===undefined)x.amount='';
+    if(x.note===undefined)x.note='';
+    if(x.yunNo===undefined)x.yunNo='';
+    if(!PAY_KINDS.includes(x.kind))x.kind=PAY_KINDS[0];
+  });
+  /* 旧数据迁移：各档案里已登记的预付款 / 尾款迁入货款台账，并给原行打上 srcId（只迁未同步过的行，避免重复） */
+  d.records.forEach(r=>{
+    [['prepays','预付款'],['balances','尾款']].forEach(pair=>{
+      const k=pair[0],fallback=pair[1];
+      (r[k]||[]).forEach(x=>{
+        if(x.srcId)return;
+        const no=String(x.orderNo||'').trim(),date=String(x.date||''),amt=num(x.amount);
+        let l=d.payLedger.find(y=>!y.__claimed&&y.kind===(x.kind||fallback)
+          &&String(y.orderNo||'').trim()===no&&String(y.date||'')===date&&Math.abs(num(y.amount)-amt)<0.005);
+        if(!l){
+          l={id:uid(),kind:x.kind||fallback,date:x.date||'',orderNo:x.orderNo||'',amount:x.amount||'',
+            note:x.note||'',yunNo:String((r.info&&r.info.yunNo)||'')};
+          d.payLedger.push(l);
+        }
+        l.__claimed=true;
+        x.srcId=l.id;
+        if(!x.kind)x.kind=l.kind;
+      });
+    });
+  });
+  d.payLedger.forEach(x=>{delete x.__claimed});
   /* 记事本：旧数据无此字段，补空数组并规范化 */
   if(!Array.isArray(d.notes))d.notes=[];
   d.notes.forEach(n=>{if(!n.id)n.id=uid();if(n.pin===undefined)n.pin=false;if(n.color===undefined)n.color='';if(!n.createdAt)n.createdAt=Date.now();if(!n.updatedAt)n.updatedAt=n.createdAt;if(n.title===undefined)n.title='';if(n.content===undefined)n.content=''});
@@ -1449,23 +1486,8 @@ function refreshInvOrderSelects(){
     sel.innerHTML=invOrderOptsHTML(cur);
   });
 }
-/* 预付款 / 尾款的订单号：下拉选项实时取自「收汇记录」，与「订单欠款对比」同源 */
-function payOrderOptsHTML(cur){
-  const list=[...new Set([...(cur?[cur]:[]),...receiptOrderNos()])];
-  return `<option value="" ${!cur?'selected':''}>— 选择订单号 —</option>`+
-    list.map(o=>`<option value="${esc(o)}" ${o===cur?'selected':''}>${esc(o)}</option>`).join('');
-}
-function refreshPayOrderSelects(){
-  const r=active();
-  if(!r)return;
-  document.querySelectorAll('#bodyPre select[data-k=orderNo],#bodyBal select[data-k=orderNo]').forEach(sel=>{
-    const type=sel.dataset.t,i=+sel.dataset.i;
-    const cur=(r[type]&&r[type][i]&&r[type][i].orderNo)||'';
-    sel.innerHTML=payOrderOptsHTML(cur);
-  });
-}
 /* ---------- 货款流水：收款抬头按开票明细自动推断，付款按订单号拆分登记 ---------- */
-/* 该票出现过的全部订单号（收汇 / 开票 / 订单对比 / 付款） */
+/* 该票出现过的全部订单号（收汇 / 开票 / 订单对比 / 货款） */
 function payOrderNos(r){
   return [...new Set([
     ...(r.receipts||[]).map(x=>String(x.orderNo||'').trim()),
@@ -1486,22 +1508,57 @@ function payeeForOrder(r,orderNo){
   const all=[...new Set(invs.map(x=>x.payee).filter(Boolean))];
   return all.length===1?all[0]:'待指定';
 }
-/* 展开明细：本笔付款所属运编号下，各订单号的开票 / 收汇 / 已付货款金额 */
-function payDetailHTML(r,pay){
-  const invs=r.invoices||[],recs=r.receipts||[],pays=[...(r.prepays||[]),...(r.balances||[])];
-  const nos=payOrderNos(r),cur=String(pay.orderNo||'').trim();
+/* 全局抬头推断：跨所有运编号档案的开票明细（付款可能早于出运，此时档案还不存在） */
+function payeeByOrderNo(orderNo){
+  const no=String(orderNo||'').trim();
+  if(no){
+    const hit=new Set();
+    state.records.forEach(r=>(r.invoices||[]).forEach(x=>{
+      if(String(x.orderNo||'').trim()===no&&x.payee)hit.add(x.payee);
+    }));
+    if(hit.size===1)return [...hit][0];
+    if(hit.size>1)return '待指定';
+  }
+  const all=new Set();
+  state.records.forEach(r=>(r.invoices||[]).forEach(x=>{if(x.payee)all.add(x.payee)}));
+  return all.size===1?[...all][0]:'待指定';
+}
+/* 货款所属运编号：按订单号实时查档案；尚未出运时回退流水自身记录的值 */
+function payYunNo(x){
+  const no=String((x&&x.orderNo)||'').trim();
+  let byNo='';
+  if(no)state.records.forEach(r=>{
+    const y=normYunNo(r.info&&r.info.yunNo);if(!y)return;
+    if((r.orders||[]).some(e=>String(e.orderNo||'').trim()===no)
+      ||(r.invoices||[]).some(e=>String(e.orderNo||'').trim()===no)
+      ||(r.receipts||[]).some(e=>String(e.orderNo||'').trim()===no))byNo=byNo||y;
+  });
+  return byNo||normYunNo(x&&x.yunNo);
+}
+/* 订单当前所属档案（按订单号在 orders / invoices / receipts 中出现判断） */
+function recForOrderNo(no){
+  no=String(no||'').trim();if(!no)return null;
+  return state.records.find(r=>(r.orders||[]).some(x=>String(x.orderNo||'').trim()===no)
+    ||(r.invoices||[]).some(x=>String(x.orderNo||'').trim()===no)
+    ||(r.receipts||[]).some(x=>String(x.orderNo||'').trim()===no))||null;
+}
+/* 展开明细：本笔货款所属运编号下，各订单号的开票 / 收汇 / 已付货款金额（全局口径） */
+function payDetailHTML(pay){
+  const cur=String(pay.orderNo||'').trim();
+  const rec=recForOrderNo(cur)||state.records.find(r=>normYunNo(r.info&&r.info.yunNo)===payYunNo(pay))||null;
+  const nos=rec?payOrderNos(rec):(cur?[cur]:[]);
   const invByNo={},nameByNo={},payeeByNo={},recvByNo={},paidByNo={};
-  invs.forEach(x=>{
+  state.records.forEach(r=>(r.invoices||[]).forEach(x=>{
     const k=String(x.orderNo||'').trim();if(!k)return;
     invByNo[k]=(invByNo[k]||0)+num(x.qty)*num(x.price);
     (nameByNo[k]=nameByNo[k]||[]).push(x.name||'品名');
     (payeeByNo[k]=payeeByNo[k]||[]).push(x.payee||'龙力');
-  });
-  recs.forEach(x=>{const k=String(x.orderNo||'').trim();if(k)recvByNo[k]=(recvByNo[k]||0)+num(x.amount)});
-  pays.forEach(x=>{const k=String(x.orderNo||'').trim();if(k)paidByNo[k]=(paidByNo[k]||0)+num(x.amount)});
+  }));
+  (state.receiptLedger||[]).forEach(x=>{const k=String(x.orderNo||'').trim();if(k)recvByNo[k]=(recvByNo[k]||0)+num(x.amount)});
+  (state.payLedger||[]).forEach(x=>{const k=String(x.orderNo||'').trim();if(k)paidByNo[k]=(paidByNo[k]||0)+num(x.amount)});
   const uniq=a=>[...new Set(a.filter(Boolean))].join('、')||'—';
-  const invTotal=invs.reduce((a,x)=>a+num(x.qty)*num(x.price),0);
-  const paidTotal=pays.reduce((a,x)=>a+num(x.amount),0);
+  const invTotal=rec?(rec.invoices||[]).reduce((a,x)=>a+num(x.qty)*num(x.price),0):(invByNo[cur]||0);
+  const paidTotal=nos.length?nos.reduce((a,k)=>a+(paidByNo[k]||0),0):num(pay.amount);
   const list=nos.length?nos:(cur?[cur]:[]);
   const rows=list.map(k=>{
     const iv=invByNo[k]||0,pd=paidByNo[k]||0;
@@ -1517,7 +1574,7 @@ function payDetailHTML(r,pay){
     </tr>`;
   }).join('');
   return `<div class="pf-bar">
-      <span>本笔货款 <b>${fmt(num(pay.amount))}</b>（${esc(payeeForOrder(r,pay.orderNo))}）</span>
+      <span>本笔货款 <b>${fmt(num(pay.amount))}</b>（${esc(payeeByOrderNo(pay.orderNo))}）</span>
       <span>该运编号累计已付 <b>${fmt(paidTotal)}</b></span>
       <span>开票总额 <b>${fmt(invTotal)}</b></span>
       <span>尚欠 <b>${fmt(invTotal-paidTotal)}</b></span>
@@ -1529,23 +1586,21 @@ function payDetailHTML(r,pay){
     </tr></thead><tbody>${rows||'<tr><td colspan="8" style="text-align:center;color:#94a3b8">该运编号暂无订单号，请先在收汇记录 / 开票明细中填写</td></tr>'}</tbody>
     <tfoot><tr><td colspan="3">合计</td><td class="r">${fmt(invTotal)}</td><td class="r">—</td><td class="r">${fmt(paidTotal)}</td><td class="r">${fmt(num(pay.amount))}</td><td class="r">${fmt(invTotal-paidTotal)}</td></tr></tfoot></table>`;
 }
-/* 全部运编号档案的预付款 / 尾款 -> 按日期升序的逐笔流水 */
+/* 货款流水（唯一数据源 state.payLedger）：按日期升序逐笔一行 */
 function payflowRows(){
   const out=[];
-  state.records.forEach(r=>{
-    ['prepays','balances'].forEach((k,ti)=>{
-      (r[k]||[]).forEach((x,i)=>{
-        const amt=num(x.amount);
-        if(!amt&&!String(x.note||'').trim())return;
-        out.push({
-          recordId:r.id,kind:k,kindName:ti===0?'预付款':'尾款',
-          date:String(x.date||'').trim(),orderNo:String(x.orderNo||'').trim(),
-          amount:amt,note:String(x.note||'').trim(),payee:payeeForOrder(r,x.orderNo),
-          yunNo:String((r.info&&r.info.yunNo)||'').trim(),
-          customer:String((r.info&&r.info.customer)||'').trim(),
-          key:r.id+'__'+k+'__'+i,pay:x,rec:r,sortIdx:i,kindIdx:ti
-        });
-      });
+  (state.payLedger||[]).forEach((x,i)=>{
+    const amt=num(x.amount),note=String(x.note||'').trim();
+    if(!amt&&!note)return;
+    const no=String(x.orderNo||'').trim();
+    const o=state.orderLedger.find(y=>String(y.orderNo||'').trim()===no)||{};
+    const kind=PAY_KINDS.includes(x.kind)?x.kind:PAY_KINDS[0];
+    out.push({
+      id:x.id,key:'pay__'+x.id,
+      date:String(x.date||'').trim(),orderNo:no,kind:kind,kindName:kind,
+      amount:amt,note:note,payee:payeeByOrderNo(no),
+      yunNo:payYunNo(x),customer:String(o.customer||'').trim(),
+      pay:x,sortIdx:i,kindIdx:PAY_KINDS.indexOf(kind)
     });
   });
   out.sort((a,b)=>{
@@ -1701,9 +1756,61 @@ function syncReceiptsFromLedger(r){
   if(r.receipts.length!==before)changed=true;
   return changed;
 }
+/* 档案的「货款收付记录」以「⑤ 货款流水」为准：按订单号把流水带进来，只读返填（与收汇同一机制）。
+   预付款 / 进度款 带入 prepays，尾款 带入 balances；流水里删除/改归属时同步移除。 */
+function syncPaymentsFromLedger(r){
+  if(!r)return false;
+  if(!Array.isArray(r.prepays))r.prepays=[];
+  if(!Array.isArray(r.balances))r.balances=[];
+  const nos=new Set();
+  const addNo=v=>{const k=String(v||'').trim();if(k)nos.add(k)};
+  (r.orders||[]).forEach(o=>addNo(o.orderNo));
+  (r.invoices||[]).forEach(x=>addNo(x.orderNo));
+  (r.receipts||[]).forEach(x=>addNo(x.orderNo));
+  addNo(r.info&&r.info.orderNo);
+  const myYun=normYunNo(r.info&&r.info.yunNo);
+  let changed=false;
+  const used={prepays:new Set(),balances:new Set()};
+  (state.payLedger||[]).forEach(l=>{
+    const k=String(l.orderNo||'').trim();
+    const ly=normYunNo(l.yunNo);
+    if(ly){if(myYun&&ly!==myYun)return}
+    else if(!nos.has(k))return;
+    const box=l.kind==='尾款'?'balances':'prepays';
+    const arr=r[box];
+    let e=arr.find(x=>x.srcId===l.id);
+    if(!e){
+      // 兼容旧数据：同订单号+日期+金额视为同一条，直接认领
+      e=arr.find(x=>!x.srcId&&String(x.orderNo||'').trim()===k
+        &&String(x.date||'')===String(l.date||'')&&Math.abs(num(x.amount)-num(l.amount))<0.005);
+      if(e){e.srcId=l.id;changed=true}
+    }
+    if(!e){
+      e={id:uid(),srcId:l.id,date:l.date,orderNo:l.orderNo,amount:l.amount,note:l.note||'',kind:l.kind};
+      arr.push(e);changed=true;
+    }else{
+      ['date','orderNo','amount','note','kind'].forEach(key=>{
+        if(String(e[key]??'')!==String(l[key]??'')){e[key]=l[key];changed=true}
+      });
+    }
+    used[box].add(e.id);
+  });
+  ['prepays','balances'].forEach(k=>{
+    const before=r[k].length;
+    r[k]=r[k].filter(x=>!x.srcId||used[k].has(x.id));
+    if(r[k].length!==before)changed=true;
+  });
+  return changed;
+}
+/* 全部档案同步（档案里的货款只是台账的只读镜像，保持全量一致） */
+function syncAllPayments(){
+  let changed=false;
+  state.records.forEach(r=>{if(syncPaymentsFromLedger(r))changed=true});
+  return changed;
+}
 function renderRows(){
   const r=active();
-  if(!r){['#bodyRec','#bodyOrder','#bodyExp','#bodyInv','#bodyInvDoc','#bodyPre','#bodyBal'].forEach(id=>{const el=$(id);if(el)el.innerHTML='';});return;}
+  if(!r){['#bodyRec','#bodyOrder','#bodyExp','#bodyInv','#bodyInvDoc','#bodyPay'].forEach(id=>{const el=$(id);if(el)el.innerHTML='';});return;}
   $('#bodyRec').innerHTML=r.receipts.map((x,i)=>{
     const ro=!!x.srcId; // 来自「收汇流水」的同步行：除调整金额外只读
     const rd=(v,title)=>'<span'+(title?' title="'+esc(title)+'"':'')+'>'+esc(v||'—')+'</span>';
@@ -1770,16 +1877,26 @@ function renderRows(){
   }).join(''):'<tr><td colspan="7" style="text-align:center;color:#9ca3af">暂无开票明细，无需发票登记</td></tr>';
 
   // 付款订单号：下拉选择，选项实时来自「收汇记录」（与订单欠款对比 / 开票明细同源）
-  const payRows=(arr,type)=>arr.map((x,i)=>`
-    <tr>
-      <td><input type="date" data-t="${type}" data-i="${i}" data-k="date" value="${esc(x.date)}"></td>
-      <td><select class="pay-order-sel" data-t="${type}" data-i="${i}" data-k="orderNo" title="订单号选项实时来自收汇记录；收款抬头：${esc(payeeForOrder(r,x.orderNo))}">${payOrderOptsHTML(x.orderNo||'')}</select></td>
-      <td class="r"><input class="num" type="number" step="any" data-t="${type}" data-i="${i}" data-k="amount" value="${esc(x.amount)}"></td>
-      <td><input data-t="${type}" data-i="${i}" data-k="note" value="${esc(x.note)}"></td>
-      <td class="rowdel" data-del-row="${type}" data-i="${i}">×</td>
-    </tr>`).join('');
-  $('#bodyPre').innerHTML=payRows(r.prepays,'prepays');
-  $('#bodyBal').innerHTML=payRows(r.balances,'balances');
+  // 货款收付记录：来源「⑤ 货款流水」，按订单号只读返填
+  const payList=[];
+  (r.prepays||[]).forEach(x=>payList.push({x:x,kind:x.kind||'预付款'}));
+  (r.balances||[]).forEach(x=>payList.push({x:x,kind:'尾款'}));
+  payList.sort((a,b)=>{
+    const c=String(a.x.date||'9999').localeCompare(String(b.x.date||'9999'));
+    if(c)return c;
+    return PAY_KINDS.indexOf(a.kind)-PAY_KINDS.indexOf(b.kind);
+  });
+  $('#bodyPay').innerHTML=payList.length?payList.map(it=>{
+    const x=it.x;
+    return `<tr class="row-src">
+      <td><span>${esc(fmtDate(x.date))}</span></td>
+      <td><span>${esc(it.kind)}</span></td>
+      <td><span><b>${esc(x.orderNo||'—')}</b></span></td>
+      <td><span>${esc(payeeForOrder(r,x.orderNo))}</span></td>
+      <td class="r"><span>${fmt(num(x.amount))}</span></td>
+      <td><span>${esc(x.note||'—')}</span></td>
+    </tr>`;
+  }).join(''):'<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:10px">还没有货款记录。预付款 / 进度款 / 尾款请在「记录中心 → ⑤ 货款流水」登记，此处自动返填</td></tr>';
 }
 
 function calc(){
@@ -1861,6 +1978,7 @@ function calc(){
   const owe=invTotal-preTotal-balTotal;
   const setT2=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=fmt(v)};
   setT2('oweInv',invTotal);setT2('owePre',preTotal);setT2('oweBal',balTotal);setT2('oweTotal',owe);
+  setT2('sumPay',preTotal+balTotal);
   // 货款收款抬头汇总：按开票明细自动推断，逐笔按订单号归集
   const phs={};
   ['prepays','balances'].forEach(k=>(r[k]||[]).forEach(x=>{
@@ -1931,7 +2049,10 @@ let autoTotalCache=0,autoTotalOk=false;
 
 function renderAll(){
   const act0=active();
-  if(act0&&syncReceiptsFromLedger(act0))scheduleSave();
+  let __ch=false;
+  if(act0&&syncReceiptsFromLedger(act0))__ch=true;
+  if(syncAllPayments())__ch=true;
+  if(__ch)scheduleSave();
   const hasRecord=!!active();
   $('#dash').style.display=hasRecord?'':'none';
   document.querySelectorAll('.content > .card').forEach((el,i)=>{el.style.display=(!hasRecord&&i>0)?'none':''});
@@ -1954,7 +2075,7 @@ document.addEventListener('input',e=>{
     const arr=r[t.dataset.t],i=+t.dataset.i;
     if(arr&&arr[i])arr[i][t.dataset.k]=t.value;
     /* 收汇记录的订单号一改动：订单欠款对比自动增行、开票明细与付款订单号下拉同步 */
-    if(t.dataset.t==='receipts'&&t.dataset.k==='orderNo'){renderOrders();refreshInvOrderSelects();refreshPayOrderSelects()}
+    if(t.dataset.t==='receipts'&&t.dataset.k==='orderNo'){renderOrders();refreshInvOrderSelects()}
     calc();scheduleSave();
   }
 });
@@ -1971,7 +2092,7 @@ document.addEventListener('change',e=>{
   if(r&&t.dataset.info&&t.tagName==='SELECT'){r.info[t.dataset.info]=t.value;calc();scheduleSave()}
   if(r&&t.dataset.t&&t.tagName==='SELECT'){r[t.dataset.t][+t.dataset.i][t.dataset.k]=t.value;calc();scheduleSave()}
   /* 收汇订单号经 datalist 选值只触发 change 时也能同步三处下拉 */
-  if(r&&t.dataset.t==='receipts'&&t.dataset.k==='orderNo'){renderOrders();refreshInvOrderSelects();refreshPayOrderSelects();calc();scheduleSave()}
+  if(r&&t.dataset.t==='receipts'&&t.dataset.k==='orderNo'){renderOrders();refreshInvOrderSelects();calc();scheduleSave()}
   if(['autoMode','splitMode'].includes(t.id))calc();
 });
 ['autoMode','targetProfitVal','targetRateVal','splitMode'].forEach(id=>{
@@ -2212,10 +2333,9 @@ document.addEventListener('click',e=>{
   if(add){
     const k=add.dataset.add,r=active();
     if(!r){toast('请先从「组包出运」生成运编号档案');return}
-    const item=k==='receipts'?newReceipt():k==='expenses'?newExpense():k==='invoices'?newInvoice():newPay();
-    /* 新增开票明细 / 货款时，若该票只有一个订单号则自动带入 */
+    const item=k==='receipts'?newReceipt():k==='expenses'?newExpense():newInvoice();
+    /* 新增开票明细时，若该票只有一个订单号则自动带入 */
     if(k==='invoices'){const nos=receiptOrderNos();if(nos.length===1)item.orderNo=nos[0]}
-    if(k==='prepays'||k==='balances'){const nos=receiptOrderNos();if(nos.length===1)item.orderNo=nos[0]}
     r[k].push(item);renderRows();calc();scheduleSave();return
   }
   const dr=e.target.closest('[data-del-row]');
@@ -2270,7 +2390,7 @@ $('#btnCsv').onclick=()=>{
   r.invoices.forEach(x=>{const sub=num(x.qty)*num(x.price);inv+=sub;lines.push([x.payee||'龙力',x.orderNo||'',x.name,x.qty,x.price,fmt(sub),x.note])});
   lines.push(['总计','','','','',fmt(inv),'']);lines.push([]);
   lines.push(['类型','日期','订单号','收款抬头(自动推断)','金额','备注']);
-  [['预付款',r.prepays],['尾款',r.balances]].forEach(([t,arr])=>arr.forEach(x=>lines.push([t,x.date,x.orderNo||'',payeeForOrder(r,x.orderNo),x.amount,x.note])));
+  [['预付款',r.prepays],['尾款',r.balances]].forEach(([t,arr])=>arr.forEach(x=>lines.push([x.kind||t,x.date,x.orderNo||'',payeeForOrder(r,x.orderNo),x.amount,x.note])));
   lines.push([]);
   const netTotal=net-exp;
   const untaxed=inv/(1+num(s.vatRate)/100),rebate=(s.rebateBase==='net'?untaxed:inv)*num(s.rebateRate)/100;
@@ -2366,8 +2486,16 @@ function computeSummary(r){
   const untaxed=inv/(1+vat/100);
   const rebate=(s.rebateBase==='net'?untaxed:inv)*rr/100;
   const profit=net+rebate-inv;
-  const pre=r.prepays.reduce((a,x)=>a+num(x.amount),0);
-  const bal=r.balances.reduce((a,x)=>a+num(x.amount),0);
+  // 已付货款：以「⑤ 货款流水」为准，按订单号归集到本档案
+  const ownedNos=new Set();
+  ['orders','invoices','receipts'].forEach(k=>(r[k]||[]).forEach(x=>{
+    const t=String(x.orderNo||'').trim();if(t)ownedNos.add(t);
+  }));
+  let pre=0,bal=0;
+  (state.payLedger||[]).forEach(x=>{
+    if(!ownedNos.has(String(x.orderNo||'').trim()))return;
+    if(x.kind==='尾款')bal+=num(x.amount);else pre+=num(x.amount);
+  });
   const paid=pre+bal;
   return {net,inv,rebate,profit,owe:inv-paid,pre,bal,paid,untaxed,
     recNet,recCny,recAmt,agent,bank,adj,exp,recCount,
@@ -2405,6 +2533,13 @@ const LEDGER_FIELDS={
     {k:'adjust',l:'调整金额',type:'number'},
     {k:'payee',l:'收款抬头',type:'select',opts:['无锡天梁']},
     {k:'note',l:'备注',full:true}
+  ],
+  payments:[
+    {k:'date',l:'付款日期',type:'date'},
+    {k:'orderNo',l:'订单号',type:'text',list:'ledgerOrderNos',ph:'输入或点选，下拉显示客户/金额/已收/欠款'},
+    {k:'kind',l:'款项类型（尾款需先开票，每单仅一次）',type:'select',opts:PAY_KINDS},
+    {k:'amount',l:'付款金额',type:'number'},
+    {k:'note',l:'备注',full:true}
   ]
 };
 const CV_STATUS_OPTS={
@@ -2412,7 +2547,7 @@ const CV_STATUS_OPTS={
   receipts:[['','全部状态'],['未核销','未核销'],['已核销','已核销']],
   group:[['','全部']],
   archive:[['','全部状态'],['待收汇','待收汇'],['部分收汇','部分收汇'],['已收齐','已收齐'],['已完成','已完成']],
-  payflow:[['','全部类型'],['预付款','预付款'],['尾款','尾款']]
+  payflow:[['','全部类型'],['预付款','预付款'],['进度款','进度款'],['尾款','尾款']]
 };
 const CV_SEARCH_PH={
   orders:'🔍 搜索 客户/订单号/规格/备注/运编号',
@@ -2435,24 +2570,28 @@ function factoryPayees(r){
   var ks=Object.keys(set);
   return ks.length?ks.join('、'):'—';
 }
-/* 运编号「付给龙力/普利美货款」状态：按开票总额与已付货款（预付款+尾款）判断；未开票显示预付款金额 */
+/* 运编号「付给龙力/普利美货款」状态：尾款付完即已付清；未开票显示预付款进度 */
 function payStatusText(m){
   if(m.inv<=0.005){
     if(m.pre>0.005)return {txt:'预付款 '+fmt(m.pre),color:'#b45309'};
+    if(m.bal>0.005)return {txt:'尾款 '+fmt(m.bal),color:'#b45309'};
     return {txt:'未开票',color:'#6b7280'};
   }
+  if(m.bal>0.005)return {txt:'已付清',color:'#059669'};
   if(m.owe>0.005)return {txt:'欠款 '+fmt(m.owe),color:'#dc2626'};
   if(m.paid-m.inv>0.005)return {txt:'多付 '+fmt(m.paid-m.inv),color:'#2563eb'};
   return {txt:'已付清',color:'#059669'};
 }
 function payStatusHTML(m){var s=payStatusText(m);return '<span class="badge" style="background:'+s.color+'1a;color:'+s.color+'">'+esc(s.txt)+'</span>';}
-/* 订单「付给工厂货款」聚合：跨所有运编号档案按订单号汇总开票与预付款/尾款 */
+/* 订单「付给工厂货款」聚合：开票来自档案，已付来自「⑤ 货款流水」（预付款/进度款 vs 尾款） */
 function orderPayAgg(no){
   no=String(no||'').trim();var inv=0,pre=0,bal=0;
   state.records.forEach(function(r){
     (r.invoices||[]).forEach(function(x){if(String(x.orderNo||'').trim()===no)inv+=num(x.qty)*num(x.price)});
-    (r.prepays||[]).forEach(function(x){if(String(x.orderNo||'').trim()===no)pre+=num(x.amount)});
-    (r.balances||[]).forEach(function(x){if(String(x.orderNo||'').trim()===no)bal+=num(x.amount)});
+  });
+  (state.payLedger||[]).forEach(function(x){
+    if(String(x.orderNo||'').trim()!==no)return;
+    if(x.kind==='尾款')bal+=num(x.amount);else pre+=num(x.amount);
   });
   return {inv:inv,pre:pre,bal:bal,paid:pre+bal,owe:inv-pre-bal};
 }
@@ -2755,6 +2894,7 @@ function renameYunNo(recId,val){
   rec.info.yunNo=newNo;
   state.orderLedger.forEach(o=>{if(normYunNo(o.yunNo)===oldNo)o.yunNo=newNo});
   state.receiptLedger.forEach(x=>{if(normYunNo(x.yunNo)===oldNo)x.yunNo=newNo});
+  state.payLedger.forEach(x=>{if(normYunNo(x.yunNo)===oldNo)x.yunNo=newNo});
   renderCenter();renderAll();scheduleSave();
   toast('运编号已改为 '+newNo+'，各标签页已同步');
   return true;
@@ -2778,27 +2918,39 @@ function startYunEdit(el){
   inp.addEventListener('blur',()=>finish(true));
   inp.focus();inp.select();
 }
-/* ⑤ 货款流水：由各运编号档案的预付款 / 尾款自动派生，逐笔一行、可展开订单号明细 */
+/* ⑤ 货款流水：货款唯一登记入口（预付款 / 进度款可多笔，尾款开票后每单最多一笔），
+   逐笔一行、可展开订单号明细；登记后按订单号只读返填到运编号档案 */
 function cvPayflowData(){
   const list=payflowRows();
-  let total=0,ll=0,plm=0,unk=0;
+  let total=0,pre=0,prog=0,bal=0,unk=0;
   const yuns=new Set();
   list.forEach(x=>{
     total+=x.amount;
-    if(x.payee==='龙力')ll+=x.amount;
-    else if(x.payee==='普利美')plm+=x.amount;
-    else unk+=x.amount;
+    if(x.kind==='尾款')bal+=x.amount;
+    else if(x.kind==='进度款')prog+=x.amount;
+    else pre+=x.amount;
+    if(x.payee==='待指定')unk+=x.amount;
     if(x.yunNo)yuns.add(x.yunNo);
   });
+  let clearCnt=0,waitCnt=0;
+  state.orderLedger.forEach(o=>{
+    const no=String(o.orderNo||'').trim();if(!no)return;
+    const agg=orderPayAgg(no);
+    if(agg.bal>0.005||(agg.inv>0.005&&agg.paid>=agg.inv-0.005))clearCnt++;
+    else if(orderInvState(no)==='done')waitCnt++;
+  });
   const rows=list.map(x=>({
-    raw:x,key:x.key,
+    raw:{date:x.date,yunNo:x.yunNo,customer:x.customer,kindName:x.kindName,orderNo:x.orderNo,
+      payee:x.payee,amount:x.amount,note:x.note},
+    key:x.key,
     cells:[
       '<span class="pf-caret">▸</span>'+fmtDate(x.date),
       esc(x.yunNo||'—'),esc(x.customer||'—'),
-      cvBadge(x.kindName,x.kindName==='预付款'?'':'done'),
-      '<b>'+esc(x.orderNo||'—')+'</b>',esc(x.payee),fmt(x.amount),cvNote(x.note)
+      cvBadge(x.kindName,x.kind==='尾款'?'done':(x.kind==='进度款'?'wait':'')),
+      '<b>'+esc(x.orderNo||'—')+'</b>',esc(x.payee),fmt(x.amount),cvNote(x.note),
+      cvOps('payments',x.id)
     ],
-    detailHTML:payDetailHTML(x.rec,x.pay),
+    detailHTML:payDetailHTML(x.pay),
     vals:{date:x.date,yunNo:x.yunNo,customer:x.customer,orderNo:x.orderNo,payee:x.payee,
       amount:x.amount,status:x.kindName,
       search:[x.date,x.yunNo,x.customer,x.orderNo,x.payee,x.kindName,x.note].join(' ')}
@@ -2806,12 +2958,15 @@ function cvPayflowData(){
   return {
     lead:'num',
     head:[{t:'付款日期',k:'date'},{t:'运编号',k:'yunNo'},{t:'客户',k:'customer'},{t:'类型'},
-      {t:'订单号',k:'orderNo'},{t:'收款抬头',k:'payee'},{t:'付款金额',k:'amount',r:1},{t:'备注'}],
+      {t:'订单号',k:'orderNo'},{t:'收款抬头',k:'payee'},{t:'付款金额',k:'amount',r:1},{t:'备注'},{t:'操作',w:100}],
     rows:rows,
     stats:[{l:'货款流水笔数',v:list.length},{l:'付款总额',v:fmt(total)},
-      {l:'付龙力',v:fmt(ll),color:'#1d4ed8'},{l:'付普利美',v:fmt(plm),color:'#b45309'},
-      {l:'涉及运编号',v:yuns.size},{l:'抬头待指定',v:fmt(unk),color:unk>0?'var(--accent)':''}],
-    foot:['合计','','','','','',fmt(total),'']
+      {l:'预付款合计',v:fmt(pre)},{l:'进度款合计',v:fmt(prog),color:'#b45309'},
+      {l:'尾款合计',v:fmt(bal),color:'#059669'},{l:'涉及运编号',v:yuns.size},
+      {l:'已付清订单',v:clearCnt,color:'var(--green)'},
+      {l:'待付尾款订单',v:waitCnt,color:waitCnt?'var(--accent)':''},
+      {l:'抬头待指定',v:fmt(unk),color:unk>0?'var(--accent)':''}],
+    foot:['合计','','','','','',fmt(total),'','']
   };
 }
 function cvData(){
@@ -3056,6 +3211,7 @@ document.addEventListener('click',e=>{
   else if(rr){remitToReceipt(rr.dataset.remitrun)}
 });
 function renderCenter(){
+  if(syncAllPayments())scheduleSave();
   document.querySelectorAll('#cvTabs .cv-tab').forEach(b=>b.classList.toggle('cur',b.dataset.tab===cv.tab));
   $('#cvSearch').placeholder=CV_SEARCH_PH[cv.tab]||'🔍 搜索';
   const isFlow=cv.tab==='payflow';
@@ -3075,13 +3231,13 @@ function renderCenter(){
     :cv.tab==='receipts'?[['','全部抬头'],['无锡天梁','无锡天梁']]:[['','全部']];
   pe.innerHTML=peOpts.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('');
   pe.value=cv.payee;pe.style.display=(cv.tab==='archive'||cv.tab==='receipts'||isFlow)?'':'none';
-  // 只有收汇流水可手工新增；订单来自订单管理，运编号档案只能由组包出运生成
+  // 收汇与货款可手工新增；订单来自订单管理，运编号档案只能由组包出运生成
   $('#cvBtnImport').style.display=(cv.tab==='orders'||cv.tab==='receipts')?'':'none';
-  $('#cvBtnNew').style.display=cv.tab==='receipts'?'':'none';
+  $('#cvBtnNew').style.display=(cv.tab==='receipts'||cv.tab==='payflow')?'':'none';
   $('#cvBtnRemit').style.display='none';
   $('#cvBtnExportXlsx').style.display=isGroup?'none':'';
   $('#cvBtnExportCsv').style.display=isGroup?'none':'';
-  $('#cvBtnNew').textContent='＋ 新增收汇';
+  $('#cvBtnNew').textContent=cv.tab==='payflow'?'＋ 新增货款':'＋ 新增收汇';
   $('#cvBtnGroup').style.display=isGroup?'':'none';
   const rows=cvFilteredRows();
   const total=rows.length,pages=Math.max(1,Math.ceil(total/cv.size));
@@ -3122,6 +3278,7 @@ function renderCenter(){
 }
 function openCenter(){renderCenter();$('#centerView').style.display='flex'}
 $('#btnOpenCenter').onclick=openCenter;
+$('#btnAddPay').onclick=()=>openLedgerForm('payments',null);
 $('#btnCloseCenter').onclick=()=>{$('#centerView').style.display='none';renderAll()};
 $('#cvTabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab)});
 $('#cvHead').addEventListener('click',e=>{
@@ -3150,13 +3307,17 @@ $('#cvBody').addEventListener('change',e=>{
 });
 /* 台账新增 / 编辑弹窗 */
 let lmCtx=null;
+function ledgerArr(kind){
+  return kind==='orders'?state.orderLedger:kind==='payments'?state.payLedger:state.receiptLedger;
+}
+function newLedgerPayment(){return {id:uid(),date:today(),orderNo:'',kind:PAY_KINDS[0],amount:'',note:'',yunNo:''}}
 function openLedgerForm(kind,id){
   const isNew=!id;
-  const arr=kind==='orders'?state.orderLedger:state.receiptLedger;
-  const obj=isNew?(kind==='orders'?newLedgerOrder():newLedgerReceipt()):arr.find(x=>x.id===id);
+  const arr=ledgerArr(kind);
+  const obj=isNew?(kind==='orders'?newLedgerOrder():kind==='payments'?newLedgerPayment():newLedgerReceipt()):arr.find(x=>x.id===id);
   if(!obj)return;
   lmCtx={kind:kind,id:id,obj:isNew?obj:null};
-  $('#lmTitle').textContent=(isNew?'新增':'编辑')+(kind==='orders'?'订单':'收汇');
+  $('#lmTitle').textContent=(isNew?'新增':'编辑')+(kind==='orders'?'订单':kind==='payments'?'货款':'收汇');
   let dl=$('#ledgerOrderNos');
   if(!dl){dl=document.createElement('datalist');dl.id='ledgerOrderNos';document.body.appendChild(dl)}
   dl.innerHTML=ledgerOrderNoOptions();
@@ -3196,16 +3357,31 @@ $('#lmCancel').onclick=closeLedgerForm;
 // $('#ledgerModal').addEventListener('click',e=>{if(e.target===$('#ledgerModal'))closeLedgerForm()});
 $('#lmSave').onclick=()=>{
   if(!lmCtx)return;
-  const kind=lmCtx.kind,arr=kind==='orders'?state.orderLedger:state.receiptLedger;
+  const kind=lmCtx.kind,arr=ledgerArr(kind);
   const obj=lmCtx.obj||arr.find(x=>x.id===lmCtx.id);
   if(!obj)return;
+  const prevNo=String(obj.orderNo||'').trim();
   $('#lmFields').querySelectorAll('[data-lmk]').forEach(el=>{obj[el.dataset.lmk]=el.value});
   if(!String(obj.orderNo||'').trim()){toast(kind==='orders'?'订单号不能为空':'请填写订单号');return}
+  if(kind==='payments'){
+    const no=String(obj.orderNo||'').trim();
+    if(!(num(obj.amount)>0)){toast('请填写付款金额');return}
+    if(!PAY_KINDS.includes(obj.kind))obj.kind=PAY_KINDS[0];
+    if(obj.kind==='尾款'){
+      if(orderInvState(no)!=='done'){toast('尾款需在该订单开票后支付：请先完成开票，或改登记为预付款 / 进度款');return}
+      const dup=state.payLedger.some(x=>x.id!==obj.id&&x.kind==='尾款'&&String(x.orderNo||'').trim()===no);
+      if(dup){toast('该订单已登记过尾款，开票后尾款只能付一次');return}
+    }
+    if(no!==prevNo)obj.yunNo=''; // 订单号改了，按新订单重新归属运编号
+  }
   if(lmCtx.obj)arr.push(obj);
-  closeLedgerForm();renderCenter();scheduleSave();toast('已保存');
+  closeLedgerForm();
+  if(kind==='payments'){syncAllPayments();renderAll();}
+  renderCenter();scheduleSave();toast('已保存');
 };
 $('#cvBtnNew').onclick=()=>{
   if(cv.tab==='receipts')openLedgerForm('receipts',null);
+  else if(cv.tab==='payflow')openLedgerForm('payments',null);
   else if(cv.tab==='notes')openNoteForm(null);
 };
 $('#cvBtnGroup').onclick=()=>{
@@ -3224,12 +3400,13 @@ $('#cvBtnGroup').onclick=()=>{
   renderAll();save();toast('已生成 '+no+'，已切换到开票核算');
 };
 function delLedger(kind,id){
-  const arr=kind==='orders'?state.orderLedger:state.receiptLedger;
+  const arr=ledgerArr(kind);
   const obj=arr.find(x=>x.id===id);if(!obj)return;
-  if(obj.yunNo){toast(kind==='orders'?'该订单已出运，请先「解除」绑定':'该收汇已核销，请先删除对应运编号档案');return}
+  if(kind!=='payments'&&obj.yunNo){toast(kind==='orders'?'该订单已出运，请先「解除」绑定':'该收汇已核销，请先删除对应运编号档案');return}
   if(!confirm('确定删除这条记录？'))return;
   arr.splice(arr.indexOf(obj),1);
-  cv.selected.delete(String(obj.orderNo||'').trim());
+  if(kind!=='payments')cv.selected.delete(String(obj.orderNo||'').trim());
+  if(kind==='payments'){syncAllPayments();renderAll();}
   renderCenter();scheduleSave();toast('已删除');
 }
 function unlinkOrder(id){
@@ -3344,7 +3521,7 @@ function parseCSVRows(text){
   return rows.filter(r=>r.some(x=>String(x||'').trim()!==''));
 }
 function importRows(rows){
-  if(cv.tab==='payflow'){toast('货款流水由付款记录自动生成，请在运编号档案的「收付款记录」中编辑');return}
+  if(cv.tab==='payflow'){toast('货款请在「＋ 新增货款」中逐笔登记');return}
   if(cv.tab==='archive'){toast('运编号档案只能通过「组包出运 → 生成运编号并开票核算」生成');return}
   if(cv.tab!=='orders'&&cv.tab!=='receipts'){toast('当前标签页不支持导入');return}
   if(!rows||rows.length<2){toast('文件无有效数据行');return}
