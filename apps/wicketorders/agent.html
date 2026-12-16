@@ -124,6 +124,7 @@ textarea{resize:vertical;min-height:42px}
 .head-tools .inline-rate input,.head-tools .inline-rate select{border-color:#fcd34d;background:#fff}
 .info-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px 14px}
 .info-grid .f[class*=span]{grid-column:span 1}
+.info-grid .f.wide{grid-column:span 2}
 .pairbox{display:flex;gap:8px;align-items:flex-start}
 .pf{display:flex;flex-direction:column;gap:2px;min-width:0}
 .pf label{font-size:10px;color:var(--muted);display:flex;justify-content:space-between}
@@ -1104,8 +1105,10 @@ const PAYEES=['无锡天梁'];                   // 收汇抬头
 const INV_PAYEES=['龙力','普利美'];           // 开票抬头
 const INFO_FIELDS=[
   {k:'yunNo',l:'运编号',en:'Shipping No.',cls:'span2'},
-  {k:'shipDate',l:'出货日期',en:'Ship Date',cls:'span2',type:'date'},
   {k:'customer',l:'客户',en:'Customer',cls:'span2'},
+  {k:'shipDate',l:'出货日期',en:'Ship Date',cls:'span2',type:'date'},
+  {k:'eta',l:'ETA 到达日期',en:'ETA',cls:'span2',type:'date'},
+  {k:'shipName',l:'船名航次 / 航班号',en:'Vessel / Flight',cls:'span2'},
   {k:'pair',l:'目的港 / 运输方式',cls:'span2',type:'pair',fields:[
     {k:'port',l:'目的港',en:'Port',type:'text'},
     {k:'transportMode',l:'运输方式',en:'Transport',type:'select',options:['','海运 Sea','空运 Air','铁路 Rail','快递 Express','其它']}
@@ -1117,6 +1120,11 @@ const INFO_FIELDS=[
     {k:'containerNo',l:'集装箱号',en:'Container No.',type:'text',flex:'2'},
     {k:'containerCount',l:'柜数',en:'Qty',type:'text',readonly:true,flex:'0.7',title:'根据集装箱号自动计算'}
   ]},
+  {k:'shipData',l:'出运数据',cls:'wide',type:'pair',fields:[
+    {k:'packages',l:'件数',en:'Pkgs',type:'text'},
+    {k:'weight',l:'重量 KGS',en:'Weight',type:'text'},
+    {k:'volume',l:'体积 CBM',en:'Volume',type:'text'}
+  ]},
 ];
 
 function newReceipt(){return {id:uid(),payee:'无锡天梁',orderNo:'',date:today(),amount:'',rate:'',adjust:'',bankFee:''}}
@@ -1125,7 +1133,7 @@ function newInvoice(){return {id:uid(),payee:'龙力',orderNo:'',name:'烘房用
 function newRecord(name){
   return {
     id:uid(),name:name||'新票 '+today(),createdAt:Date.now(),
-    info:{yunNo:'',blNo:'',orderNo:'',customer:'',port:'',transportMode:'',shipDate:today(),container:'',containerNo:'',containerCount:'',currency:'EUR',invoiceNo:'',customsNo:'',status:'待收汇',sales:'李胜男',remark:'',vatRate:'13',rebateRate:'13',rebateBase:'net',agentRate:'0.8'},
+    info:{yunNo:'',blNo:'',orderNo:'',customer:'',port:'',transportMode:'',shipDate:today(),eta:'',shipName:'',packages:'',weight:'',volume:'',container:'',containerNo:'',containerCount:'',currency:'EUR',invoiceNo:'',customsNo:'',status:'待收汇',sales:'李胜男',remark:'',vatRate:'13',rebateRate:'13',rebateBase:'net',agentRate:'0.8'},
     receipts:[newReceipt()],orders:[],expenses:[],invoices:[newInvoice()],invoiceDocs:[],prepays:[],balances:[]
   };
 }
@@ -1624,6 +1632,8 @@ function syncBusinessData(){
         rec.info.customer=String(cust||'');
         rec.info.shipDate=toDateInput(x.exportDate)||today();
         rec.info.blNo=String(x.billNo||'');
+        rec.info.shipName=String(x.shipName||'');
+        rec.info.eta=toDateInput(x.arrivalDate);
         rec.info.containerNo=String(x.containerNo||x.containerSeal||'');
         rec.info.remark=String(x.remark||'');
         rec.info.orderNo='';
@@ -1663,6 +1673,8 @@ function syncBusinessData(){
       if(!cur||(fromExport&&custKey(cur)===custKey(fromExport)))rec.info.customer=cust;
     }
     setIf('blNo',String(x.billNo||''));
+    setIf('shipName',String(x.shipName||''));
+    setIf('eta',toDateInput(x.arrivalDate));
     setIf('containerNo',String(x.containerNo||x.containerSeal||''));
     setIf('transportMode',mapTransportMode(o.transportMethod));
     setIf('remark',String(x.remark||''));
