@@ -581,6 +581,7 @@ tr:hover { background: rgba(37,99,235,0.04); }
             <button class="btn btn-success" onclick="generateShipmentDetail()" style="padding:6px 14px; font-size:13px;">生成出货明细</button>
             <button class="btn btn-secondary" onclick="exportShipmentExcel()" data-i18n="shipment.export" style="padding:6px 14px; font-size:13px;">导出EXCEL</button>
             <button class="btn" onclick="uploadAllToCloud()" title="上传云端（保存本机全部数据，换机/手机可见）" style="padding:6px 14px; font-size:13px; background:#7c3aed; color:#fff;">☁ 上传云端</button>
+            <button class="btn" onclick="pullAllFromCloud()" title="从云端拉取最新数据（清缓存/换电脑后用）" style="padding:6px 14px; font-size:13px; background:#0ea5e9; color:#fff;">⬇ 从云端刷新</button>
           </div>
         </div>
       </div>
@@ -5529,6 +5530,64 @@ function toggleEuAgentImg() {
 }
 
 // ==================== Init ====================
+// 页面顶层的 shipments/companies/records 等只在脚本加载时读一次 localStorage。
+// 云端数据往往晚于脚本到达（首次打开、清缓存后），此时表格会停留在旧/空数据上，
+// 因此这里提供统一的"重新读取本地缓存 + 重绘"，供云端事件与手动拉取复用。
+function reloadPageDataFromStorage() {
+  try {
+    companies = JSON.parse(localStorage.getItem('cdg_companies') || '[]');
+    records = JSON.parse(localStorage.getItem('cdg_records') || '[]');
+    details = JSON.parse(localStorage.getItem('cdg_details') || '[]');
+    products = JSON.parse(localStorage.getItem('cdg_products') || '[]');
+    shipments = JSON.parse(localStorage.getItem('cdg_shipments') || '[]');
+    if (typeof migrateShipmentData === 'function') migrateShipmentData();
+  } catch (e) {
+    console.warn('[报关文件系统] 重载本地数据失败:', e);
+  }
+}
+
+function refreshPageData() {
+  reloadPageDataFromStorage();
+  try { refreshSelects(); } catch (e) {}
+  try { renderDashboard(); } catch (e) {}
+  try { renderShipments(shipmentPage || 1); } catch (e) {}
+  try { renderRecords(); } catch (e) {}
+}
+
+// 云端数据到达/更新后自动重绘（解决"清缓存后只有一条/空表"）
+window.addEventListener('cloud-data-updated', function (ev) {
+  try {
+    var keys = (ev && ev.detail && ev.detail.keys) || [];
+    var touchesUs = !keys.length || keys.some(function (k) { return String(k).indexOf('cdg_') === 0; });
+    if (touchesUs) refreshPageData();
+  } catch (e) {}
+});
+
+// 从云端拉取（强制以云端为准）：清缓存、换电脑、确认云端数据没同步下来时使用
+async function pullAllFromCloud() {
+  if (!window.CloudbaseSync || typeof window.CloudbaseSync.forcePullAll !== 'function') {
+    alert('同步层未就绪，请刷新页面后重试');
+    return;
+  }
+  if (!confirm('将从云端下载最新数据，并覆盖本机未上传的修改。\n确定继续吗？')) return;
+  const btn = event && event.target ? event.target : null;
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ 拉取中...'; }
+  try {
+    await window.CloudbaseSync.ensureClient();
+    const r = await window.CloudbaseSync.forcePullAll();
+    if (r && r.ok) {
+      refreshPageData();
+      alert('✅ 已从云端拉取 ' + ((r.items && r.items.length) || 0) + ' 类数据（共 ' + (r.total || 0) + ' 条）。');
+    } else {
+      alert('⚠️ 拉取未完成：' + ((r && r.msg) || '未知错误'));
+    }
+  } catch (e) {
+    alert('拉取失败：' + (e && e.message ? e.message : e));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '⬇ 从云端刷新'; }
+  }
+}
+
 // 手动上传本机全部数据到云端（同步层为手动保存模式，编辑只写本地）
 async function uploadAllToCloud() {
   if (!window.CloudbaseSync || typeof window.CloudbaseSync.pushAll !== 'function') {
