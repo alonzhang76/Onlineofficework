@@ -630,7 +630,13 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
 
       <!-- 基本信息 -->
       <div class="card">
-        <div class="card-head"><h3>基本信息 <small>Shipment Information</small></h3></div>
+        <div class="card-head">
+          <h3>基本信息 <small>Shipment Information</small></h3>
+          <div class="head-tools">
+            <button class="btn" id="btnDeliveryNotice" title="按当前运编号档案生成出运通知，可继续编辑、保存和打印">📦 出运通知</button>
+            <button class="btn" id="btnCustomsDocs" title="把当前档案的订单转换为出货计划并自动选中，进入报关单证编辑；HS CODE、包装、重量等可在打开页补充">🛃 报关单证</button>
+          </div>
+        </div>
         <div class="card-body"><div class="info-grid" id="infoGrid"></div></div>
       </div>
 
@@ -3124,9 +3130,10 @@ const CV_SEARCH_PH={
   notes:'🔍 搜索 标题/内容/订单号/客户'
 };
 const CV_EXPORT_HEAD={
-  orders:['客户','订单号','日期','订单数量','规格','单价','包装单价','订单金额','币种','交货日期','交易条款','运输方式','付款方式','备注','出运状态','运编号'],
-  receipts:['收汇日期','订单号','收汇金额','币种','银行手续费','汇率','调整金额','收款抬头','备注','核销状态','运编号'],
-  payflow:['付款日期','运编号','客户','类型','订单号','收款抬头(自动推断)','付款金额','备注']
+  orders:['客户','订单号','日期','数量','规格','单价','包装单价','订单金额','币种','交货日期','交易条款','运输方式','付款方式','已收汇','欠款','状态','运编号','备注'],
+  receipts:['收汇日期','订单号','客户','金额','币种','汇率','调整','银行费','折人民币','收款抬头','状态','运编号','备注'],
+  group:['客户','订单号','日期','数量','规格','单价','包装单价','订单金额','币种','交货日期','已收汇','欠款','收汇笔数'],
+  payflow:['付款日期','运编号','客户','类型','订单号','收款抬头','付款金额','备注']
 };
 function cvBadge(t,cls){return '<span class="badge '+(cls||'')+'">'+esc(t)+'</span>'}
 /* 运编号付货款抬头（龙力/普利美）：取开票与预付款/尾款明细的抬头合集 */
@@ -3529,6 +3536,67 @@ function buildInvoiceSheetHTML(r){
   </div>
   <div class="sheet-sign"><span>制单人：</span><span>会计核对：</span><span>负责人：</span></div>`;
 }
+/* ===== 单证入口：直接复用成熟的出运通知 / 报关单证页面，由当前运编号档案自动带入 =====
+   不再依赖旧「出口管理」标签页；订单产品明细仍取订单管理，箱贴仍取订单标签数据。 */
+function docRecord(recId){
+  const r=state.records.find(x=>x.id===recId);
+  if(!r){toast('档案不存在或已被删除');return null}
+  return r;
+}
+function openDeliveryNotice(recId){
+  const r=docRecord(recId);if(!r)return;
+  const s=r.info||{},nos=[...recOrderSet(r)];
+  if(!nos.length){toast('当前档案还没有订单号，请先关联订单');return}
+  const exportRecord={
+    id:'IC_'+r.id,shippingNo:s.yunNo||'',customer:s.customer||'',exportDate:toDateInput(s.shipDate)||'',
+    transportMethod:s.transportMode||'',shipName:s.shipName||'',containerNo:s.containerNo||'',
+    containerType:s.container||'',billNo:s.blNo||'',pod:s.port||'',remark:s.remark||''
+  };
+  const norm=v=>String(v||'').trim().toUpperCase();
+  const orderLabels=readParentRecords('orderLabelsData').filter(label=>{
+    const lp=norm(label.po);
+    return nos.some(no=>{
+      const o=norm(no);if(!lp||!o)return false;
+      return lp===o||(lp.length>o.length&&lp.indexOf(o)===0&&!/^\d/.test(lp.slice(o.length)));
+    });
+  });
+  const data={selectedExportRecords:[exportRecord],orderNo:nos.join(','),orderLabelRecords:orderLabels};
+  const encoded=btoa(encodeURIComponent(JSON.stringify(data)));
+  const w=window.open('delivery_notice.html?data='+encoded,'_blank');
+  if(!w)toast('浏览器拦截了新窗口，请允许弹出');
+}
+function openCustomsDocs(recId){
+  const r=docRecord(recId);if(!r)return;
+  const s=r.info||{},nos=[...recOrderSet(r)];
+  if(!nos.length){toast('当前档案还没有订单号，请先关联订单');return}
+  const orderRecords=readParentRecords('orderRecords');
+  const shipments=readParentRecords('cdg_shipments').filter(x=>String(x.invoiceCalcArchiveId||'')!==String(r.id));
+  const ids=[];
+  nos.forEach((no,idx)=>{
+    let lines=orderRecords.filter(o=>String(o.orderNo||'').trim()===no);
+    if(!lines.length)lines=state.orderLedger.filter(o=>String(o.orderNo||'').trim()===no);
+    const first=lines[0]||{};
+    const products=(lines.length?lines:[{}]).map(o=>({
+      productName:o.productName||'',drawingNo:o.drawingNo||'',spec:o.spec||'',
+      qty:o.quantity||o.qty||'',unitPrice:o.unitPrice||'',amount:o.amount||'',
+      crateSize:'',crateQty:'',qtyPerCrate:'',nw:'',gw:'',volume:''
+    }));
+    const id='IC_'+r.id+'_'+idx;
+    ids.push(id);
+    shipments.push({
+      id:id,date:today(),planDate:toDateInput(s.shipDate)||'',containerType:s.container||'',
+      customer:s.customer||first.customer||'',orderNo:no,currency:s.currency||first.currency||'',
+      packing:first.packing||'',remarks:s.remark||first.remark||'',products:products,
+      invoiceCalcArchiveId:r.id
+    });
+  });
+  try{
+    _ls.setItem('cdg_shipments',JSON.stringify(shipments));
+    _ls.setItem('cdg_invoicecalc_autoselect',JSON.stringify({ids:ids,at:Date.now()}));
+  }catch(e){toast('出货计划写入失败，请先在浏览器释放存储空间');return}
+  const w=window.open('customs-doc-generator.html?from=invoiceCalc','_blank');
+  if(!w)toast('浏览器拦截了新窗口，请允许弹出');
+}
 function openSheet(recId){
   const r=state.records.find(x=>x.id===recId);
   if(!r){toast('档案不存在或已被删除');return}
@@ -3540,6 +3608,8 @@ function openSheet(recId){
   $('#sheetModal').style.display='flex';
 }
 function closeSheet(){$('#sheetModal').style.display='none'}
+$('#btnDeliveryNotice').onclick=()=>{const r=active();if(r)openDeliveryNotice(r.id);else toast('请先生成或选择运编号档案')};
+$('#btnCustomsDocs').onclick=()=>{const r=active();if(r)openCustomsDocs(r.id);else toast('请先生成或选择运编号档案')};
 function cvArchiveData(){
   const sums=state.records.map(computeSummary);
   const T=k=>sums.reduce((a,x)=>a+(x[k]||0),0);
@@ -3553,7 +3623,7 @@ function cvArchiveData(){
       cells:['<b class="cv-yun" data-yunid="'+r.id+'" title="点击可修改运编号（不可与其它档案重复）">'+esc(r.info.yunNo||'—')+'</b>',esc(r.info.customer||'—'),fmtDate(r.info.shipDate),
         esc(r.info.port||'—'),esc(r.info.container||'—'),esc(nos||'—'),esc(fp),
         fmt(m.net),fmt(m.inv),fmt(m.rebate),fmt(m.profit),payStatusHTML(m),invStateBadgeHTML(r),
-        '<div class="cv-op"><button class="ico" data-cvopen="'+r.id+'" title="查看该运编号档案">👁</button><button data-cvsheet="'+r.id+'" title="生成供会计开票 / 核对的打印单据">🧾 开票</button><button class="ico dl" data-cvdel="'+r.id+'" title="删除该运编号档案">🗑</button></div>'],
+        '<div class="cv-op"><button class="ico" data-cvopen="'+r.id+'" title="查看该运编号档案">👁</button><button data-cvsheet="'+r.id+'" title="生成供会计开票 / 核对的打印单据">🧾 开票</button><button class="ico" data-cvdelivery="'+r.id+'" title="按本档案生成出运通知">📦</button><button class="ico" data-cvcustoms="'+r.id+'" title="按本档案生成报关单证（自动带订单与出货计划）">🛃</button><button class="ico dl" data-cvdel="'+r.id+'" title="删除该运编号档案">🗑</button></div>'],
       vals:{yunNo:r.info.yunNo,customer:r.info.customer,shipDate:r.info.shipDate,net:m.net,inv:m.inv,
         rebate:m.rebate,profit:m.profit,payee:fp,status:st,invState:invStateText(recordInvState(r)),
         payState:payStateCode(m),invStateCode:recordInvState(r),
@@ -3564,7 +3634,7 @@ function cvArchiveData(){
     lead:'num',
     head:[{t:'运编号',k:'yunNo'},{t:'客户',k:'customer'},{t:'出货日期',k:'shipDate'},{t:'目的港'},{t:'柜型'},
       {t:'订单号'},{t:'付货款抬头',k:'payee'},{t:'净收汇',k:'net',r:1},{t:'开票总额',k:'inv',r:1},
-      {t:'退税额',k:'rebate',r:1},{t:'盈亏',k:'profit',r:1},{t:'货款状态'},{t:'开票',k:'invState'},{t:'操作',w:150}],
+      {t:'退税额',k:'rebate',r:1},{t:'盈亏',k:'profit',r:1},{t:'货款状态'},{t:'开票',k:'invState'},{t:'操作',w:210}],
     rows:rows,
     stats:[
       {l:'档案总数',v:state.records.length},
@@ -4178,6 +4248,10 @@ document.addEventListener('click',e=>{
   if(yn&&!yn.querySelector('input')){startYunEdit(yn);return}
   const sh=e.target.closest('[data-cvsheet]');
   if(sh){openSheet(sh.dataset.cvsheet);return}
+  const dn=e.target.closest('[data-cvdelivery]');
+  if(dn){openDeliveryNotice(dn.dataset.cvdelivery);return}
+  const cd=e.target.closest('[data-cvcustoms]');
+  if(cd){openCustomsDocs(cd.dataset.cvcustoms);return}
   const op=e.target.closest('[data-cvopen]');
   if(op){state.activeId=op.dataset.cvopen;$('#centerView').style.display='none';renderAll();scheduleSave();return}
   const dl=e.target.closest('[data-cvdel]');
@@ -4190,54 +4264,171 @@ document.addEventListener('click',e=>{
     renderAll();renderCenter();scheduleSave();toast('已删除');return}
 });
 
-/* 导出记录中心：Excel(SpreadsheetML) / CSV */
-const CV_HEADERS=['运编号','客户','目的港','出货日期','柜型','订单号','状态','开票','收款抬头','净收汇','开票总额','退税额','盈亏'];
-function cvRows(){
-  if(cv.tab==='group')return [];
-  const list=cvFilteredRows();
-  if(cv.tab==='orders'){
-    const out=[CV_EXPORT_HEAD.orders.slice()];
-    list.forEach(row=>{const o=row.raw;out.push([o.customer,o.orderNo,o.orderDate,o.qty,o.spec,o.unitPrice,o.packPrice,o.amount,o.currency,o.deliveryDate,o.tradeTerms,o.transportMethod,o.paymentMethod,o.note,o.yunNo?'已出运':'待出运',o.yunNo])});
-    return out;
-  }
-  if(cv.tab==='receipts'){
-    const out=[CV_EXPORT_HEAD.receipts.slice()];
-    list.forEach(row=>{const x=row.raw,yn=receiptYunNo(x);out.push([x.date,x.orderNo,x.amount,x.currency||'',x.bankFee,x.rate,x.adjust,x.payee,x.note,yn?'已核销':'未核销',yn])});
-    return out;
-  }
-  if(cv.tab==='payflow'){
-    const out=[CV_EXPORT_HEAD.payflow.slice()];
-    list.forEach(row=>{const x=row.raw;out.push([x.date,x.yunNo,x.customer,x.kindName,x.orderNo,x.payee,+x.amount.toFixed(2),x.note])});
-    return out;
-  }
-  const out=[CV_HEADERS.slice()];
-  list.forEach(row=>{
-    const r=row.raw,s=r.info,m=computeSummary(r);
-    out.push([s.yunNo||'',s.customer||'',s.port||'',s.shipDate||'',s.container||'',s.orderNo||'',s.status||'',invStateText(recordInvState(r)),m.payee,
-      +m.net.toFixed(2),+m.inv.toFixed(2),+m.rebate.toFixed(2),+m.profit.toFixed(2)]);
+/* 导出记录中心：真实 XLSX / CSV，数据顺序与当前筛选、排序保持一致 */
+const CV_TAB_NAMES={orders:'订单台账',receipts:'收汇流水',group:'组包出运',archive:'运编号档案',payflow:'货款流水'};
+let xlsxLibPromise=null;
+/* 导出与导入共用组件：优先加载同目录本地文件，失败后才尝试 CDN */
+function ensureXlsxLib(){
+  if(window.XLSX)return Promise.resolve(window.XLSX);
+  if(xlsxLibPromise)return xlsxLibPromise;
+  const load=src=>new Promise((resolve,reject)=>{
+    const sc=document.createElement('script');
+    sc.src=src;sc.async=true;
+    sc.onload=()=>window.XLSX?resolve(window.XLSX):reject(new Error('Excel 组件未初始化'));
+    sc.onerror=()=>{sc.remove();reject(new Error('Excel 组件加载失败'))};
+    document.head.appendChild(sc);
+  });
+  xlsxLibPromise=load('xlsx.full.min.js')
+    .catch(()=>load('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'))
+    .then(lib=>{if(!lib)throw new Error('Excel 组件不可用');return lib})
+    .catch(err=>{xlsxLibPromise=null;throw err});
+  return xlsxLibPromise;
+}
+/* 纯数字写成数值单元格；多值单价等不能安全转换的内容保留原文 */
+function cvExportNumber(v){
+  if(typeof v==='number')return isFinite(v)?v:'';
+  const raw=String(v??'').trim();if(!raw)return '';
+  const n=Number(raw.replace(/,/g,''));
+  return isFinite(n)?n:raw;
+}
+function cvExportDate(v){return v===undefined||v===null||v===''?'':fmtDate(v)}
+/* 合计直接基于本次导出的数值行汇总，筛选后合计也与文件内容一致 */
+function cvExportTotal(head,rows,labels,blankWhenEmpty){
+  const out=Array(head.length).fill('');out[0]='合计';
+  labels.forEach(label=>{
+    const idx=head.indexOf(label);if(idx<0)return;
+    let sum=0,has=false;
+    rows.forEach(row=>{const v=row[idx];if(typeof v==='number'&&isFinite(v)){sum+=v;has=true}});
+    out[idx]=!has&&(blankWhenEmpty||[]).includes(label)?'':Number(sum.toFixed(6));
   });
   return out;
 }
-function xmlEsc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
-$('#cvBtnExportXlsx').onclick=()=>{
-  const rows=cvRows();
-  let xml='<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n';
-  xml+='<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">';
-  xml+='<Worksheet ss:Name="记录"><Table>';
-  rows.forEach(row=>{
-    xml+='<Row>';
-    row.forEach(c=>{xml+=`<Cell><Data ss:Type="${typeof c==='number'?'Number':'String'}">${xmlEsc(c)}</Data></Cell>`});
-    xml+='</Row>';
+/* 中英文混排按宽字符估算列宽，并限制在 8–42 个字符之间 */
+function cvExportSheet(aoa,lib){
+  const X=lib||window.XLSX,ws=X.utils.aoa_to_sheet(aoa),widths=[];
+  aoa.forEach(row=>row.forEach((v,i)=>{
+    let w=0;for(const ch of String(v??''))w+=ch.charCodeAt(0)>255?2:1;
+    widths[i]=Math.max(widths[i]||0,Math.min(42,Math.max(8,w+2)));
+  }));
+  ws['!cols']=widths.map(wch=>({wch}));
+  ws['!freeze']={xSplit:0,ySplit:1,topLeftCell:'A2',activePane:'bottomLeft',state:'frozen'};
+  return ws;
+}
+const CV_ARCHIVE_HEAD=['运编号','客户','出货日期','目的港','柜型','订单号','付货款抬头','净收汇','开票总额','退税额','盈亏','货款状态','开票状态',
+  '收汇原币','收汇折人民币','代理费','银行手续费','调整金额','支出费用','不含税金额','已付货款','应付欠款','船名航次/航班号','ETA','提单号','报关单号','集装箱号','件数','重量KGS','体积CBM','业务员','代理费率%','增值税率%','退税率%','备注'];
+const CV_ARCHIVE_SUMS=['净收汇','开票总额','退税额','盈亏','收汇原币','收汇折人民币','代理费','银行手续费','调整金额','支出费用','不含税金额','已付货款','应付欠款','件数','重量KGS','体积CBM'];
+function cvArchiveSummaryData(list){
+  const rows=list.map(row=>{
+    const r=row.raw,s=r.info||{},m=computeSummary(r);
+    return [s.yunNo||'',s.customer||'',cvExportDate(s.shipDate),s.port||'',s.container||'',[...recOrderSet(r)].join('、'),factoryPayees(r),
+      m.net,m.inv,m.rebate,m.profit,payStatusText(m).txt,invStateText(recordInvState(r)),m.recAmt,m.recCny,m.agent,m.bank,m.adj,m.exp,m.untaxed,m.paid,m.owe,
+      s.shipName||'',cvExportDate(s.eta),s.blNo||'',s.customsNo||'',s.containerNo||'',cvExportNumber(s.packages),cvExportNumber(s.weight),cvExportNumber(s.volume),
+      s.sales||'',cvExportNumber(s.agentRate),cvExportNumber(s.vatRate),cvExportNumber(s.rebateRate),s.remark||''];
   });
-  xml+='</Table></Worksheet></Workbook>';
-  download(new Blob(['\ufeff'+xml],{type:'application/vnd.ms-excel;charset=utf-8'}),'记录中心_'+today()+'.xls');
-  toast('已导出 '+rows.length+' 行');
+  return {name:'档案汇总',head:CV_ARCHIVE_HEAD.slice(),rows,total:cvExportTotal(CV_ARCHIVE_HEAD,rows,CV_ARCHIVE_SUMS,['件数','重量KGS','体积CBM']),count:rows.length};
+}
+/* 通用列表与运编号档案 CSV 共用此处，避免两种格式的字段口径不一致 */
+function cvListExportData(tab){
+  const list=cvFilteredRows();
+  if(tab==='archive')return cvArchiveSummaryData(list);
+  let head,rows,sums;
+  if(tab==='orders'){
+    head=CV_EXPORT_HEAD.orders.slice();
+    rows=list.map(row=>{const o=row.raw,v=row.vals;return [o.customer||'',o.orderNo||'',cvExportDate(o.orderDate),cvExportNumber(o.qty),o.spec||'',
+      cvExportNumber(o.unitPrice),cvExportNumber(o.packPrice),v.amount,o.currency||'EUR',cvExportDate(o.deliveryDate),o.tradeTerms||'',o.transportMethod||'',o.paymentMethod||'',
+      v.recv,v.due,v.status||'',o.yunNo||'',o.note||'']});
+    sums=['订单金额','已收汇','欠款'];
+  }else if(tab==='receipts'){
+    head=CV_EXPORT_HEAD.receipts.slice();
+    rows=list.map(row=>{
+      const x=row.raw,v=row.vals,o=state.orderLedger.find(y=>String(y.orderNo||'').trim()===String(x.orderNo||'').trim())||{};
+      return [cvExportDate(x.date),x.orderNo||'',o.customer||'',v.amount,x.currency||o.currency||'',cvExportNumber(x.rate),cvExportNumber(x.adjust),cvExportNumber(x.bankFee),
+        v.cny,x.payee||'无锡天梁',v.status||'',v.yunNo||'',x.note||''];
+    });
+    sums=['金额','折人民币'];
+  }else if(tab==='group'){
+    head=CV_EXPORT_HEAD.group.slice();
+    rows=list.map(row=>{
+      const o=row.raw,v=row.vals,no=String(o.orderNo||'').trim();
+      const count=no?state.receiptLedger.filter(x=>String(x.orderNo||'').trim()===no).length:0;
+      return [o.customer||'',no,cvExportDate(o.orderDate),cvExportNumber(o.qty),o.spec||'',cvExportNumber(o.unitPrice),cvExportNumber(o.packPrice),v.amount,
+        o.currency||'EUR',cvExportDate(o.deliveryDate),v.recv,v.due,count];
+    });
+    sums=['订单金额','已收汇','欠款'];
+  }else if(tab==='payflow'){
+    head=CV_EXPORT_HEAD.payflow.slice();
+    rows=list.map(row=>{const x=row.raw;return [cvExportDate(x.date),x.yunNo||'',x.customer||'',x.kindName||'',x.orderNo||'',x.payee||'',cvExportNumber(x.amount),x.note||'']});
+    sums=['付款金额'];
+  }else throw new Error('当前标签页不支持导出');
+  return {name:CV_TAB_NAMES[tab],head,rows,total:cvExportTotal(head,rows,sums),count:rows.length};
+}
+function cvArchiveDetail(name,head,rows,sums){return {name,head,rows,total:cvExportTotal(head,rows,sums)}}
+/* 档案工作簿的所有明细都只展开当前筛选出的档案，空明细仍保留表头与合计行 */
+function cvArchiveWorkbookData(){
+  const list=cvFilteredRows(),summary=cvArchiveSummaryData(list),payments=payflowRows();
+  const receiptRows=[],invoiceRows=[],expenseRows=[],paymentRows=[];
+  list.forEach(row=>{
+    const r=row.raw,s=r.info||{},yunNo=s.yunNo||'',agentRate=num(s.agentRate);
+    (r.receipts||[]).forEach(x=>{
+      const cny=num(x.amount)*num(x.rate);
+      receiptRows.push([yunNo,x.orderNo||'',cvExportDate(x.date),cvExportNumber(x.amount),x.currency||s.currency||'',cvExportNumber(x.rate),cny,
+        cvExportNumber(x.adjust),cvExportNumber(x.bankFee),cny*agentRate/100,x.payee||'无锡天梁',x.note||'']);
+    });
+    (r.invoices||[]).forEach(x=>invoiceRows.push([yunNo,x.orderNo||'',x.payee||'龙力',x.name||'',cvExportNumber(x.qty),cvExportNumber(x.price),num(x.qty)*num(x.price),x.note||'']));
+    (r.expenses||[]).forEach(x=>expenseRows.push([yunNo,cvExportDate(x.date),x.type||'其它费用',cvExportNumber(x.amount),x.note||'']));
+    const nos=[...recOrderSet(r)];
+    payments.filter(x=>(yunNo&&x.yunNo===yunNo)||nos.includes(x.orderNo)).forEach(x=>
+      paymentRows.push([yunNo||x.yunNo||'',x.orderNo||'',cvExportDate(x.date),x.kindName||x.kind||'',x.amount,x.payee||'',x.note||'']));
+  });
+  const stats=cvArchiveData().stats.map(x=>[x.l,cvExportNumber(x.v)]);
+  stats.push(['导出时间',fullTime(Date.now())]);
+  return {count:list.length,sheets:[
+    {name:'汇总统计',head:['指标','数值'],rows:stats,total:null},summary,
+    cvArchiveDetail('收汇明细',['运编号','订单号','收汇日期','金额','币种','汇率','折人民币','调整','银行费','代理费','收款抬头','备注'],receiptRows,['金额','折人民币','调整','银行费','代理费']),
+    cvArchiveDetail('开票明细',['运编号','订单号','开票抬头','品名','数量','单价','金额','备注'],invoiceRows,['数量','金额']),
+    cvArchiveDetail('费用明细',['运编号','日期','费用类型','金额','备注'],expenseRows,['金额']),
+    cvArchiveDetail('货款明细',['运编号','订单号','付款日期','类型','金额','收款抬头','备注'],paymentRows,['金额'])
+  ]};
+}
+function cvWorkbookData(tab){
+  if(tab==='archive')return cvArchiveWorkbookData();
+  const sheet=cvListExportData(tab);return {count:sheet.count,sheets:[sheet]};
+}
+function cvMakeWorkbook(data,lib){
+  const X=lib||window.XLSX,wb=X.utils.book_new();
+  data.sheets.forEach(s=>{
+    const aoa=[s.head,...s.rows];if(s.total)aoa.push(s.total);
+    X.utils.book_append_sheet(wb,cvExportSheet(aoa,X),s.name);
+  });
+  return wb;
+}
+function cvRows(tab){
+  const d=cvListExportData(tab||cv.tab);
+  return [d.head,...d.rows,d.total];
+}
+function cvExportFileName(tab,ext){return '开票核算_'+CV_TAB_NAMES[tab]+'_'+today()+'.'+ext}
+let cvExportBusy=false;
+$('#cvBtnExportXlsx').onclick=async()=>{
+  if(cvExportBusy)return;
+  const tab=cv.tab,btn=$('#cvBtnExportXlsx');
+  if(!CV_TAB_NAMES[tab]){toast('当前标签页不支持导出');return}
+  cvExportBusy=true;btn.disabled=true;
+  try{
+    // 在异步加载组件前固定数据快照，避免等待期间切换筛选导致内容变化
+    const data=cvWorkbookData(tab),lib=await ensureXlsxLib(),wb=cvMakeWorkbook(data,lib);
+    lib.writeFile(wb,cvExportFileName(tab,'xlsx'),{bookType:'xlsx',compression:true});
+    toast('已导出 '+data.count+' 条记录');
+  }catch(err){toast('导出失败：'+((err&&err.message)||err))}
+  finally{cvExportBusy=false;btn.disabled=false}
 };
 $('#cvBtnExportCsv').onclick=()=>{
-  const rows=cvRows();
-  const csv='\ufeff'+rows.map(row=>row.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(',')).join('\r\n');
-  download(new Blob([csv],{type:'text/csv;charset=utf-8'}),'记录中心_'+today()+'.csv');
-  toast('已导出 '+rows.length+' 行');
+  const tab=cv.tab;if(!CV_TAB_NAMES[tab]){toast('当前标签页不支持导出');return}
+  try{
+    const rows=cvRows(tab);
+    const csv='\ufeff'+rows.map(row=>row.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(',')).join('\r\n');
+    download(new Blob([csv],{type:'text/csv;charset=utf-8'}),cvExportFileName(tab,'csv'));
+    toast('已导出 '+Math.max(0,rows.length-2)+' 条记录');
+  }catch(err){toast('导出失败：'+((err&&err.message)||err))}
 };
 /* 导入：CSV 原生解析 / xlsx 借助 SheetJS */
 function parseCSVRows(text){
@@ -4262,11 +4453,11 @@ function importRows(rows){
   if(cv.tab!=='orders'&&cv.tab!=='receipts'){toast('当前标签页不支持导入');return}
   if(!rows||rows.length<2){toast('文件无有效数据行');return}
   const head=rows[0].map(x=>String(x).trim());
-  const idx=n=>head.indexOf(n);
+  const idx=(...names)=>{for(const n of names){const i=head.indexOf(n);if(i>=0)return i}return -1};
   const g=(row,i)=>i>=0?String(row[i]??'').trim():'';
   let n=0;
   if(cv.tab==='orders'){
-    const iCus=idx('客户'),iNo=idx('订单号'),iQty=idx('订单数量'),iSpec=idx('规格'),
+    const iCus=idx('客户'),iNo=idx('订单号'),iQty=idx('数量','订单数量'),iSpec=idx('规格'),
       iAmt=idx('订单金额'),iCur=idx('币种'),iDate=idx('交货日期'),iNote=idx('备注');
     if(iNo<0){toast('未找到"订单号"列，请使用本页导出的表头格式');return}
     for(let r=1;r<rows.length;r++){
@@ -4279,8 +4470,8 @@ function importRows(rows){
       state.orderLedger.push(o);n++;
     }
   }else if(cv.tab==='receipts'){
-    const iDate=idx('收汇日期'),iNo=idx('订单号'),iAmt=idx('收汇金额'),iRate=idx('汇率'),
-      iAdj=idx('调整金额'),iBank=idx('银行手续费'),iPay=idx('收款抬头'),iNote=idx('备注');
+    const iDate=idx('收汇日期'),iNo=idx('订单号'),iAmt=idx('金额','收汇金额'),iRate=idx('汇率'),
+      iAdj=idx('调整','调整金额'),iBank=idx('银行费','银行手续费'),iPay=idx('收款抬头'),iNote=idx('备注');
     if(iNo<0){toast('未找到"订单号"列，请使用本页导出的表头格式');return}
     for(let r=1;r<rows.length;r++){
       const row=rows[r];if(!row||!row.some(x=>String(x||'').trim()))continue;
@@ -4294,36 +4485,30 @@ function importRows(rows){
   renderAll();renderCenter();save();toast('成功导入 '+n+' 条记录');
 }
 $('#cvBtnImport').onclick=()=>$('#cvFile').click();
-$('#cvFile').onchange=e=>{
-  const f=e.target.files[0];if(!f)return;
+$('#cvFile').onchange=async e=>{
+  const input=e.target,f=input.files[0];if(!f)return;
   const ext=f.name.split('.').pop().toLowerCase();
   if(ext==='csv'){
     const rd=new FileReader();rd.onload=()=>{try{importRows(parseCSVRows(rd.result))}catch(err){toast('CSV 解析失败')}};
     rd.readAsText(f,'UTF-8');
   }else if(ext==='xlsx'||ext==='xls'){
-    const done=ok=>{
-      if(!ok){toast('Excel 解析组件加载失败，请将文件另存为 CSV 后导入');return}
-      const rd=new FileReader();
-      rd.onload=()=>{
-        try{
-          const wb=XLSX.read(rd.result,{type:'array'});
-          const ws=wb.Sheets[wb.SheetNames[0]];
-          const arr=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
-          importRows(arr.map(r=>r.map(c=>typeof c==='number'?String(c):String(c??''))));
-        }catch(err){toast('Excel 解析失败，请另存为 CSV 后导入')}
-      };
-      rd.readAsArrayBuffer(f);
+    let lib;
+    try{
+      if(!window.XLSX)toast('正在加载 Excel 解析组件…');
+      lib=await ensureXlsxLib();
+    }catch(err){toast('Excel 解析组件加载失败，请将文件另存为 CSV 后导入');input.value='';return}
+    const rd=new FileReader();
+    rd.onload=()=>{
+      try{
+        const wb=lib.read(rd.result,{type:'array'});
+        const ws=wb.Sheets[wb.SheetNames[0]];
+        const arr=lib.utils.sheet_to_json(ws,{header:1,defval:''});
+        importRows(arr.map(r=>r.map(c=>typeof c==='number'?String(c):String(c??''))));
+      }catch(err){toast('Excel 解析失败，请另存为 CSV 后导入')}
     };
-    if(window.XLSX)done(true);
-    else{
-      toast('正在加载 Excel 解析组件…');
-      const sc=document.createElement('script');
-      sc.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
-      sc.onload=()=>done(!!window.XLSX);sc.onerror=()=>done(false);
-      document.head.appendChild(sc);
-    }
+    rd.readAsArrayBuffer(f);
   }else toast('仅支持 .csv / .xlsx / .xls 文件');
-  e.target.value='';
+  input.value='';
 };
 
 /* ===== 首次启动：若无落盘数据则写入初始状态，供父应用合并同步并上云 ===== */

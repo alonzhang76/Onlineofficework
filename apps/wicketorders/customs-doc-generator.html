@@ -2872,6 +2872,29 @@ function initShipments() {
 }
 initShipments();
 
+/* 开票核算直达：当前运编号已写入 cdg_shipments，本页自动勾选对应出货计划并进入记录编辑。
+   仅消费一次性任务，不影响手工进入报关文件系统时的原有流程。 */
+(function(){
+  try{
+    if(new URLSearchParams(location.search).get('from')!=='invoiceCalc')return;
+    const task=JSON.parse(localStorage.getItem('cdg_invoicecalc_autoselect')||'null');
+    localStorage.removeItem('cdg_invoicecalc_autoselect');
+    if(!task||!Array.isArray(task.ids)||!task.ids.length)return;
+    showShipmentSelector();
+    task.ids.forEach(id=>{
+      document.querySelectorAll('.selector-checkbox[data-id="'+id+'"]').forEach(cb=>{cb.checked=true});
+    });
+    if(!document.querySelector('.selector-checkbox:checked')){
+      closeShipmentSelector();
+      alert('未找到开票核算带入的出货计划，请返回开票核算重试');
+      return;
+    }
+    confirmShipmentSelection();
+    const nav=document.querySelector('.nav-menu li[data-page="records"]');
+    if(nav)nav.click();
+  }catch(e){console.error('开票核算数据带入失败',e)}
+})();
+
 function addProductRow() {
   const tbody = document.getElementById('shipmentProductTable');
   const index = tbody.querySelectorAll('tr').length;
