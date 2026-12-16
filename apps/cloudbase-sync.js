@@ -210,7 +210,9 @@
       'highlightedFollowupNos', 'deliveryNoticeRecords', 'orderLabelsData',
       'deliveryNoticePhotos', 'cdg_companies', 'cdg_records', 'cdg_details',
       'cdg_shipments', 'cdg_shipment_page_size', 'cdg_products', 'cdg_records_page_size',
-      'shipmentDetailData', 'shipmentDetailConsignee',
+      // 注意：shipmentDetailData / shipmentDetailConsignee 是「出货计划 → 出货明细单」的临时页面间传参，
+      // 不属于业务数据，绝不能参与云同步。否则云端残留的旧一次选择（如 S10161）会在明细页打开时
+      // 覆盖本次勾选，表现为"勾选了 4 个订单，生成的明细单却是另一张"。
       // 报价系统（与 plm-work 小程序 trade 模块共用）
       'quotationRecords', 'libraryProducts', 'quotationSystemUnits',
       'quotationSystemPaymentRatios', 'quotationSystemPaymentMethods', 'quotationSystemTerms',
