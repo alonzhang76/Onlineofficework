@@ -57,7 +57,7 @@
         window.CLOUDBASE_SYNC = { email: 'sync@lori.app', password: 'LoriSync2026!' };
     </script>
     <script type="module" src="js/cloudbase.js"></script>
-    <script src="js/cloudbase-store.js"></script>
+    <script src="js/cloudbase-store.js?v=20261216a"></script>
     <!-- localStorage 代理层：让电镀管理页面的所有 localStorage 读写都走 CloudbaseStore 云端缓存 -->
     <script>
     (function() {
@@ -262,12 +262,7 @@
                     }
                 } catch (e) { payload = value; }
             }
-            var res = await withTimeout(sb.from('app_data_store').upsert({
-                store_key: key,
-                payload: payload,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'store_key' }), 15000, '云端写入超时');
-            if (res && res.error) throw new Error(res.error.message || '云端写入失败');
+            await upsertWithReauth(key, payload);
             // 上传成功：清除持久化的本地保存时间戳，恢复正常接受云端刷新
             try {
                 if (window.CloudbaseStore && typeof CloudbaseStore.clearLocalSaveTs === 'function') {
@@ -300,6 +295,68 @@
             return uploadKeyToCloud(key, value);
         }
         window.flushKeyUpload = flushKeyUpload;
+
+        // 云端写入：登录态失效（token 过期，写操作 401）时强制重登后重试一次。
+        // 电镀页偶发"保存提示成功但云端没落库"，多数是这个窗口期写入被拒。
+        async function upsertWithReauth(key, payload) {
+            var sb = window.supabase;
+            async function doUpsert() {
+                return await withTimeout(sb.from('app_data_store').upsert({
+                    store_key: key,
+                    payload: payload,
+                    updated_at: new Date().toISOString()
+                }, { onConflict: 'store_key' }), 15000, '云端写入超时');
+            }
+            try {
+                var res = await doUpsert();
+                if (res && res.error) throw new Error(res.error.message || '云端写入失败');
+                return true;
+            } catch (e) {
+                if (typeof window.CloudbaseForceReauth !== 'function') throw e;
+                try { await window.CloudbaseForceReauth(); } catch (_e) {}
+                try { if (typeof window.CloudbaseWhenReady === 'function') await withTimeout(window.CloudbaseWhenReady(), 10000, '重新登录超时'); } catch (_e) {}
+                sb = window.supabase;
+                if (!sb || typeof sb.from !== 'function') throw e;
+                var res2 = await doUpsert();
+                if (res2 && res2.error) throw new Error(res2.error.message || '云端写入失败');
+                return true;
+            }
+        }
+
+        // 保存后校验：确认这条收发货记录真的写进了云端。
+        // 云端若没有（上传被并集/台账过滤、并发覆盖、写入部分失败等），直接用「本地 ∪ 云端」补写一次，
+        // 确保不会再出现「本地显示保存成功、刷新后记录消失」。
+        async function verifyDeliveryInCloud(cells, localArr) {
+            var sb = window.supabase;
+            if (!sb || typeof sb.from !== 'function') throw new Error('同步层未就绪');
+            if (typeof window.CloudbaseWhenReady === 'function') {
+                await withTimeout(window.CloudbaseWhenReady(), 10000, '云端登录超时');
+            }
+            var sig = JSON.stringify(cells || []);
+            function has(list) {
+                return (Array.isArray(list) ? list : []).some(function (it) {
+                    return it && Array.isArray(it.cells) && JSON.stringify(it.cells) === sig;
+                });
+            }
+            async function readCloud() {
+                var r = await withTimeout(
+                    sb.from('app_data_store').select('store_key,payload,updated_at').eq('id', 'deliveriesData'),
+                    10000, '云端读取超时');
+                var rows = (r && (r.data || r.rows)) || [];
+                var p = rows[0] && rows[0].payload;
+                return Array.isArray(p) ? p : [];
+            }
+            var cloudArr = await readCloud();
+            if (has(cloudArr)) return true;
+            var merged = _unionArrayRecords(Array.isArray(localArr) ? localArr : [], cloudArr);
+            if (!has(merged)) return false; // 本地数组里也没有，属于异常，交给调用方提示
+            await upsertWithReauth('deliveriesData', merged);
+            try {
+                if (window.CloudbaseStore && typeof CloudbaseStore.set === 'function') CloudbaseStore.set('deliveriesData', merged);
+            } catch (e) {}
+            return has(await readCloud());
+        }
+        window.verifyDeliveryInCloud = verifyDeliveryInCloud;
 
         // CloudbaseStore 就绪后自动代理 localStorage
         function installProxy() {
@@ -457,6 +514,8 @@
         async function refreshAndPurge() {
             try { if (window.CloudbaseStore && typeof CloudbaseStore.refreshFromCloud === 'function') await CloudbaseStore.refreshFromCloud(); } catch (e) {}
             try { await purgeDeletedFromCache(); } catch (e) {}
+            // 上次保存若没成功上传（登录态失效、网络抖动等），这里自动补传
+            try { await retryPendingLocalUploads(); } catch (e) {}
         }
 
         // 定时刷新云端数据（10 秒一次，与 wage 主应用一致）
@@ -8546,6 +8605,11 @@
                     try {
                         if (typeof window.flushKeyUpload === 'function') {
                             await window.flushKeyUpload('deliveriesData', deliveriesConfig.originalData);
+                        }
+                        // 上传后校验：云端必须真有这条记录；没有就补写一次（这是"刷新后消失"的兜底）
+                        if (typeof window.verifyDeliveryInCloud === 'function') {
+                            const landed = await window.verifyDeliveryInCloud(newRowData.cells, deliveriesConfig.originalData);
+                            if (!landed) cloudError = '云端未包含这条记录';
                         }
                     } catch (err) {
                         cloudError = (err && err.message) ? err.message : String(err);
