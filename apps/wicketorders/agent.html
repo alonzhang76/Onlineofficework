@@ -1109,6 +1109,8 @@ let EXP_TYPES=loadExpTypes();
 function saveExpTypes(){_ls.setItem(EXP_KEY,JSON.stringify(EXP_TYPES))}
 const PAYEES=['无锡天梁'];                   // 收汇抬头
 const INV_PAYEES=['龙力','普利美'];           // 开票抬头
+const PAY_AUTO='自动推断';                   // 货款收款抬头：留空时按开票明细自动推断
+const PAY_AUTO_PAYEE_OPTS=[PAY_AUTO,...INV_PAYEES]; // 货款流水的收款抬头可选项
 const INFO_FIELDS=[
   {k:'yunNo',l:'运编号',en:'Shipping No.',cls:'span2'},
   {k:'customer',l:'客户',en:'Customer',cls:'span2'},
@@ -1770,7 +1772,7 @@ function syncBusinessData(){
   });
   // 6) 档案内收汇 / 货款以流水为准，全量返填一次
   state.records.forEach(r=>{syncReceiptsFromLedger(r);syncPaymentsFromLedger(r)});
-  ensureActive();renderAll();renderCenter();save();
+  ensureActive();renderAll();renderCenter();save(true);
   return {receipts:recAdd,payments:payAdd,archives:archAdd,invoices:invAdd,orders:ordAdd,removed:removed};
 }
 /* 勾选订单号 -> 生成运编号 -> 自动带入基本信息 / 收汇记录 / 订单金额，并按产品行拆分开票明细 */
@@ -1931,7 +1933,7 @@ function active(){return state.records.find(r=>r.id===state.activeId)}
 /* 规范化当前激活记录：无档案时置 null（编辑器显示空状态），有档案但激活失效时指向第一条 */
 function ensureActive(){if(!state.records.length){state.activeId=null;return}if(!state.activeId||!state.records.find(r=>r.id===state.activeId))state.activeId=state.records[0].id}
 ensureActive();
-function save(){_ls.setItem(KEY,JSON.stringify(state));toast('已保存')}
+function save(silent){_ls.setItem(KEY,JSON.stringify(state));if(!silent)toast('已保存')}
 let toastTimer;
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),1500)}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -2120,7 +2122,7 @@ function payflowRows(){
     out.push({
       id:x.id,key:'pay__'+x.id,
       date:String(x.date||'').trim(),orderNo:no,kind:kind,kindName:kind,
-      amount:amt,note:note,payee:payeeByOrderNo(no),
+      amount:amt,note:note,payee:String(x.payee||'').trim()||payeeByOrderNo(no),
       yunNo:payYunNo(x),customer:String(o.customer||'').trim(),
       pay:x,sortIdx:i,kindIdx:PAY_KINDS.indexOf(kind)
     });
@@ -2309,10 +2311,10 @@ function syncPaymentsFromLedger(r){
       if(e){e.srcId=l.id;changed=true}
     }
     if(!e){
-      e={id:uid(),srcId:l.id,date:l.date,orderNo:l.orderNo,amount:l.amount,note:l.note||'',kind:l.kind};
+      e={id:uid(),srcId:l.id,date:l.date,orderNo:l.orderNo,amount:l.amount,note:l.note||'',kind:l.kind,payee:l.payee||''};
       arr.push(e);changed=true;
     }else{
-      ['date','orderNo','amount','note','kind'].forEach(key=>{
+      ['date','orderNo','amount','note','kind','payee'].forEach(key=>{
         if(String(e[key]??'')!==String(l[key]??'')){e[key]=l[key];changed=true}
       });
     }
@@ -2506,7 +2508,8 @@ function calc(){
   const phs={};
   ['prepays','balances'].forEach(k=>(r[k]||[]).forEach(x=>{
     const amt=num(x.amount);if(!amt)return;
-    const p=payeeForOrder(r,x.orderNo);phs[p]=(phs[p]||0)+amt;
+    const p=String(x.payee||'').trim()||payeeForOrder(r,x.orderNo);
+    phs[p]=(phs[p]||0)+amt;
   }));
   const phEl=$('#payHeadSummary');
   if(phEl){
@@ -3082,6 +3085,7 @@ const LEDGER_FIELDS={
     {k:'orderNo',l:'订单号',type:'text',list:'ledgerOrderNos',ph:'输入或点选，下拉显示客户/金额/已收/欠款'},
     {k:'kind',l:'款项类型（尾款需先开票，每单仅一次）',type:'select',opts:PAY_KINDS},
     {k:'amount',l:'付款金额',type:'number'},
+    {k:'payee',l:'收款抬头（选「自动推断」按开票明细带出）',type:'select',opts:PAY_AUTO_PAYEE_OPTS},
     {k:'note',l:'备注',full:true}
   ]
 };
@@ -3790,10 +3794,40 @@ function cvFilteredRows(){
 }
 function switchTab(tab){
   if(!['orders','receipts','group','archive','payflow','notes'].includes(tab))return;
+  autoSyncBusinessData(); // 打开任意 tab 前先同步云端业务数据，避免人工忘记点「同步业务数据」导致口径错误
   cv.tab=tab;cv.page=1;cv.status='';cv.payee='';cv.search='';cv.expanded.clear();
   const _def=CV_DEFAULT_SORT[tab];cv.sort=_def?_def.k:'';cv.dir=_def?_def.dir:-1;
   const se=$('#cvSearch');if(se)se.value='';
   renderCenter();
+}
+/* 自动同步：打开记录中心 / 切换任意 tab 时先按云端业务数据同步一遍（等同点击「同步业务数据」，
+   只是不弹确认框）；父页面业务数据尚未就绪时跳过，避免把已同步的数据误清掉。 */
+let autoSyncBusy=false;
+function autoSyncBusinessData(){
+  if(autoSyncBusy)return null;
+  const srcKeys=['orderRecords','receiptRecords','exportRecords','invoiceRecords','indexPaymentRecords','paymentRecords'];
+  if(!srcKeys.some(k=>readParentRecords(k).length))return null; // 父页面数据未加载，先不动
+  autoSyncBusy=true;
+  try{
+    const s=syncBusinessData();
+    const txt=syncChangeSummary(s);
+    if(txt)toast('已自动同步业务数据：'+txt);
+    return s;
+  }catch(e){
+    console.warn('[开票核算] 自动同步业务数据失败：',e);
+    return null;
+  }finally{autoSyncBusy=false}
+}
+/* 自动同步的变更摘要；无变化返回空串，不打扰用户 */
+function syncChangeSummary(s){
+  if(!s)return '';
+  const rm=s.removed||{},parts=[];
+  [['orders','订单台账'],['receipts','收汇'],['payments','货款'],['archives','档案'],['invoices','开票明细']]
+    .forEach(([k,l])=>{if(s[k]>0)parts.push(l+' +'+s[k])});
+  [['orders','订单台账'],['receipts','收汇'],['payments','货款'],['archives','档案'],['invoices','开票明细']]
+    .forEach(([k,l])=>{if(rm[k]>0)parts.push(l+' -'+rm[k])});
+  if(rm.dups>0)parts.push('重复流水 -'+rm.dups);
+  return parts.join('，');
 }
 /* ===== 记事本：记录中心新增的备忘 tab，数据存 state.notes（随开票核算状态一起云同步） ===== */
 const NOTE_COLORS={red:'#dc2626',amber:'#d97706',green:'#059669',blue:'#2563eb',purple:'#7c3aed'};
@@ -4069,7 +4103,7 @@ function renderCenter(){
   ph+='<button data-cvpage="next"'+(cv.page===pages?' disabled':'')+'>下一页 ›</button>';
   $('#cvPages').innerHTML=ph;
 }
-function openCenter(){renderCenter();$('#centerView').style.display='flex'}
+function openCenter(){autoSyncBusinessData();renderCenter();$('#centerView').style.display='flex'}
 $('#btnOpenCenter').onclick=openCenter;
 $('#btnAddPay').onclick=()=>openLedgerForm('payments',null);
 $('#btnCloseCenter').onclick=()=>{$('#centerView').style.display='none';renderAll()};
@@ -4103,7 +4137,7 @@ let lmCtx=null;
 function ledgerArr(kind){
   return kind==='orders'?state.orderLedger:kind==='payments'?state.payLedger:state.receiptLedger;
 }
-function newLedgerPayment(){return {id:uid(),date:today(),orderNo:'',kind:PAY_KINDS[0],amount:'',note:'',yunNo:''}}
+function newLedgerPayment(){return {id:uid(),date:today(),orderNo:'',kind:PAY_KINDS[0],amount:'',payee:'',note:'',yunNo:''}}
 function openLedgerForm(kind,id){
   const isNew=!id;
   const arr=ledgerArr(kind);
@@ -4159,6 +4193,7 @@ $('#lmSave').onclick=()=>{
   if(kind==='payments'){
     const no=String(obj.orderNo||'').trim();
     if(!(num(obj.amount)>0)){toast('请填写付款金额');return}
+    if(obj.payee===PAY_AUTO)obj.payee=''; // 选「自动推断」则留空，展示时按开票明细推断
     if(!PAY_KINDS.includes(obj.kind))obj.kind=PAY_KINDS[0];
     if(obj.kind==='尾款'){
       if(orderInvState(no)!=='done'){toast('尾款需在该订单开票后支付：请先完成开票，或改登记为预付款 / 进度款');return}
