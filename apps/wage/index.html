@@ -14,7 +14,7 @@ window.CLOUDBASE_SYNC = { email: 'sync@lori.app', password: 'LoriSync2026!' };
 </script>
 <script type="module" src="js/cloudbase.js?v=20260915l"></script>
 <!-- CloudBase 数据存储层（window.CloudbaseStore / window.SupabaseStore） -->
-<script src="js/cloudbase-store.js?v=20261207a"></script>
+<script src="js/cloudbase-store.js?v=20261216a"></script>
 <!-- 云端数据管理工具（同步 / 清空云端，window.CloudAdmin） -->
 <script src="../cloudbase-admin.js?v=20260924a"></script>
 <!-- 用户信息展示（不再跳转登录页） -->
@@ -1088,12 +1088,12 @@ table.data-table .del-btn:hover { background: var(--danger); color: #fff; }
 
       <!-- 电镀管理（iframe 嵌入 plating.html） -->
       <div class="panel" id="panel-plating" style="padding:0; overflow:hidden;">
-        <iframe src="plating.html?v=20261207h" style="width:100%; height:calc(100vh - 100px); border:none;"></iframe>
+        <iframe src="plating.html?v=20261216a" style="width:100%; height:calc(100vh - 100px); border:none;"></iframe>
       </div>
 
       <!-- 验货记录（iframe 嵌入 inspection.html，数据通过 SupabaseStore 云端同步） -->
       <div class="panel" id="panel-inspection" style="padding:0; overflow:hidden;">
-        <iframe src="inspection.html?v=20261016a" style="width:100%; height:calc(100vh - 100px); border:none;"></iframe>
+        <iframe src="inspection.html?v=20261216a" style="width:100%; height:calc(100vh - 100px); border:none;"></iframe>
       </div>
 
     </div>
@@ -1315,6 +1315,117 @@ function sanitizeDateValue(v) {
   return '';
 }
 
+// ===== 保存即上传云端（与电镀管理一致）=====
+// 背景：原先页面是"手动同步"模式，保存只写本地，云端要手动点上传；
+// 一旦云端比本地旧，刷新时 init 会用云端覆盖 localStorage，新登记的数据看起来"消失"。
+// 这里在每次保存后自动上传本键，并回读校验；失败保留本地并自动重试（CloudbaseStore 已做本地时间戳保护）。
+const WAGE_AUTO_UPLOAD_KEYS = ['wage_records', 'wage_employees', 'wage_processes', 'wage_orders', 'wage_adjustments', 'wage_dropdown_options', 'wage_calendar_events', 'wage_calendar_event_types'];
+const _wageUploadTimers = {};
+const _wageUploading = {};
+
+function wageUploadToast(msg) {
+  try {
+    if (window.UI && typeof UI.toast === 'function') { UI.toast(msg); return; }
+  } catch (e) {}
+  try {
+    var t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(window.__wageUploadToastTimer);
+    window.__wageUploadToastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
+  } catch (e) {}
+}
+
+// 云端写入：登录态失效（写操作被拒）时强制重登并重试一次
+async function wageUpsertWithReauth(key, payload) {
+  async function doUpsert() {
+    var sb = window.supabase;
+    if (!sb || typeof sb.from !== 'function') throw new Error('同步层未就绪');
+    var res = await sb.from('app_data_store').upsert({
+      store_key: key,
+      payload: payload,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'store_key' });
+    if (res && res.error) throw new Error(res.error.message || '云端写入失败');
+    return true;
+  }
+  try {
+    return await doUpsert();
+  } catch (e) {
+    if (typeof window.CloudbaseForceReauth !== 'function') throw e;
+    try { await window.CloudbaseForceReauth(); } catch (_e) {}
+    try { if (typeof window.CloudbaseWhenReady === 'function') await window.CloudbaseWhenReady(); } catch (_e) {}
+    return await doUpsert();
+  }
+}
+
+async function wageReadCloudPayload(key) {
+  var sb = window.supabase;
+  if (!sb || typeof sb.from !== 'function') return undefined;
+  var r = await sb.from('app_data_store').select('store_key,payload,updated_at').eq('id', key);
+  var rows = (r && (r.data || r.rows)) || [];
+  return rows[0] ? rows[0].payload : undefined;
+}
+
+// 上传单个键并回读校验；成功后清除本地时间戳，失败则保留本地等待重试
+async function wageUploadKey(key, value) {
+  if (WAGE_AUTO_UPLOAD_KEYS.indexOf(key) < 0) return true;
+  if (value === undefined || value === null) return true;
+  if (_wageUploading[key]) return false;
+  _wageUploading[key] = true;
+  try {
+    if (!window.CloudbaseStore) return false;
+    if (typeof window.CloudbaseWhenReady === 'function') {
+      try { await window.CloudbaseWhenReady(); } catch (e) {}
+    }
+    await wageUpsertWithReauth(key, value);
+    // 回读校验：确认云端确实落了这批数据。工序登记数据量可能上万条，超大时不回读，避免每次保存都拉一遍全量。
+    var payloadSize = 0;
+    try { payloadSize = JSON.stringify(value).length; } catch (e) {}
+    if (Array.isArray(value) && payloadSize < 1000000) {
+      var back = await wageReadCloudPayload(key);
+      if (!Array.isArray(back) || back.length !== value.length) {
+        await wageUpsertWithReauth(key, value); // 补写一次
+        var back2 = await wageReadCloudPayload(key);
+        if (!Array.isArray(back2) || back2.length !== value.length) throw new Error('云端回读条数不一致');
+      }
+    }
+    if (typeof window.CloudbaseStore.clearLocalSaveTs === 'function') window.CloudbaseStore.clearLocalSaveTs(key);
+    return true;
+  } catch (e) {
+    console.warn('[工资] 同步到云端失败（本地已保留，稍后自动重试）:', key, e && e.message);
+    return false;
+  } finally {
+    _wageUploading[key] = false;
+  }
+}
+
+// 保存后 600ms 合并上传，避免批量录入时每条都发一次请求
+function wageScheduleUpload(key, value) {
+  clearTimeout(_wageUploadTimers[key]);
+  _wageUploadTimers[key] = setTimeout(async function () {
+    var ok = await wageUploadKey(key, value);
+    if (!ok) wageUploadToast('已保存到本地，云端同步失败，稍后自动重试');
+  }, 600);
+}
+
+// 页面加载 / 定时：补传上次没有成功上传的数据
+async function wageRetryPendingUploads() {
+  try {
+    if (!window.CloudbaseStore || typeof window.CloudbaseStore.getLocalSaveTs !== 'function') return;
+    var map = {};
+    Object.keys(STORE_KEYS).forEach(function (k) { map[STORE_KEYS[k]] = k; });
+    for (var key in map) {
+      if (!Object.prototype.hasOwnProperty.call(map, key)) continue;
+      if (!window.CloudbaseStore.getLocalSaveTs(key)) continue;
+      if (typeof DB === 'undefined') continue;
+      var val = DB[map[key]];
+      if (val === undefined || val === null) continue;
+      await wageUploadKey(key, val);
+    }
+  } catch (e) {}
+}
+
 const DB = {
   records: [],
   employees: [],
@@ -1414,6 +1525,8 @@ const DB = {
     if (window.SupabaseStore && window.SupabaseStore.set) {
       window.SupabaseStore.set(storeKey, this[key]);
     }
+    // 保存即上传云端（防抖合并），并回读校验；失败会自动重试
+    wageScheduleUpload(storeKey, this[key]);
     if (key === 'orders') window.wageDataVersion = (window.wageDataVersion || 0) + 1;
     if (key === 'records') window.wageRecordsVersion = (window.wageRecordsVersion || 0) + 1;
     // 员工资料保存后同步推送到 salary-manage 的专用通道，无需再推送整月汇总。
@@ -1643,6 +1756,11 @@ const UI = {
       // 拉取 salary-manage 的员工社保状态、wicketorders 的已出货订单号，之后定时/回到页面时刷新
       try { pullSalaryEmployeeSocialStatus(); } catch(e) { console.warn('[UI.init] 社保状态:', e); }
       try { pullShippedOrdersFromWicket(); } catch(e) { console.warn('[UI.init] 已出货订单:', e); }
+      // 上次保存若有没上传成功的键，这里补传；之后每 20 秒自动重试
+      try { wageRetryPendingUploads(); } catch(e) {}
+      if (!window.__wageUploadRetryTimer) {
+        window.__wageUploadRetryTimer = setInterval(() => { if (!document.hidden) wageRetryPendingUploads(); }, 20000);
+      }
     }).catch(e => { console.warn('[UI.init] 云端加载失败:', e); });
 
     const refreshExternalStatus = () => {

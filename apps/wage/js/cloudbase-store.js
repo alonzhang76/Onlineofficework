@@ -392,8 +392,47 @@ var CloudbaseStore = {
 
   // 手动上传：把本地所有数据推送到云端（覆盖云端）
   // alsoDelete=true 时，同时删除云端有但本地没有的 key（清理残留）
-  pushAll: async function (alsoDelete) { return pushAll(alsoDelete); }
+  pushAll: async function (alsoDelete) { return pushAll(alsoDelete); },
+
+  // 只推送指定 key：给"只改自己那份数据"的子页面用（如检验页只推 pis_*），
+  // 避免用本页过期缓存把别的页面刚保存的 key（收发货、工序登记等）整体覆盖掉。
+  pushKeys: async function (keys) { return pushKeys(keys); }
 };
+
+/** 只上传指定的 key（值取当前内存缓存，缺失时回落到 localStorage） */
+async function pushKeys(keys) {
+  if (window.__PLATING_GUEST__) {
+    console.warn('[CloudbaseStore] 只读访客模式，已阻止上传云端');
+    return { ok: false, msg: '只读访客模式' };
+  }
+  var sb = getClient();
+  if (!sb || !sb.from) return { ok: false, msg: '同步层未就绪' };
+  if (!Array.isArray(keys)) keys = [keys];
+  var uploaded = 0, failed = [];
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i];
+    if (!key) continue;
+    var value = _cache[key];
+    if (value === undefined) {
+      try { var raw = localStorage.getItem(key); if (raw) value = JSON.parse(raw); } catch (e) {}
+    }
+    if (value === undefined || value === null) continue;
+    if (Array.isArray(value) && value.length === 0 && !getClearFlag(key)) continue;
+    try {
+      var res = await sb.from('app_data_store').upsert({
+        store_key: key,
+        payload: value,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'store_key' });
+      if (res && res.error) throw new Error(res.error.message || '云端写入失败');
+      uploaded++;
+      clearLocalSaveTs(key);
+    } catch (e) {
+      failed.push(key);
+    }
+  }
+  return { ok: failed.length === 0, uploaded: uploaded, failed: failed };
+}
 
 /** 实际执行单次 upsert（供 pushAll 调用） */
 async function _doUpload(key, value) {

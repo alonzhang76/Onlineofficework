@@ -9,7 +9,7 @@
 window.CLOUDBASE_SYNC = { email: 'sync@lori.app', password: 'LoriSync2026!' };
 </script>
 <script type="module" src="js/cloudbase.js?v=20260915l"></script>
-<script src="js/cloudbase-store.js?v=20261015a"></script>
+<script src="js/cloudbase-store.js?v=20261216a"></script>
 <!-- 默认产品项：来自 A22671.json 备份内容（始终作为默认产品存在） -->
 <script src="js/default-product.js?v=20261016b"></script>
 <style>
@@ -543,7 +543,7 @@ function _pisCloudGuard(){
 
 /* 验货记录自己的云端自动上传定时器（debounce 5s）。
    因为 inspection.html 在独立 iframe 里，和主页面的 SupabaseStore 是**两个独立实例**，
-   主界面的"上传云端"按钮上传不到这里的改动，所以需要自己调 pushAll()。 */
+   主界面的"上传云端"按钮上传不到这里的改动，所以需要自己调 pushKeys()（只推检验页自己的 key）。 */
 let _pisUploadTimer=null;
 function _pisScheduleUpload(){
   if(_pisUploadTimer)clearTimeout(_pisUploadTimer);
@@ -566,7 +566,10 @@ function _pisScheduleUpload(){
       if(g==='local-newer'||g==='same'||g==='no-cloud'){ _pisCloudOk=true; }
       else{ console.warn('[inspection] 云端不可达，本次自动上传已取消（本地数据已保留，联网后会自动重试）'); return; }
     }
-    store.pushAll().then(r=>{
+    /* 只上传检验页自己的 key（pis_prods_v2 / pis_cur_prod）。
+       以前这里调 pushAll() 会把这个页面缓存里的其它 18 个 key（收发货 deliveriesData、
+       工序登记 wage_records 等）一起整表覆盖回云端，别处刚保存的新记录会被这份过期缓存冲掉。 */
+    store.pushKeys([LS, 'pis_cur_prod']).then(r=>{
       if(r&&r.ok) console.log('[inspection] 云端已同步（上传 %d 个 key）', r.uploaded);
       else if(r) console.warn('[inspection] 云端同步结果：', r);
     }).catch(e=>{ console.warn('[inspection] 云端同步异常', e); });

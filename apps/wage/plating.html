@@ -462,6 +462,23 @@
         }
         window.retryPendingLocalUploads = retryPendingLocalUploads;
 
+        // 页面右下角显示构建版本，便于确认线上加载的是哪一版（排查"保存后没上云"时先看这里）
+        (function showPlatingBuild() {
+            var BUILD = 'v20261216a';
+            function put() {
+                try {
+                    if (!document.body || document.getElementById('plating-build')) return;
+                    var d = document.createElement('div');
+                    d.id = 'plating-build';
+                    d.textContent = BUILD;
+                    d.style.cssText = 'position:fixed;right:8px;bottom:4px;font-size:11px;color:#9ca3af;z-index:9999;pointer-events:none;user-select:none;';
+                    document.body.appendChild(d);
+                } catch (e) {}
+            }
+            if (document.body) put(); else document.addEventListener('DOMContentLoaded', put);
+        })();
+
+
         // 页面加载完成后初始化并代理
         // 注意：不能只依赖 CloudbaseStore.init() 的 Promise 回调，个别情况下该回调不执行，
         // 会导致 localStorage 代理永远装不上，结算单价等"隐式保存"只落本地、不上云端。
