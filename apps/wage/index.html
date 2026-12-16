@@ -5535,6 +5535,7 @@ function renderOrderTablePage() {
           <td class="col-actions">
             <button class="btn btn-sm btn-icon-only" style="background:var(--primary-light);color:var(--primary-dark);" onclick="editOrder('${o.id}')" title="编辑">&#9998;</button>
             <button class="btn btn-sm btn-icon-only" style="background:#fef3c7;color:#d97706;" onclick="viewOrderDrawing('${o.id}')" title="查看图纸">📐</button>
+            ${(getOrderStatus(o) === '生产结束' || o.productionReopen) ? `<button class="btn btn-sm btn-icon-only" style="background:#e0e7ff;color:#4338ca;" onclick="toggleOrderReopen('${o.id}')" title="${o.productionReopen ? '取消重开：恢复按工序自动判定状态' : '重开生产：状态改回「生产中」（不删除任何工序/工资记录）'}">🔄</button>` : ''}
             <button class="btn btn-sm btn-icon-only btn-danger" onclick="deleteOrder('${o.id}')" title="删除">&times;</button>
           </td>
         </tr>`).join('')}
@@ -5612,6 +5613,9 @@ function getOrderStatus(o) {
   if (!o) return '待生产';
   // (1) 已出货：外贸出口管理（wicketorders）已登记该订单号，或订单已填写出货日期
   if (o.shipDate || isOrderShippedByExport(o)) return '已出货';
+  // 手动重开：订单带 productionReopen 标记时强制视为"生产中"，
+  // 仅改状态显示，不删除/修改任何工序与工资记录（包装结束日期 packDate 不参与状态判定）
+  if (o.productionReopen) return '生产中';
   const e = getOrderWageIndex().get(normalizeWageOrderNo(o.orderNo));
   // (2) 生产结束：工资汇总表中存在"装箱"工序
   if (e && e.packing) return '生产结束';
@@ -5707,6 +5711,23 @@ function deleteOrder(id) {
   UI.initSelects();
   renderCalendar();
   UI.toast('订单已删除');
+}
+
+// 生产结束 ⇄ 生产中：仅切换订单上的重开标记，不触碰工序/工资记录
+function toggleOrderReopen(id) {
+  const o = (DB.orders || []).find(x => String(x.id) === String(id));
+  if (!o) return;
+  if (o.productionReopen) {
+    if (!confirm('取消重开？该订单将恢复为按工序自动判定的状态（存在"装箱"工序即为生产结束）。')) return;
+    delete o.productionReopen;
+  } else {
+    if (!confirm('把订单 ' + (o.orderNo || '') + ' 重开为「生产中」？\n\n只修改状态标记，不会删除任何工序/工资记录。')) return;
+    o.productionReopen = new Date().toISOString().slice(0, 10);
+  }
+  DB.save('orders');
+  UI.renderOrderTable();
+  renderCalendar();
+  UI.toast(o.productionReopen ? '已重开为「生产中」' : '已取消重开，恢复自动判定');
 }
 
 // ==================== 订单图纸查看/上传（云端 炉架业务/PDF 文件/PDF图纸/）====================
