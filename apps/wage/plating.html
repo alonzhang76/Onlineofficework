@@ -139,7 +139,24 @@
         function filterDeletedRecords(arr, ledger) {
             if (!Array.isArray(arr)) return arr;
             ledger = ledger || readDeletedLedger();
-            return arr.filter(function (item) { return !ledger[recordSig(item)]; });
+            // 只有「正数时间戳」代表已删除；负数代表该签名在之后被重新新增（复活），不能再过滤
+            return arr.filter(function (item) {
+                var ts = ledger[recordSig(item)];
+                return !(Number(ts) > 0);
+            });
+        }
+        // 合并删除台账：同一条签名按 |时间戳| 取更新的一条（正数=删除，负数=重新新增）
+        function mergeDeletedLedger(base, incoming) {
+            var out = {};
+            Object.keys(base || {}).forEach(function (k) { out[k] = base[k]; });
+            Object.keys(incoming || {}).forEach(function (k) {
+                var oldV = out[k];
+                if (oldV === undefined ||
+                    Math.abs(Number(incoming[k]) || 0) >= Math.abs(Number(oldV) || 0)) {
+                    out[k] = incoming[k];
+                }
+            });
+            return out;
         }
         // 用户删除记录时调用：登记签名并同步到云端，其它设备也会遵守
         function markDeletedRecords(items) {
@@ -150,21 +167,27 @@
             list.forEach(function (item) {
                 if (!item) return;
                 var sig = recordSig(item);
-                if (sig && !ledger[sig]) { ledger[sig] = now; changed = true; }
+                if (sig && !(Number(ledger[sig]) > 0)) { ledger[sig] = now; changed = true; }
             });
             if (changed) {
                 writeDeletedLedger(ledger);
                 scheduleKeyUpload(DELETED_LEDGER_KEY, ledger);
             }
         }
-        // 用户重新新增/保存记录时调用：移除签名，避免新记录被当成已删除过滤掉
+        // 用户重新新增/保存记录时调用：登记「复活」时间戳（负数），避免新记录被当作已删除过滤掉。
+        // 用负数而不是直接删除，是为了在云端并集合并时能压过旧的删除记录。
         function unmarkDeletedRecords(items) {
             var list = Array.isArray(items) ? items : [items];
             var ledger = readDeletedLedger();
+            var now = Date.now();
             var changed = false;
             list.forEach(function (item) {
                 var sig = item ? recordSig(item) : '';
-                if (sig && ledger[sig]) { delete ledger[sig]; changed = true; }
+                if (sig && ledger[sig] !== undefined) {
+                    // 复活时间必须晚于原删除时间（防多端时钟偏差导致云端旧删除记录仍然生效）
+                    var revive = Math.max(now, Math.abs(Number(ledger[sig]) || 0) + 1);
+                    if (Number(ledger[sig]) !== -revive) { ledger[sig] = -revive; changed = true; }
+                }
             });
             if (changed) {
                 writeDeletedLedger(ledger);
@@ -190,9 +213,8 @@
                         10000, '云端读取超时');
                     var lrows = (lr && (lr.data || lr.rows)) || [];
                     if (lr && !lr.error && lrows[0] && lrows[0].payload && typeof lrows[0].payload === 'object' && !Array.isArray(lrows[0].payload)) {
-                        var mergedSelf = {};
-                        Object.keys(lrows[0].payload).forEach(function (k) { mergedSelf[k] = lrows[0].payload[k]; });
-                        Object.keys(ledgerSelf).forEach(function (k) { mergedSelf[k] = ledgerSelf[k]; });
+                        // 按时间戳合并：重新新增（负数）能压过更早的删除记录
+                        var mergedSelf = mergeDeletedLedger(lrows[0].payload, ledgerSelf);
                         payload = mergedSelf;
                         writeDeletedLedger(mergedSelf);
                     }
@@ -208,9 +230,8 @@
                     if (delRes && !delRes.error && delRows[0] && delRows[0].payload &&
                         typeof delRows[0].payload === 'object' && !Array.isArray(delRows[0].payload)) {
                         var cloudLedger = delRows[0].payload;
-                        var mergedLedger = {};
-                        Object.keys(cloudLedger).forEach(function (k) { mergedLedger[k] = cloudLedger[k]; });
-                        Object.keys(ledger).forEach(function (k) { mergedLedger[k] = ledger[k]; });
+                        // 按时间戳合并：本机刚"重新新增"的记录（负数）不会被云端旧删除记录重新过滤
+                        var mergedLedger = mergeDeletedLedger(cloudLedger, ledger);
                         ledger = mergedLedger;
                         writeDeletedLedger(ledger);
                         // 云端台账缺少本机记录时补传，保证各端删除一致
@@ -247,6 +268,12 @@
                 updated_at: new Date().toISOString()
             }, { onConflict: 'store_key' }), 15000, '云端写入超时');
             if (res && res.error) throw new Error(res.error.message || '云端写入失败');
+            // 上传成功：清除持久化的本地保存时间戳，恢复正常接受云端刷新
+            try {
+                if (window.CloudbaseStore && typeof CloudbaseStore.clearLocalSaveTs === 'function') {
+                    CloudbaseStore.clearLocalSaveTs(key);
+                }
+            } catch (e) {}
             return true;
         }
         window.uploadKeyToCloud = uploadKeyToCloud;
@@ -362,6 +389,22 @@
             console.log('[电镀管理] localStorage 已接入 CloudBase 云端同步');
         }
 
+        // 上次保存若上传未成功（例如保存后立刻刷新），本地会留下「未确认上传」的时间戳。
+        // 页面启动、云端就绪后自动补传一次，保证新记录最终落到云端。
+        async function retryPendingLocalUploads() {
+            try {
+                if (!window.CloudbaseStore || typeof CloudbaseStore.getLocalSaveTs !== 'function') return;
+                for (var i = 0; i < CLOUD_KEYS.length; i++) {
+                    var key = CLOUD_KEYS[i];
+                    if (!CloudbaseStore.getLocalSaveTs(key)) continue;
+                    var val = CloudbaseStore.get(key);
+                    if (val === undefined || val === null) continue;
+                    try { await flushKeyUpload(key, val); } catch (e) { /* 保留时间戳，下次再试 */ }
+                }
+            } catch (e) {}
+        }
+        window.retryPendingLocalUploads = retryPendingLocalUploads;
+
         // 页面加载完成后初始化并代理
         // 注意：不能只依赖 CloudbaseStore.init() 的 Promise 回调，个别情况下该回调不执行，
         // 会导致 localStorage 代理永远装不上，结算单价等"隐式保存"只落本地、不上云端。
@@ -376,6 +419,8 @@
                             if (typeof window.reloadAllTableData === 'function') {
                                 try { window.reloadAllTableData(); } catch (e) {}
                             }
+                            // 补传上次未成功上传的本地数据（保存后立刻刷新等场景）
+                            retryPendingLocalUploads();
                         });
                 }
             } catch (e) {}

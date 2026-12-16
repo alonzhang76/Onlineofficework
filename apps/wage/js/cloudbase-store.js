@@ -62,6 +62,35 @@ var _cache = {};
 var _cacheTimestamps = {};
 var _recentWrites = {};
 var _initialized = false;
+var _forcePull = false; // 手动"下载云端数据"期间为 true：忽略"本地比云端新"的保护
+// ===== 本地保存时间戳（持久化，防止刷新后被云端旧数据覆盖）=====
+// _recentWrites 只存在内存里，页面一刷新就丢了。于是"保存后马上刷新"或"上传还没落库就刷新"时，
+// init/refresh 会拿云端旧数组覆盖本地刚保存的记录，表现为「新增的记录条刷新后又不见了」。
+// 这里把最近一次本地写入时间落盘（用原生 localStorage，绕开电镀页的同步代理），
+// 加载/轮询时若本地比云端新，就保留本地数据。
+var _rawLocalLS = (function () {
+  try {
+    return {
+      getItem: localStorage.getItem.bind(localStorage),
+      setItem: localStorage.setItem.bind(localStorage),
+      removeItem: localStorage.removeItem.bind(localStorage)
+    };
+  } catch (e) { return null; }
+})();
+var LOCAL_SAVE_TS_PREFIX = '_lastLocalSave_';
+function markLocalSaveTs(key, ts) {
+  try { if (_rawLocalLS) _rawLocalLS.setItem(LOCAL_SAVE_TS_PREFIX + key, String(ts || Date.now())); } catch (e) {}
+}
+function getLocalSaveTs(key) {
+  try {
+    if (!_rawLocalLS) return 0;
+    var v = parseInt(_rawLocalLS.getItem(LOCAL_SAVE_TS_PREFIX + key), 10);
+    return isFinite(v) && v > 0 ? v : 0;
+  } catch (e) { return 0; }
+}
+function clearLocalSaveTs(key) {
+  try { if (_rawLocalLS) _rawLocalLS.removeItem(LOCAL_SAVE_TS_PREFIX + key); } catch (e) {}
+}
 // ===== 编辑输入保持：有未保存的表单编辑时，暂停自动云端回灌 =====
 // 与通用 cloudbase-sync.js 同一修复：编辑只在表单、未写 localStorage（_recentWrites 不更新）时，
 // 30s 编辑守卫不会触发，10s 轮询 refreshFromCloud 会用云端旧数据回灌覆盖未保存编辑。
@@ -225,6 +254,13 @@ var CloudbaseStore = {
           var _now = Date.now();
           data.forEach(function (row) {
             if (row.store_key && _cache[row.store_key] === undefined) {
+              // 本地保存比云端新（刚保存就刷新 / 上传尚未落库）：保留本地，避免新记录被云端旧数据覆盖
+              var _lst0 = _forcePull ? 0 : getLocalSaveTs(row.store_key);
+              var _ct0 = new Date(row.updated_at || 0).getTime();
+              if (_lst0 && !isNaN(_ct0) && _ct0 < _lst0) {
+                console.warn('[CloudbaseStore] 本地 ' + row.store_key + ' 比云端新，保留本地数据');
+                return;
+              }
               // 本地刚清空该键且云端行更旧 → 跳过（防止刚清空的数据被云端旧数据复活）
               var cf = getClearFlag(row.store_key);
               if (cf) {
@@ -297,6 +333,7 @@ var CloudbaseStore = {
     _cache[key] = value;
     _cacheTimestamps[key] = new Date().toISOString();
     _recentWrites[key] = Date.now();
+    markLocalSaveTs(key, _recentWrites[key]); // 落盘保存时间，刷新后仍能判断"本地比云端新"
     // 新数据写入后，旧的"已清空"标记失效
     if (_countValue(value) > 0) removeClearFlag(key);
     // 同步写 localStorage 作为缓存
@@ -541,6 +578,12 @@ async function refreshFromCloud() {
       if (!key) return;
       // 跳过最近本地写入的 key（10 秒宽限）
       if (_recentWrites[key] && now - _recentWrites[key] < SKIP_WINDOW) return;
+      // 持久化的本地保存时间：本地比云端新时保留本地（刷新后 _recentWrites 已丢失）
+      var _lstR = _forcePull ? 0 : getLocalSaveTs(key);
+      if (_lstR) {
+        var _ctR = new Date(row.updated_at || 0).getTime();
+        if (!isNaN(_ctR) && _ctR < _lstR) return;
+      }
       // 防抖窗口内的 key 跳过：上传还没发出，本地即最新
       if (_debounceTimers[key]) return;
       // 本地刚清空该键：云端行比清空标记旧 → 跳过（防止刚清空的数据被云端旧数据复活）
@@ -606,9 +649,14 @@ async function forceRefreshFromCloud() {
   _recentWrites = {};
   var savedHold = _wageEditInputHoldUntil;
   _wageEditInputHoldUntil = 0; // 手动下载无视编辑输入保持，强制拉取云端最新
+  _forcePull = true;           // 手动下载无视"本地比云端新"的保护
   try {
-    return await refreshFromCloud();
+    var changed = await refreshFromCloud();
+    // 手动下载即接受云端为新基准，清除本地保存时间戳，避免后续自动刷新一直被跳过
+    try { (changed || []).forEach(function (k) { clearLocalSaveTs(k); }); } catch (e) {}
+    return changed;
   } finally {
+    _forcePull = false;
     // 把手动下载期间新出现的写入合并回去（理论上没有，防御）
     for (var k2 in _recentWrites) { savedRW[k2] = _recentWrites[k2]; }
     _recentWrites = savedRW;
@@ -633,6 +681,10 @@ async function migrateFromLocalStorage() {
   }
   if (loaded > 0) console.log('[CloudbaseStore] 从 localStorage 加载了', loaded, '个数据集（未自动上传，需手动"上传云端"）');
 }
+
+// 上传成功后清除本地保存时间戳，恢复正常接受云端刷新
+CloudbaseStore.clearLocalSaveTs = clearLocalSaveTs;
+CloudbaseStore.getLocalSaveTs = getLocalSaveTs;
 
 window.CloudbaseStore = CloudbaseStore;
 // 兼容页面内既有的 window.SupabaseStore 调用
