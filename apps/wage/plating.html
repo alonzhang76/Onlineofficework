@@ -8054,9 +8054,11 @@
                 closeBatchEditDeliveryBtn.addEventListener('click', hideBatchEditDeliveryModal);
             }
             
+            // 点击灰色遮罩层关闭（精确匹配遮罩元素，避免在输入框中拖动选中文本后误关）
             if (batchEditDeliveryModal) {
+                const batchEditBackdrop = batchEditDeliveryModal.querySelector('.bg-gray-600');
                 batchEditDeliveryModal.addEventListener('click', function(e) {
-                    if (e.target === batchEditDeliveryModal) {
+                    if (e.target === batchEditBackdrop) {
                         hideBatchEditDeliveryModal();
                     }
                 });
@@ -8314,10 +8316,15 @@
                 closeDeliveryBtn.addEventListener('click', hideDeliveryModal);
             }
             
-            // 点击模态框外部隐藏模态框
+            // 点击灰色遮罩层隐藏模态框
+            // 注意：不能用 e.target === addDeliveryModal 判断。在输入框/textarea 中拖动选中文本、
+            // 并将鼠标拖出白色面板到遮罩上释放时，浏览器合成的 click 事件 target 会被设为按下与
+            // 释放两点的最近公共祖先——也就是 addDeliveryModal 本身——从而误触发关闭。这里改为
+            // 精确匹配遮罩层元素，只响应真正点击遮罩的操作。
             if (addDeliveryModal) {
+                const deliveryBackdrop = addDeliveryModal.querySelector('.bg-gray-600');
                 addDeliveryModal.addEventListener('click', function(e) {
-                    if (e.target === addDeliveryModal) {
+                    if (e.target === deliveryBackdrop) {
                         hideDeliveryModal();
                     }
                 });
