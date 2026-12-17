@@ -435,7 +435,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
   .app{display:block}
   .sidebar,.topbar .tools,.sidebar-actions,.sidebar-foot,.addrow,.rowdel,
   .autopanel,.card-head .hinttxt,.note,.infobar,#orderWarn,.toast,
-  #expTypeModal,#centerView,#ledgerModal,#yunRuleModal,.float-tools,button,.btn{display:none!important}
+  #expTypeModal,#centerView,#invoiceStatsView,#ledgerModal,#yunRuleModal,.float-tools,button,.btn{display:none!important}
   .main{height:auto;overflow:visible;display:block;padding-top:0}
   .topbar{position:static;padding:3px 0 5px;margin-bottom:6px;border-bottom:1px solid #bbb;background:#fff}
   .topbar h2{font-size:13px}
@@ -510,7 +510,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
   /* 记录中心/流水展开区不参与主打印 */
   .pf-tip,.pf-detail-row{display:none!important}
   /* 计算全过程示意图打印（独立打印模式） */
-  body.flow-print .app,body.flow-print .center-view,body.flow-print .toast,
+  body.flow-print .app,body.flow-print .center-view,body.flow-print #invoiceStatsView,body.flow-print .toast,
   body.flow-print #yunRuleModal,body.flow-print #expTypeModal,body.flow-print #ledgerModal{display:none!important}
   body.flow-print #flowModal{position:static;inset:auto;display:block!important;background:#fff;padding:0}
   body.flow-print #flowModal .modal-box{max-width:none;box-shadow:none;border:none;overflow:visible!important;display:block!important}
@@ -550,7 +550,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
   body.flow-print .flow-final .t .d{font-size:8px;margin-top:1px}
   body.flow-print .flow-final .big b{font-size:17px}
   /* 开票信息单打印：只保留单据本身 */
-  body.sheet-print .app,body.sheet-print .center-view,body.sheet-print .toast,
+  body.sheet-print .app,body.sheet-print .center-view,body.sheet-print #invoiceStatsView,body.sheet-print .toast,
   body.sheet-print #yunRuleModal,body.sheet-print #expTypeModal,body.sheet-print #ledgerModal,
   body.sheet-print #flowModal{display:none!important}
   body.sheet-print #sheetModal{position:static;inset:auto;display:block!important;background:#fff;padding:0}
@@ -619,6 +619,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
       </div>
       <div class="tools">
         <button class="btn" id="btnFlow" style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8">📊 计算全过程</button>
+        <button class="btn" id="btnInvStats" style="background:#7c3aed;border-color:#6d28d9;color:#fff;font-weight:600">🧾 开票统计</button>
         <button class="btn" id="btnOpenCenter">📋 记录中心</button>
         <button class="btn" id="btnSettings">⚙ 设置</button>
         <button class="btn" id="btnCsv">导出 CSV</button>
@@ -792,7 +793,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
         </div>
       </div>
 
-      <!-- 发票登记：龙力/普利美 开给 无锡天梁，每个抬头一张 -->
+      <!-- 发票登记：各开票抬头（收款单位）开给 无锡天梁，每个抬头一张 -->
       <div class="card">
         <div class="card-head">
           <h3>发票登记 <small>Invoice Registration · 每个抬头一张</small></h3>
@@ -811,7 +812,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
             </tr></thead>
             <tbody id="bodyInvDoc"></tbody>
           </table></div>
-          <div class="note">💡 <b>开票方</b>＝龙力／普利美，购买方为无锡天梁。开票金额由该抬头「开票明细」合计自动计算，不可手改；填齐<b>发票号码 + 开票日期</b>后，该抬头才算「已开票」。发票号码全系统不可重复。</div>
+          <div class="note">💡 <b>开票方</b>＝各开票抬头（收款单位，可在「⚙ 设置 → 开票抬头」维护），购买方为无锡天梁。开票金额由该抬头「开票明细」合计自动计算，不可手改；填齐<b>发票号码 + 开票日期</b>后，该抬头才算「已开票」。发票号码全系统不可重复。</div>
         </div>
       </div>
 
@@ -918,6 +919,49 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
         <div id="cvCount"></div>
         <div class="pgs" id="cvPages"></div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- 开票统计：按月份 / 开票日期 / 收款单位汇总 -->
+<div class="center-view" id="invoiceStatsView" style="display:none">
+  <div class="cv-head">
+    <h2>🧾 开票统计 <small>按月 · 按开票日期 · 收款单位汇总</small></h2>
+    <button class="btn" id="btnCloseInvStats">✕ 返回编辑</button>
+  </div>
+  <div class="cv-body">
+    <div class="cv-toolbar">
+      <label class="inline-rate">月份 <input type="month" id="invStatsMonth"></label>
+      <button class="btn" id="invStatsPrev">‹ 上月</button>
+      <button class="btn" id="invStatsNext">下月 ›</button>
+      <button class="btn" id="invStatsAll">全部月份</button>
+      <span id="invStatsRange" class="hinttxt"></span>
+    </div>
+    <div class="cv-stats" id="invStatsSummary"></div>
+    <div class="cv-card" style="margin-bottom:12px">
+      <div style="padding:10px 14px;font-weight:650">按日汇总 <small style="font-weight:400;color:var(--muted)">每天开了多少发票、各收款单位金额</small></div>
+      <div class="tbl-wrap"><table class="cv" id="invStatsDayTable">
+        <thead id="invStatsDayHead"></thead>
+        <tbody id="invStatsDayBody"></tbody>
+        <tfoot id="invStatsDayFoot"></tfoot>
+      </table></div>
+    </div>
+    <div class="cv-card">
+      <div style="padding:10px 14px;font-weight:650">开票明细 <small style="font-weight:400;color:var(--muted)">金额来自运编号档案 → 开票明细；开票日期 / 发票号来自同档案的「发票登记」</small></div>
+      <div class="tbl-wrap"><table class="cv" id="invStatsDetailTable">
+        <thead><tr>
+          <th style="width:105px">开票日期</th>
+          <th style="width:110px">收款单位</th>
+          <th style="width:130px">发票号码</th>
+          <th style="width:110px">运编号</th>
+          <th>客户</th>
+          <th>订单号</th>
+          <th class="r" style="width:70px">品名数</th>
+          <th class="r" style="width:120px">开票金额</th>
+        </tr></thead>
+        <tbody id="invStatsDetailBody"></tbody>
+        <tfoot id="invStatsDetailFoot"></tfoot>
+      </table></div>
     </div>
   </div>
 </div>
@@ -1036,14 +1080,15 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
   </div>
 </div>
 
-<!-- 运编号规则设置弹窗 -->
+<!-- 设置弹窗：运编号规则 / 开票抬头 -->
 <div id="yunRuleModal" class="modal-mask" style="display:none">
   <div class="modal-box" style="max-width:520px">
     <div class="modal-head">
-      <h3>⚙ 运编号规则设置 <small>Shipping No. Rule</small></h3>
+      <h3>⚙ 设置 <small>Settings</small></h3>
       <span class="modal-close" id="yrClose">×</span>
     </div>
     <div class="modal-body">
+      <h4 style="font-size:12px;font-weight:650;margin-bottom:7px">运编号规则 <small style="font-size:9px;color:#9ca3af;font-weight:400">Shipping No. Rule</small></h4>
       <p class="modal-tip">运编号格式 = <b>数字前缀</b> ＋ <b>固定字母</b> ＋ <b>连续流水号（四位数）</b>。设定后，每次「组包出运」自动生成下一个编号，<b>连续 +1，不再按年份重置</b>；已有档案的运编号保持不变。</p>
       <div class="lm-grid">
         <div class="f"><label>数字前缀（纯数字，如 2026 或 26）</label><input id="yrPrefix" type="text" inputmode="numeric" placeholder="2026"></div>
@@ -1054,9 +1099,16 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
       <div class="yr-preview" id="yrPreview"></div>
       <div class="yr-warn" id="yrWarn"></div>
       <div class="yr-note">💡 若当前规则下已存在运编号，则自动取<b>已有最大流水号 +1</b>；若希望从新的起始编号重新计数，请同时修改「数字前缀」或「固定字母」以启用一套新序列。</div>
+
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
+        <h4 style="font-size:12px;font-weight:650;margin-bottom:7px">开票抬头（收款单位） <small style="font-size:9px;color:#9ca3af;font-weight:400">Invoice Payees</small></h4>
+        <p class="modal-tip">用于「开票明细」和「发票登记」的收款单位下拉选项，默认龙力、普利美；可新增、改名、调整顺序或删除。<b>改名后</b>，已有档案中的开票明细、发票登记和货款流水的对应抬头会同步更新。</p>
+        <div id="invPayeeList" class="et-list"></div>
+        <button class="addrow" id="invPayeeAdd" style="margin-top:8px">＋ 新增抬头</button>
+      </div>
     </div>
     <div class="modal-foot">
-      <button class="btn" id="yrReset">恢复默认</button>
+      <button class="btn" id="yrReset">恢复默认运编号规则</button>
       <button class="btn" id="yrCancel">取消</button>
       <button class="btn pri" id="yrSave">保存设置</button>
     </div>
@@ -1108,9 +1160,16 @@ function loadExpTypes(){try{const a=JSON.parse(_ls.getItem(EXP_KEY));if(Array.is
 let EXP_TYPES=loadExpTypes();
 function saveExpTypes(){_ls.setItem(EXP_KEY,JSON.stringify(EXP_TYPES))}
 const PAYEES=['无锡天梁'];                   // 收汇抬头
-const INV_PAYEES=['龙力','普利美'];           // 开票抬头
+const DEFAULT_INV_PAYEES=['龙力','普利美'];    // 默认开票抬头（可在「⚙ 设置」中新增 / 改名 / 删除）
 const PAY_AUTO='自动推断';                   // 货款收款抬头：留空时按开票明细自动推断
-const PAY_AUTO_PAYEE_OPTS=[PAY_AUTO,...INV_PAYEES]; // 货款流水的收款抬头可选项
+function defaultInvPayees(){return DEFAULT_INV_PAYEES.slice()}
+function invPayees(){
+  const list=(state&&Array.isArray(state.invPayees)?state.invPayees:[])
+    .map(p=>String(p||'').trim()).filter(Boolean);
+  return [...new Set(list.length?list:DEFAULT_INV_PAYEES)];
+}
+function payAutoPayeeOpts(){return [PAY_AUTO,...invPayees()]}
+function firstInvPayee(){return invPayees()[0]||'龙力'}
 const INFO_FIELDS=[
   {k:'yunNo',l:'运编号',en:'Shipping No.',cls:'span2'},
   {k:'customer',l:'客户',en:'Customer',cls:'span2'},
@@ -1137,7 +1196,7 @@ const INFO_FIELDS=[
 
 function newReceipt(){return {id:uid(),payee:'无锡天梁',orderNo:'',date:today(),amount:'',rate:'',adjust:'',bankFee:''}}
 function newExpense(){return {id:uid(),date:today(),type:EXP_TYPES[0]||'',amount:'',note:''}}
-function newInvoice(){return {id:uid(),payee:'龙力',orderNo:'',name:'烘房用炉架',qty:'1',price:'',note:''}}
+function newInvoice(){return {id:uid(),payee:firstInvPayee(),orderNo:'',name:'烘房用炉架',qty:'1',price:'',note:''}}
 function newRecord(name){
   return {
     id:uid(),name:name||'新票 '+today(),createdAt:Date.now(),
@@ -1380,7 +1439,11 @@ function kindFromPaymentMethod(v){
   if(s.indexOf('尾款')>=0)return '尾款';
   return '预付款';
 }
-function normInvPayee(v){return String(v||'').indexOf('普利美')>=0?'普利美':'龙力'}
+function normInvPayee(v){
+  const s=String(v||'').trim(),list=invPayees();
+  for(const p of list){if(s&&s.indexOf(p)>=0)return p}
+  return s&&s.indexOf('无锡')!==0?s:firstInvPayee();
+}
 /* 档案已关联的订单号：收汇 / 订单 / 开票 / 货款 / 出口记录 / 基本信息 */
 function recOrderSet(r){
   const set=new Set();
@@ -1815,7 +1878,7 @@ function groupShipment(nos){
     const prods=(o&&Array.isArray(o.products)&&o.products.length)?o.products:[null];
     prods.forEach(p=>{
       invLines.push({
-        id:uid(),payee:'龙力',orderNo:no,
+        id:uid(),payee:firstInvPayee(),orderNo:no,
         name:p?(p.name||'烘房用炉架'):'烘房用炉架',
         qty:p?(p.qty||'1'):'1',
         price:p?(p.unitPrice||''):'',
@@ -1848,9 +1911,11 @@ function load(){
       }
     }catch(e){}
   }
-  return {records:[],activeId:null,orderLedger:[],receiptLedger:[],payLedger:[],notes:[],yunRule:defaultYunRule()};
+  return {records:[],activeId:null,orderLedger:[],receiptLedger:[],payLedger:[],notes:[],yunRule:defaultYunRule(),invPayees:defaultInvPayees()};
 }
 function migrate(d){
+  const __ip=(Array.isArray(d.invPayees)?d.invPayees:[]).map(s=>String(s||'').trim()).filter(Boolean);
+  d.invPayees=__ip.length?[...new Set(__ip)]:defaultInvPayees();
   const __seenIds=new Set();
   d.records.forEach(r=>{
     // 补全/去重记录 id：旧数据若缺 id，会导致 查看/删除 按钮的 data-id 匹配不上而删不掉
@@ -1871,7 +1936,7 @@ function migrate(d){
     if(r.info.orderNo&&!r.orders.length)r.orders.push({id:uid(),orderNo:r.info.orderNo,amount:'',note:''});
     r.receipts.forEach(x=>{if(!x.payee)x.payee='无锡天梁';if(x.orderNo===undefined)x.orderNo=(r.info.orderNo||'');delete x.agentFee;delete x.domesticFee;delete x.freight;delete x.otherFee});
     const recNos=[...new Set((r.receipts||[]).map(x=>(x.orderNo||'').trim()).filter(Boolean))];
-    r.invoices.forEach(x=>{if(!x.name)x.name='烘房用炉架';if(!x.payee)x.payee='龙力';if(x.orderNo===undefined)x.orderNo=(recNos.length===1?recNos[0]:'')});
+    r.invoices.forEach(x=>{if(!x.name)x.name='烘房用炉架';if(!x.payee)x.payee=d.invPayees[0]||'龙力';if(x.orderNo===undefined)x.orderNo=(recNos.length===1?recNos[0]:'')});
     if(!Array.isArray(r.invoiceDocs))r.invoiceDocs=[];
     /* 付款记录按订单号拆分登记：旧档案在只有一个订单号时自动带入 */
     const payNos=[...new Set([...(r.invoices||[]).map(x=>(x.orderNo||'').trim()),...recNos].filter(Boolean))];
@@ -2176,7 +2241,7 @@ function renderOrders(){
 /* ===== 发票登记：龙力／普利美 开给 无锡天梁，每个抬头一张 ===== */
 function payeeInvTotals(r){
   const m={};
-  (r.invoices||[]).forEach(x=>{const p=x.payee||'龙力';m[p]=(m[p]||0)+num(x.qty)*num(x.price)});
+  (r.invoices||[]).forEach(x=>{const p=x.payee||firstInvPayee();m[p]=(m[p]||0)+num(x.qty)*num(x.price)});
   return m;
 }
 function invDocFor(r,payee){return (r.invoiceDocs||[]).find(d=>d.payee===payee)}
@@ -2220,7 +2285,7 @@ function orderInvState(orderNo){
     (r.invoices||[]).forEach(x=>{
       if(String(x.orderNo||'').trim()!==orderNo)return;
       total++;
-      if(invDocStatus(r,x.payee||'龙力')==='done')ok++;
+      if(invDocStatus(r,x.payee||firstInvPayee())==='done')ok++;
     });
   });
   if(!total)return 'none';
@@ -2375,7 +2440,7 @@ function renderRows(){
 
   $('#bodyInv').innerHTML=r.invoices.map((x,i)=>`
     <tr>
-      <td><select data-t="invoices" data-i="${i}" data-k="payee">${INV_PAYEES.map(p=>`<option ${p===(x.payee||'龙力')?'selected':''}>${p}</option>`).join('')}</select></td>
+      <td><select data-t="invoices" data-i="${i}" data-k="payee">${[...new Set([...(x.payee?[x.payee]:[firstInvPayee()]),...invPayees()])].map(p=>`<option ${p===(x.payee||firstInvPayee())?'selected':''}>${esc(p)}</option>`).join('')}</select></td>
       <td><select data-t="invoices" data-i="${i}" data-k="orderNo" title="选项实时来自收汇记录中的订单号">${invOrderOptsHTML(x.orderNo||'')}</select></td>
       <td><input data-t="invoices" data-i="${i}" data-k="name" value="${esc(x.name)}" placeholder="品名"></td>
       <td class="r"><input class="num" type="number" step="any" data-t="invoices" data-i="${i}" data-k="qty" value="${esc(x.qty)}"></td>
@@ -2515,8 +2580,7 @@ function calc(){
   if(phEl){
     const phTag=(label,v,cls)=>`<span class="tag ${cls}">${esc(label)} 已付 <b>${fmt(v)}</b></span>`;
     phEl.innerHTML='<span>🏦 货款收款抬头（按开票明细自动推断）</span>'+
-      (phs['龙力']?phTag('龙力',phs['龙力'],'ll'):'')+
-      (phs['普利美']?phTag('普利美',phs['普利美'],'plm'):'')+
+      invPayees().map((p,idx)=>phs[p]?phTag(p,phs[p],idx===0?'ll':idx===1?'plm':''):'').join('')+
       (phs['待指定']?phTag('待指定',phs['待指定'],'unk'):'')+
       `<span class="hint">${Object.keys(phs).length?'「记录中心 → ⑤ 货款流水」可按日期查看并展开各订单号明细':'尚未登记货款；每笔请按订单号拆分填写，抬头自动推断'}</span>`;
   }
@@ -2838,12 +2902,44 @@ function yrRenderPreview(){
         ? `当前规则下已有 <b>${mx.count}</b> 个运编号，最大流水号 <b>${mx.max}</b>，故下一个为 <b>${mx.max+1}</b>（起始编号 ${q.start} 仅在无历史编号时生效）。`
         : `当前规则下暂无运编号，将从起始编号 <b>${q.start}</b> 开始，之后每次自动 +1 连续。`);
 }
+/* ---- 开票抬头管理（设置内） ---- */
+let editInvPayees=[];
+function renderInvPayeeList(){
+  $('#invPayeeList').innerHTML=editInvPayees.map((row,i)=>`
+    <div class="et-row">
+      <input type="text" value="${esc(row.name)}" data-ip="${i}" placeholder="收款单位名称">
+      <div class="et-op">
+        <button data-ipup="${i}" ${i===0?'disabled':''} title="上移">↑</button>
+        <button data-ipdown="${i}" ${i===editInvPayees.length-1?'disabled':''} title="下移">↓</button>
+        <button class="del" data-ipdel="${i}" title="删除">×</button>
+      </div>
+    </div>`).join('')||'<div style="font-size:10.5px;color:#9ca3af">暂无抬头，请新增</div>';
+}
+$('#invPayeeAdd').onclick=()=>{
+  editInvPayees.push({orig:'',name:''});
+  renderInvPayeeList();
+  const inputs=$('#invPayeeList').querySelectorAll('input[data-ip]');
+  inputs[inputs.length-1]?.focus();
+};
+$('#invPayeeList').addEventListener('input',e=>{
+  if(e.target.dataset.ip===undefined)return;
+  const row=editInvPayees[+e.target.dataset.ip];
+  if(row)row.name=e.target.value;
+});
+$('#invPayeeList').addEventListener('click',e=>{
+  const up=e.target.closest('[data-ipup]'),down=e.target.closest('[data-ipdown]'),del=e.target.closest('[data-ipdel]');
+  if(up){const i=+up.dataset.ipup;[editInvPayees[i-1],editInvPayees[i]]=[editInvPayees[i],editInvPayees[i-1]];renderInvPayeeList()}
+  else if(down){const i=+down.dataset.ipdown;[editInvPayees[i+1],editInvPayees[i]]=[editInvPayees[i],editInvPayees[i+1]];renderInvPayeeList()}
+  else if(del){const i=+del.dataset.ipdel;editInvPayees.splice(i,1);renderInvPayeeList()}
+});
 function openYunRule(){
   const q=yunRule();
   $('#yrPrefix').value=q.prefix;
   $('#yrLetters').value=q.letters;
   $('#yrDigits').value=String(q.digits);
   $('#yrStart').value=String(q.start);
+  editInvPayees=invPayees().map(p=>({orig:p,name:p}));
+  renderInvPayeeList();
   yrRenderPreview();
   $('#yunRuleModal').style.display='flex';
 }
@@ -2868,10 +2964,30 @@ $('#yrSave').onclick=()=>{
   const q=yrReadDraft();
   if(!/^\d+$/.test(q.prefix)){toast('数字前缀只能是数字，如 2026 或 26');return}
   if(!/^[A-Z]+$/.test(q.letters)){toast('固定字母只能是英文字母，如 LORI');return}
+  // 开票抬头：校验 + 改名映射
+  const newPayees=[],renameMap={};
+  editInvPayees.forEach(row=>{
+    const name=String(row.name||'').trim();
+    if(!name)return;
+    if(newPayees.includes(name))return;
+    newPayees.push(name);
+    if(row.orig&&row.orig!==name)renameMap[row.orig]=name;
+  });
+  if(!newPayees.length){toast('至少保留一个开票抬头');return}
+  if(Object.keys(renameMap).length){
+    state.records.forEach(r=>{
+      (r.invoices||[]).forEach(x=>{if(x.payee&&renameMap[x.payee])x.payee=renameMap[x.payee]});
+      (r.invoiceDocs||[]).forEach(d=>{if(d.payee&&renameMap[d.payee])d.payee=renameMap[d.payee]});
+    });
+    (state.payLedger||[]).forEach(x=>{if(x.payee&&renameMap[x.payee])x.payee=renameMap[x.payee]});
+  }
   state.yunRule=q;
+  state.invPayees=newPayees;
   closeYunRule();save();
+  renderAll();
   if($('#centerView').style.display!=='none')renderCenter();
-  toast('运编号规则已保存，下一个：'+nextYunNo());
+  if($('#invoiceStatsView').style.display!=='none')renderInvoiceStats();
+  toast('设置已保存，下一个运编号：'+nextYunNo());
 };
 
 document.addEventListener('click',e=>{
@@ -3085,7 +3201,7 @@ const LEDGER_FIELDS={
     {k:'orderNo',l:'订单号',type:'text',list:'ledgerOrderNos',ph:'输入或点选，下拉显示客户/金额/已收/欠款'},
     {k:'kind',l:'款项类型（尾款需先开票，每单仅一次）',type:'select',opts:PAY_KINDS},
     {k:'amount',l:'付款金额',type:'number'},
-    {k:'payee',l:'收款抬头（选「自动推断」按开票明细带出）',type:'select',opts:PAY_AUTO_PAYEE_OPTS},
+    {k:'payee',l:'收款抬头（选「自动推断」按开票明细带出）',type:'select',opts:payAutoPayeeOpts},
     {k:'note',l:'备注',full:true}
   ]
 };
@@ -3100,7 +3216,7 @@ function cvStatusOptionsHTML(tab){
   if(tab==='archive'){
     const g=(label,items)=>'<optgroup label="'+label+'">'+items.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('')+'</optgroup>';
     return '<option value="">全部状态</option>'
-      +g('货款状态（付龙力 / 普利美）',[
+      +g('货款状态（按开票抬头付款）',[
         ['pay:paid','已付清'],
         ['pay:owe','欠款'],
         ['pay:over','多付'],
@@ -4053,8 +4169,8 @@ function renderCenter(){
   st.innerHTML=cvStatusOptionsHTML(cv.tab);
   st.value=cv.status;st.style.display=isGroup?'none':'';
   const pe=$('#cvPayee');
-  const peOpts=cv.tab==='archive'?[['','全部抬头'],['龙力','龙力'],['普利美','普利美']]
-    :isFlow?[['','全部抬头'],['龙力','龙力'],['普利美','普利美'],['待指定','待指定']]
+  const peOpts=cv.tab==='archive'?[['','全部抬头'],...invPayees().map(p=>[p,p])]
+    :isFlow?[['','全部抬头'],...invPayees().map(p=>[p,p]),['待指定','待指定']]
     :cv.tab==='receipts'?[['','全部抬头'],['无锡天梁','无锡天梁']]:[['','全部']];
   pe.innerHTML=peOpts.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('');
   pe.value=cv.payee;pe.style.display=(cv.tab==='archive'||cv.tab==='receipts'||isFlow)?'':'none';
@@ -4103,7 +4219,7 @@ function renderCenter(){
   ph+='<button data-cvpage="next"'+(cv.page===pages?' disabled':'')+'>下一页 ›</button>';
   $('#cvPages').innerHTML=ph;
 }
-function openCenter(){autoSyncBusinessData();renderCenter();$('#centerView').style.display='flex'}
+function openCenter(){autoSyncBusinessData();renderCenter();$('#invoiceStatsView').style.display='none';$('#centerView').style.display='flex'}
 $('#btnOpenCenter').onclick=openCenter;
 $('#btnAddPay').onclick=()=>openLedgerForm('payments',null);
 $('#btnCloseCenter').onclick=()=>{$('#centerView').style.display='none';renderAll()};
@@ -4564,6 +4680,7 @@ function reloadFromStorage(){
       const lm=$('#ledgerModal'); if(lm&&lm.style.display==='flex'){ lm.style.display='none'; lmCtx=null; }
       renderAll();
       const cv=$('#centerView'); if(cv&&cv.style.display==='flex') renderCenter();
+      const isv=$('#invoiceStatsView'); if(isv&&isv.style.display==='flex') renderInvoiceStats();
     }
   }catch(e){}
 }
@@ -4571,8 +4688,136 @@ window.addEventListener('storage',function(e){
   if(e.key===KEY){ clearTimeout(_reloadTimer); _reloadTimer=setTimeout(reloadFromStorage,150); }
   else if(e.key===EXP_KEY){ EXP_TYPES=loadExpTypes(); renderAll(); const cv=$('#centerView'); if(cv&&cv.style.display==='flex') renderCenter(); }
 });
+/* ===== 开票统计：按月份 / 开票日期 / 收款单位汇总（数据源：运编号档案） ===== */
+let invStatsTouched=false;
+function collectInvoiceStatRows(){
+  const rows=[];
+  state.records.forEach(r=>{
+    const info=r.info||{};
+    const totals=payeeInvTotals(r);
+    const orders=[...recOrderSet(r)].join('、');
+    Object.keys(totals).forEach(payee0=>{
+      const amount=totals[payee0]||0;
+      if(!(amount>0))return; // 该抬头没有开票明细金额
+      const payee=String(payee0||'').trim()||firstInvPayee();
+      const d=invDocFor(r,payee0)||invDocFor(r,payee);
+      if(!d)return;
+      const date=toDateInput(d.date);
+      if(!date)return; // 未登记开票日期的不计入
+      const items=(r.invoices||[]).filter(x=>(String(x.payee||'').trim()||firstInvPayee())===payee).length;
+      rows.push({
+        date:date,month:date.slice(0,7),payee:payee,
+        invoiceNo:String(d.no||'').trim(),
+        yunNo:String(info.yunNo||'').trim(),
+        customer:String(info.customer||'').trim(),
+        orderNos:orders,itemCount:items,amount:amount
+      });
+    });
+  });
+  rows.sort((a,b)=>a.date.localeCompare(b.date)||a.payee.localeCompare(b.payee,'zh-CN')||a.invoiceNo.localeCompare(b.invoiceNo));
+  return rows;
+}
+function renderInvoiceStats(){
+  const monthEl=$('#invStatsMonth');
+  const month=monthEl?monthEl.value:'';
+  const all=collectInvoiceStatRows();
+  const rows=month?all.filter(r=>r.month===month):all;
+  const payees=invPayees().slice();
+  rows.forEach(r=>{if(r.payee&&!payees.includes(r.payee))payees.push(r.payee)});
+  const total=rows.reduce((a,r)=>a+r.amount,0);
+  const days=[...new Set(rows.map(r=>r.date))].sort();
+  const invCount=rows.length;
+
+  // 顶部汇总
+  const summary=[{l:'开票日期数',v:days.length+' 天'},{l:'发票份数',v:invCount+' 份'},{l:'开票金额合计',v:fmt(total)}];
+  payees.forEach(p=>{
+    const v=rows.filter(r=>r.payee===p).reduce((a,r)=>a+r.amount,0);
+    summary.push({l:p+' 开票金额',v:fmt(v)});
+  });
+  const sumEl=$('#invStatsSummary');
+  if(sumEl){
+    sumEl.classList.toggle('many',summary.length>8);
+    sumEl.innerHTML=summary.map(s=>`<div class="cv-stat"><div class="l">${esc(s.l)}</div><div class="v">${esc(s.v)}</div></div>`).join('');
+  }
+  const rangeEl=$('#invStatsRange');
+  if(rangeEl)rangeEl.textContent=(month||'全部月份')+' · 共 '+invCount+' 张发票 · 合计 '+fmt(total);
+
+  // 按日汇总
+  const head=$('#invStatsDayHead'),body=$('#invStatsDayBody'),foot=$('#invStatsDayFoot');
+  if(head)head.innerHTML='<tr><th>开票日期</th><th class="r">发票份数</th>'+payees.map(p=>`<th class="r">${esc(p)}</th>`).join('')+'<th class="r">合计</th></tr>';
+  if(!days.length){
+    if(body)body.innerHTML='<tr><td colspan="'+(3+payees.length)+'" style="text-align:center;padding:28px;color:#9ca3af">当前范围没有开票记录</td></tr>';
+    if(foot)foot.innerHTML='';
+  }else{
+    const dayPayee={},dayCount={};
+    rows.forEach(r=>{
+      dayCount[r.date]=dayCount[r.date]||{};
+      dayCount[r.date].n=(dayCount[r.date].n||0)+1;
+      dayPayee[r.date]=dayPayee[r.date]||{};
+      dayPayee[r.date][r.payee]=(dayPayee[r.date][r.payee]||0)+r.amount;
+    });
+    if(body)body.innerHTML=days.map(d=>{
+      const amt=rows.filter(r=>r.date===d).reduce((a,r)=>a+r.amount,0);
+      return `<tr><td><b>${esc(d)}</b></td><td class="r">${dayCount[d].n}</td>`
+        +payees.map(p=>{const v=(dayPayee[d]||{})[p]||0;return `<td class="r">${v?fmt(v):'—'}</td>`}).join('')
+        +`<td class="r"><b>${fmt(amt)}</b></td></tr>`;
+    }).join('');
+    if(foot)foot.innerHTML='<tr><td>合计</td><td class="r">'+invCount+'</td>'
+      +payees.map(p=>{const v=rows.filter(r=>r.payee===p).reduce((a,r)=>a+r.amount,0);return '<td class="r">'+fmt(v)+'</td>'}).join('')
+      +'<td class="r">'+fmt(total)+'</td></tr>';
+  }
+
+  // 开票明细
+  const dbody=$('#invStatsDetailBody'),dfoot=$('#invStatsDetailFoot');
+  if(!rows.length){
+    if(dbody)dbody.innerHTML='<tr><td colspan="8" style="text-align:center;padding:28px;color:#9ca3af">当前范围没有开票记录</td></tr>';
+    if(dfoot)dfoot.innerHTML='';
+  }else{
+    if(dbody)dbody.innerHTML=rows.map(r=>`<tr>
+      <td>${esc(r.date)}</td>
+      <td><b>${esc(r.payee)}</b></td>
+      <td>${esc(r.invoiceNo||'—')}</td>
+      <td>${esc(r.yunNo||'—')}</td>
+      <td>${esc(r.customer||'—')}</td>
+      <td>${esc(r.orderNos||'—')}</td>
+      <td class="r">${r.itemCount}</td>
+      <td class="r"><b>${fmt(r.amount)}</b></td>
+    </tr>`).join('');
+    if(dfoot)dfoot.innerHTML='<tr><td colspan="7">合计（'+invCount+' 张发票）</td><td class="r">'+fmt(total)+'</td></tr>';
+  }
+}
+function shiftInvStatsMonth(delta){
+  const el=$('#invStatsMonth');
+  if(!el)return;
+  const base=(el.value||new Date().toISOString().slice(0,7))+'-01';
+  const d=new Date(base+'T00:00:00');
+  d.setMonth(d.getMonth()+delta);
+  el.value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+  invStatsTouched=true;
+  renderInvoiceStats();
+}
+function openInvoiceStats(){
+  const el=$('#invStatsMonth');
+  if(!invStatsTouched&&el){
+    const rows=collectInvoiceStatRows();
+    const months=rows.map(r=>r.month).filter(Boolean).sort();
+    const cur=new Date().toISOString().slice(0,7);
+    el.value=months.length?(months.includes(cur)?cur:months[months.length-1]):cur;
+    invStatsTouched=true;
+  }
+  renderInvoiceStats();
+  $('#centerView').style.display='none';
+  $('#invoiceStatsView').style.display='flex';
+}
+$('#btnInvStats').onclick=openInvoiceStats;
+$('#btnCloseInvStats').onclick=()=>{$('#invoiceStatsView').style.display='none';renderAll()};
+$('#invStatsMonth').addEventListener('change',()=>{invStatsTouched=true;renderInvoiceStats()});
+$('#invStatsPrev').onclick=()=>shiftInvStatsMonth(-1);
+$('#invStatsNext').onclick=()=>shiftInvStatsMonth(1);
+$('#invStatsAll').onclick=()=>{invStatsTouched=true;$('#invStatsMonth').value='';renderInvoiceStats()};
+
 /* 暴露给父页面调用 */
-window.AgentApp={ reload:reloadFromStorage, refresh:function(){ renderAll(); const cv=$('#centerView'); if(cv&&cv.style.display==='flex') renderCenter(); }, getState:function(){ return state; },
+window.AgentApp={ reload:reloadFromStorage, refresh:function(){ renderAll(); const cv=$('#centerView'); if(cv&&cv.style.display==='flex') renderCenter(); const isv=$('#invoiceStatsView'); if(isv&&isv.style.display==='flex') renderInvoiceStats(); }, getState:function(){ return state; },
   showCenter:function(tab){ if(tab&&['orders','receipts','group','archive','payflow','notes'].indexOf(tab)>=0){ cv.tab=tab; cv.page=1; } openCenter(); } };
 
 renderAll();

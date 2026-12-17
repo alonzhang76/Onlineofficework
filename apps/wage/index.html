@@ -1753,7 +1753,7 @@ const UI = {
       try { renderMonthlySummary(); } catch(e) { console.warn('[UI.init] renderMonthlySummary:', e); }
       // 确保 datalist 在所有数据加载后被刷新
       try { getActiveOrderInfoDatalist(); } catch(e) { console.warn('[UI.init] getActiveOrderInfoDatalist:', e); }
-      // 拉取 salary-manage 的员工社保状态、wicketorders 的已出货订单号，之后定时/回到页面时刷新
+      // 拉取 salary-manage 的员工社保状态、开票核算运编号档案的已出货订单号，之后定时/回到页面时刷新
       try { pullSalaryEmployeeSocialStatus(); } catch(e) { console.warn('[UI.init] 社保状态:', e); }
       try { pullShippedOrdersFromWicket(); } catch(e) { console.warn('[UI.init] 已出货订单:', e); }
       // 上次保存若有没上传成功的键，这里补传；之后每 20 秒自动重试
@@ -2171,7 +2171,7 @@ window.wageOrderDebug = function (orderNo) {
     订单是否存在: !!order,
     订单状态: order ? getOrderStatus(order) : '-',
     订单自身出货日期: order ? sanitizeDateValue(order.shipDate) : '-',
-    出口同步出货日期: getWageShippedDateMap().get(key) || '(无)',
+    运编号档案出货日期: getWageShippedDateMap().get(key) || '(无)',
     日期缓存条数: getWageShippedDateMap().size,
     录入日期: document.getElementById('entryDate') ? document.getElementById('entryDate').value : '-',
     下拉是否包含: !!opt
@@ -3304,11 +3304,10 @@ async function pullSalaryEmployeeSocialStatus() {
   }
 }
 
-// ===================== 从外贸出口管理（wicketorders）读取已出货订单号 =====================
-// 出口记录「订单号」支持一个或多个（英文/中文逗号分隔），这些订单在订单管理中显示为「已出货」。
-const WAGE_SHIPPED_CACHE_KEY = 'wage_export_shipped_orders';
-const WAGE_SHIPPED_DATES_KEY = 'wage_export_shipped_dates';
-const WAGE_SHIPPED_SYNC_KEY = 'wage_order_shipped_sync';
+// ===================== 从开票核算「运编号档案」读取已出货订单号 =====================
+// 运编号档案记录条填写了「出货日期」，即表示该档案内的一个或多个订单号已出货。
+const WAGE_SHIPPED_CACHE_KEY = 'wage_invoice_archive_shipped_orders';
+const WAGE_SHIPPED_DATES_KEY = 'wage_invoice_archive_shipped_dates';
 let wageShippedOrderSet = null;
 let wageShippedDateMap = null;
 
@@ -3316,7 +3315,7 @@ function normalizeWageOrderNo(value) {
   return String(value == null ? '' : value).trim().toUpperCase();
 }
 
-/** 已出货订单的出货日期缓存：订单号 → YYYY-MM-DD（来源：外贸出口管理同步） */
+/** 已出货订单的出货日期缓存：订单号 → YYYY-MM-DD（来源：开票核算运编号档案） */
 function getWageShippedDateMap() {
   if (wageShippedDateMap) return wageShippedDateMap;
   try {
@@ -3332,7 +3331,7 @@ function getWageShippedDateMap() {
   return wageShippedDateMap;
 }
 
-/** 取订单的实际出货日期：优先订单自身的出货日期，其次出口同步过来的日期 */
+/** 取订单的实际出货日期：优先订单自身的出货日期，其次运编号档案同步过来的日期 */
 function getOrderShipDate(o) {
   if (!o) return '';
   return sanitizeDateValue(o.shipDate) || getWageShippedDateMap().get(normalizeWageOrderNo(o.orderNo)) || '';
@@ -3349,49 +3348,44 @@ function getWageShippedOrderSet() {
   return wageShippedOrderSet;
 }
 
-function isOrderShippedByExport(order) {
+function isOrderShippedByArchive(order) {
   const orderNo = order && order.orderNo;
   return !!(orderNo && getWageShippedOrderSet().has(normalizeWageOrderNo(orderNo)));
 }
 
-/** 直接读取外贸出口管理（wicketorders）云端的出口记录，计算「订单号 → 最近出货日期」。
- *  不依赖 wicketorders 页面是否打开过，补录工序时才能按日期保留已出货订单。 */
-const WICKET_EXPORT_CLOUD_KEY = 'wicketorders__exportRecords';
-async function pullShippedDatesFromWicket(sb) {
-  try {
-    const res = await sb.from('app_data_store').select('payload').eq('id', WICKET_EXPORT_CLOUD_KEY);
-    if (res && res.error) return false;
-    const row = res && Array.isArray(res.data) && res.data.length ? res.data[0] : null;
-    if (!row || row.payload == null) return false;
-    let records = row.payload;
-    if (typeof records === 'string') {
-      try { records = JSON.parse(records); } catch (e) { records = null; }
-    }
-    if (!Array.isArray(records)) return false;
-    const dateObj = {};
-    records.forEach(r => {
-      if (!r) return;
-      const date = sanitizeDateValue(r.shipDate) || sanitizeDateValue(r.exportDate);
-      if (!date) return;
-      String(r.orderNo || '').split(/[,，]/).forEach(no => {
-        const key = normalizeWageOrderNo(no);
-        if (!key) return;
-        if (!dateObj[key] || date > dateObj[key]) dateObj[key] = date;
-      });
+/** 从一条运编号档案中收集其关联的全部订单号 */
+function collectArchiveOrderNos(record, orderLedger) {
+  const set = new Set();
+  const addValue = v => {
+    String(v == null ? '' : v).split(/[,，;；、\s]+/).forEach(no => {
+      const key = normalizeWageOrderNo(no);
+      if (key) set.add(key);
     });
-    const nextRaw = JSON.stringify(dateObj);
-    const prevRaw = localStorage.getItem(WAGE_SHIPPED_DATES_KEY) || '';
-    if (nextRaw === prevRaw) return true;
-    try { localStorage.setItem(WAGE_SHIPPED_DATES_KEY, nextRaw); } catch (e) {}
-    wageShippedDateMap = null;
-    try { getActiveOrderInfoDatalist(); } catch (e) {}
-    return true;
-  } catch (e) {
-    console.warn('读取出口记录出货日期失败:', e);
-    return false;
+  };
+  if (!record) return set;
+  const info = record.info || {};
+  addValue(info.orderNo);
+  (Array.isArray(record.exportOrderNos) ? record.exportOrderNos : []).forEach(addValue);
+  ['orders', 'receipts', 'invoices', 'prepays', 'balances'].forEach(k => {
+    (Array.isArray(record[k]) ? record[k] : []).forEach(x => { if (x) addValue(x.orderNo); });
+  });
+  if (record.orderMeta && typeof record.orderMeta === 'object') {
+    Object.keys(record.orderMeta).forEach(addValue);
   }
+  // 组包出运时会把订单台账的 yunNo 绑定到该运编号
+  const yunNo = String(info.yunNo || '').trim().toUpperCase();
+  if (yunNo && Array.isArray(orderLedger)) {
+    orderLedger.forEach(o => {
+      if (o && String(o.yunNo || '').trim().toUpperCase() === yunNo) addValue(o.orderNo);
+    });
+  }
+  return set;
 }
 
+/** 直接读取开票核算（wicketorders → 开票核算）云端的运编号档案（invoice_calc_v4），
+ *  把带「出货日期」的档案内的订单号标记为已出货，并记录出货日期。
+ *  不依赖 wicketorders 页面是否打开过，补录工序时才能按日期保留已出货订单。 */
+const WICKET_INVOICE_CLOUD_KEY = 'wicketorders__invoice_calc_v4';
 async function pullShippedOrdersFromWicket() {
   try {
     let sb = null;
@@ -3400,31 +3394,36 @@ async function pullShippedOrdersFromWicket() {
       await new Promise(r => setTimeout(r, 200));
     }
     if (!sb) return 0;
-    // 先从出口记录同步各订单的出货日期（更全、且不依赖 wicketorders 页面是否打开）
-    const hasExportDates = await pullShippedDatesFromWicket(sb);
-    const res = await sb.from('app_data_store').select('payload, updated_at').eq('id', WAGE_SHIPPED_SYNC_KEY);
+    const res = await sb.from('app_data_store').select('payload').eq('id', WICKET_INVOICE_CLOUD_KEY);
     if (res && res.error) throw res.error;
-    const payload = res && Array.isArray(res.data) && res.data.length ? res.data[0].payload : null;
-    if (!payload || payload.type !== 'shippedOrders' || !Array.isArray(payload.orderNos)) return 0;
-    const nextSet = new Set(payload.orderNos.map(normalizeWageOrderNo).filter(Boolean));
+    const row = res && Array.isArray(res.data) && res.data.length ? res.data[0] : null;
+    if (!row || row.payload == null) return 0;
+    let payload = row.payload;
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload); } catch (e) { payload = null; }
+    }
+    if (!payload || typeof payload !== 'object') return 0;
+    const records = Array.isArray(payload.records) ? payload.records : [];
+    const orderLedger = Array.isArray(payload.orderLedger) ? payload.orderLedger : [];
+
+    const nextSet = new Set();
+    const dateObj = {};
+    records.forEach(r => {
+      if (!r) return;
+      const date = sanitizeDateValue(r.info && r.info.shipDate);
+      if (!date) return; // 无出货日期的运编号档案不算已出货
+      collectArchiveOrderNos(r, orderLedger).forEach(key => {
+        nextSet.add(key);
+        if (!dateObj[key] || date > dateObj[key]) dateObj[key] = date;
+      });
+    });
+
     const before = Array.from(getWageShippedOrderSet()).sort().join('|');
     const after = Array.from(nextSet).sort().join('|');
-
-    // 出货日期：用于「工序登记」补录时保留录入日期前 15 天内已出货的订单
-    let dateObj = null;
-    if (payload.orderShipDates && typeof payload.orderShipDates === 'object') {
-      dateObj = {};
-      Object.keys(payload.orderShipDates).forEach(k => {
-        const key = normalizeWageOrderNo(k);
-        const d = sanitizeDateValue(payload.orderShipDates[k]);
-        if (key && d) dateObj[key] = d;
-      });
-    }
+    const nextDatesRaw = JSON.stringify(dateObj);
     const prevDatesRaw = localStorage.getItem(WAGE_SHIPPED_DATES_KEY) || '';
-    // 出口记录同步成功时以其为准，避免专用同步键里的旧数据覆盖更完整的日期
-    const nextDatesRaw = (dateObj && !hasExportDates) ? JSON.stringify(dateObj) : prevDatesRaw;
+    if (before === after && prevDatesRaw === nextDatesRaw) return nextSet.size;
 
-    if (before === after && prevDatesRaw === nextDatesRaw) return 0;
     wageShippedOrderSet = nextSet;
     try { localStorage.setItem(WAGE_SHIPPED_CACHE_KEY, JSON.stringify(Array.from(nextSet))); } catch (e) {}
     if (prevDatesRaw !== nextDatesRaw) {
@@ -3435,7 +3434,7 @@ async function pullShippedOrdersFromWicket() {
     try { getActiveOrderInfoDatalist(); } catch (e) {}
     return nextSet.size;
   } catch (e) {
-    console.warn('读取出口已出货订单号失败:', e);
+    console.warn('读取运编号档案已出货订单号失败:', e);
     return 0;
   }
 }
@@ -5611,8 +5610,8 @@ function getOrderWageIndex() {
 
 function getOrderStatus(o) {
   if (!o) return '待生产';
-  // (1) 已出货：外贸出口管理（wicketorders）已登记该订单号，或订单已填写出货日期
-  if (o.shipDate || isOrderShippedByExport(o)) return '已出货';
+  // (1) 已出货：开票核算「运编号档案」已登记且填写了出货日期的订单号，或订单已填写出货日期
+  if (o.shipDate || isOrderShippedByArchive(o)) return '已出货';
   // 手动重开：订单带 productionReopen 标记时强制视为"生产中"，
   // 仅改状态显示，不删除/修改任何工序与工资记录（包装结束日期 packDate 不参与状态判定）
   if (o.productionReopen) return '生产中';
