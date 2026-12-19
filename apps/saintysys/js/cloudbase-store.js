@@ -458,6 +458,13 @@ function setSync(key, value) {
   _recentWrites[key] = Date.now();
   notifyStatus('pending');
 
+  // 新增/编辑后立即写入浏览器缓存（localStorage），保证刷新/离线也不丢最新数据
+  try {
+    var origSet = (window._origLocalStorage && window._origLocalStorage.setItem) || localStorage.setItem.bind(localStorage);
+    origSet(key, JSON.stringify(value));
+    origSet('_lastLocalSave_' + key, String(Date.now()));
+  } catch (e) {}
+
   // 清除该 key 之前的定时器（防抖）
   if (_debounceTimers[key]) {
     clearTimeout(_debounceTimers[key]);

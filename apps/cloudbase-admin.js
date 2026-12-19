@@ -282,6 +282,22 @@
     showProgress('⏫ 上传本机数据到云端');
     updateProgress(0, 0, '正在收集本地数据…');
 
+    // 上传前先让当前页及同源子页面把内存中的最新改动立即落盘到浏览器缓存，
+    // 确保「保存」上传的是最新数据而不是旧缓存。
+    try { window.dispatchEvent(new CustomEvent('cloud-before-save')); } catch (e) {}
+    try { if (typeof window.__flushLocalCache === 'function') window.__flushLocalCache(); } catch (e) {}
+    try {
+      var __frames = document.querySelectorAll('iframe');
+      for (var __fi = 0; __fi < __frames.length; __fi++) {
+        try {
+          var __cw = __frames[__fi].contentWindow;
+          if (!__cw) continue;
+          __cw.dispatchEvent(new CustomEvent('cloud-before-save'));
+          if (typeof __cw.__flushLocalCache === 'function') __cw.__flushLocalCache();
+        } catch (e) {}
+      }
+    } catch (e) {}
+
     // 进度回调：cloudbase-sync.js / cloudbase-store.js 的 pushAll 均支持
     var lastCur = 0, lastTotal = 0;
     function onProg(p) {
@@ -301,7 +317,8 @@
     // 路径 1：cloudbase-sync.js（orderschedule / wicketorders）
     if (window.CloudbaseSync && typeof window.CloudbaseSync.pushAll === 'function') {
       try {
-        var r = await window.CloudbaseSync.pushAll(true, onProg); // alsoDelete=true 清理云端残留
+        // replace=true：手动「保存」用本机最新数据整包覆盖云端，不与云端旧值合并
+        var r = await window.CloudbaseSync.pushAll(true, onProg, { replace: true }); // alsoDelete=true 清理云端残留
         if (r && r.ok) {
           var okMsg = '✅ 上传完成，共 ' + r.uploaded + ' 个数据集';
           finishProgress(true, okMsg);

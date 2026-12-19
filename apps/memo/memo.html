@@ -668,9 +668,10 @@ input { font-family: inherit; }
 
   function scheduleSave() {
     if (editing) return;
-    $('saveState').textContent = '正在保存…';
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(doSave, 500);
+    saveTimer = null;
+    // 新增/编辑后立即写入浏览器缓存（localStorage），不再延迟 500ms
+    doSave();
   }
   function doSave() {
     var n = getNote(currentId);

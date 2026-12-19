@@ -6831,7 +6831,8 @@
           console.warn('[Vault] 已拦截空数据上传');
           return Promise.resolve({ ok: false, msg: '本机没有工资数据' });
         }
-        return origPushAll.call(sync, alsoDelete, onProgress);
+        // 透传全部参数（含 { replace: true }），保证手动「保存」强制覆盖云端
+        return origPushAll.apply(sync, arguments);
       };
       sync.__salaryPushGuarded = true;
     })();

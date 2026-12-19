@@ -1773,7 +1773,8 @@
 
   // ===== 手动上传：把本地所有数据推送到云端（覆盖云端） =====
   // onProgress 可选：onProgress({phase:'start'|'progress'|'reauth'|'cleanup', current, total, key, ok})
-  async function pushAll(alsoDelete, onProgress) {
+  async function pushAll(alsoDelete, onProgress, options) {
+    var forceReplace = !!(options && options.replace); // 手动「保存」：用本机最新数据覆盖云端，不做合并
     // 懒加载：首次点击"上传"时若云端栈尚未引导，先加载
     if (!sb) { await ensureClient(); }
     if (!sb) return { ok: false, msg: '同步层未就绪（云端模块加载失败）' };
@@ -1835,8 +1836,8 @@
       var item = keysToUpload[j];
       var value;
       try { value = JSON.parse(item.raw); } catch (e) { value = item.raw; }
-      // 整包型数据集（如装柜档案）：先与云端逐条合并，旧设备整包上传不会盖掉新记录
-      if (getMergeHook(item.key)) {
+      // 整包型数据集（如装柜档案）：非手动强制覆盖时先与云端逐条合并，旧设备整包上传不会盖掉新记录
+      if (!forceReplace && getMergeHook(item.key)) {
         try { value = await mergeValueBeforeUpload(item.key, value); } catch (e) {}
       }
       var uploaded = false;
@@ -1852,6 +1853,9 @@
           okCount++;
           cache[item.key] = value;
           cacheTs[item.key] = new Date(localVer).toISOString();
+          // 已按最新本机值覆盖云端：清掉该键的待重试/防抖任务，防止旧值稍后反写
+          if (pendingWrites[item.key]) delete pendingWrites[item.key];
+          if (_debounceTimers[item.key]) { clearTimeout(_debounceTimers[item.key]); delete _debounceTimers[item.key]; }
         } catch (e) {
           // 超时/网络中止类失败重登无济于事（JWT 仍有效），直接重试或入待重试队列
           if (attempt === 0 && !pushReauthed && !isNetAbort(e) &&

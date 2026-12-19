@@ -1574,7 +1574,7 @@ function syncBusinessData(){
   const dedupeLegacy=(rows,parents,keyOf,dateOf)=>{
     const groups={},byKey={},drop=new Set(),claimed=new Set(),done=new Set();
     parents.forEach(p=>{const k=keyOf(p);if(k)(groups[k]=groups[k]||[]).push(p)});
-    rows.forEach(r=>{if(r.parentId)return;const k=keyOf(r);if(groups[k])(byKey[k]=byKey[k]||[]).push(r)});
+    rows.forEach(r=>{if(r.parentId||r.manualEdited)return;const k=keyOf(r);if(groups[k])(byKey[k]=byKey[k]||[]).push(r)});
     Object.keys(groups).forEach(k=>{
       const ps=groups[k],ls=byKey[k]||[];if(!ls.length)return;
       const used=new Set();
@@ -1596,7 +1596,7 @@ function syncBusinessData(){
       if(done.has(p.id))return;
       const no=String(p.orderNo||'').trim(),d=String(dateOf(p)||'');
       if(!no)return;
-      const t=rows.find(l=>!claimed.has(l.id)&&!drop.has(l.id)&&String(l.orderNo||'').trim()===no&&String(dateOf(l)||'')===d);
+      const t=rows.find(l=>!l.manualEdited&&!claimed.has(l.id)&&!drop.has(l.id)&&String(l.orderNo||'').trim()===no&&String(dateOf(l)||'')===d);
       if(t){t.parentId=p.id;claimed.add(t.id);done.add(p.id)}
     });
     return drop;
@@ -1629,6 +1629,7 @@ function syncBusinessData(){
     const k=recKey(fields);syncRecKeys.add(k);
     const hit=p.id?recByParent[p.id]:null;
     if(hit){
+      if(hit.manualEdited)return; // 用户手工编辑过，保留手工值
       let ch=false;
       Object.keys(fields).forEach(f=>{if(String(hit[f]??'')!==String(fields[f]??'')){hit[f]=fields[f];ch=true}});
       if(ch)recUpd++;
@@ -1665,6 +1666,7 @@ function syncBusinessData(){
     const k=payKey(fields);syncPayKeys.add(k);
     const hit=p.id?payByParent[p.id]:null;
     if(hit){
+      if(hit.manualEdited)return; // 用户手工编辑过，保留手工值
       let ch=false;
       Object.keys(fields).forEach(f=>{if(String(hit[f]??'')!==String(fields[f]??'')){hit[f]=fields[f];ch=true}});
       if(ch)payUpd++;
@@ -2004,13 +2006,9 @@ function save(silent){
   _ls.setItem(KEY,JSON.stringify(state));
   if(!silent)toast('已保存');
 }
-/* 立即落盘并推送云端（显式点击「保存」时使用，避免防抖延迟 + 快速刷新丢数据） */
+/* 立即写入浏览器缓存（不自动上传云端；云端统一在点击顶部「保存」时上传最新数据覆盖） */
 function saveNow(silent){
   save(silent);
-  try{
-    const api=cloudSync();
-    if(api&&typeof api.uploadKeys==='function')api.uploadKeys([KEY,EXP_KEY]);
-  }catch(e){}
 }
 function flushScheduledSave(){
   if(!saveTimer)return;
@@ -3031,10 +3029,16 @@ document.addEventListener('click',e=>{
   if(item){state.activeId=item.dataset.id;renderAll();scheduleSave()}
 });
 
-function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveTimer=null;_ls.setItem(KEY,JSON.stringify(state))},600)}
+/* 新增/编辑后立即把最新记录写入浏览器缓存（localStorage），不等待防抖定时器 */
+function scheduleSave(){
+  clearTimeout(saveTimer);saveTimer=null;
+  try{_ls.setItem(KEY,JSON.stringify(state))}catch(e){}
+}
 /* 刷新/关闭/切后台前把尚未落盘的改动立即写入，避免防抖窗口内丢失 */
 window.addEventListener('pagehide',flushScheduledSave);
 window.addEventListener('beforeunload',flushScheduledSave);
+window.addEventListener('cloud-before-save',flushScheduledSave);
+window.__flushLocalCache=function(){try{_ls.setItem(KEY,JSON.stringify(state))}catch(e){}};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushScheduledSave()});
 
 $('#btnPrint').onclick=()=>window.print();
@@ -4339,9 +4343,12 @@ $('#lmSave').onclick=()=>{
     }
     if(no!==prevNo)obj.yunNo=''; // 订单号改了，按新订单重新归属运编号
   }
+  // 手工在开票核算里编辑/新增的流水：标记后，自动同步云端业务数据时不再用云端旧值覆盖
+  if(kind==='receipts'||kind==='payments'){obj.manualEdited=true;obj.manualEditedAt=Date.now();}
   if(lmCtx.obj)arr.push(obj);
   closeLedgerForm();
   if(kind==='payments'){syncAllPayments();renderAll();}
+  else if(kind==='receipts'){renderAll();}
   renderCenter();saveNow();toast('已保存');
 };
 $('#cvBtnNew').onclick=()=>{
