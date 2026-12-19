@@ -1835,7 +1835,7 @@ function syncBusinessData(){
   });
   // 6) 档案内收汇 / 货款以流水为准，全量返填一次
   state.records.forEach(r=>{syncReceiptsFromLedger(r);syncPaymentsFromLedger(r)});
-  ensureActive();renderAll();renderCenter();save(true);
+  ensureActive();renderAll();renderCenter();saveNow(true);
   return {receipts:recAdd,payments:payAdd,archives:archAdd,invoices:invAdd,orders:ordAdd,removed:removed};
 }
 /* 勾选订单号 -> 生成运编号 -> 自动带入基本信息 / 收汇记录 / 订单金额，并按产品行拆分开票明细 */
@@ -1998,7 +1998,25 @@ function active(){return state.records.find(r=>r.id===state.activeId)}
 /* 规范化当前激活记录：无档案时置 null（编辑器显示空状态），有档案但激活失效时指向第一条 */
 function ensureActive(){if(!state.records.length){state.activeId=null;return}if(!state.activeId||!state.records.find(r=>r.id===state.activeId))state.activeId=state.records[0].id}
 ensureActive();
-function save(silent){_ls.setItem(KEY,JSON.stringify(state));if(!silent)toast('已保存')}
+let saveTimer=null;
+function save(silent){
+  clearTimeout(saveTimer);saveTimer=null;
+  _ls.setItem(KEY,JSON.stringify(state));
+  if(!silent)toast('已保存');
+}
+/* 立即落盘并推送云端（显式点击「保存」时使用，避免防抖延迟 + 快速刷新丢数据） */
+function saveNow(silent){
+  save(silent);
+  try{
+    const api=cloudSync();
+    if(api&&typeof api.uploadKeys==='function')api.uploadKeys([KEY,EXP_KEY]);
+  }catch(e){}
+}
+function flushScheduledSave(){
+  if(!saveTimer)return;
+  clearTimeout(saveTimer);saveTimer=null;
+  try{_ls.setItem(KEY,JSON.stringify(state));}catch(e){}
+}
 let toastTimer;
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),1500)}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -2876,7 +2894,7 @@ $('#expTypeSave').onclick=()=>{
   editExpTypes=editExpTypes.map(t=>String(t).trim()).filter(Boolean);
   if(!editExpTypes.length){toast('至少保留一个费用类型');return}
   EXP_TYPES=editExpTypes;saveExpTypes();closeExpModal();
-  renderRows();calc();toast('费用类型已更新');
+  renderRows();calc();saveNow(true);toast('费用类型已更新');
 };
 
 /* ---- 运编号规则设置 ---- */
@@ -2983,7 +3001,7 @@ $('#yrSave').onclick=()=>{
   }
   state.yunRule=q;
   state.invPayees=newPayees;
-  closeYunRule();save();
+  closeYunRule();saveNow(true);
   renderAll();
   if($('#centerView').style.display!=='none')renderCenter();
   if($('#invoiceStatsView').style.display!=='none')renderInvoiceStats();
@@ -3013,8 +3031,11 @@ document.addEventListener('click',e=>{
   if(item){state.activeId=item.dataset.id;renderAll();scheduleSave()}
 });
 
-let saveTimer;
-function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>_ls.setItem(KEY,JSON.stringify(state)),600)}
+function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveTimer=null;_ls.setItem(KEY,JSON.stringify(state))},600)}
+/* 刷新/关闭/切后台前把尚未落盘的改动立即写入，避免防抖窗口内丢失 */
+window.addEventListener('pagehide',flushScheduledSave);
+window.addEventListener('beforeunload',flushScheduledSave);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushScheduledSave()});
 
 $('#btnPrint').onclick=()=>window.print();
 $('#btnCsv').onclick=()=>{
@@ -4061,7 +4082,7 @@ function saveNote(){
   }else{
     state.notes.push({id:uid(),title:title,content:content,color:$('#noteColor').value,pin:$('#notePin').checked,createdAt:now,updatedAt:now});
   }
-  closeNoteForm();renderNotes();scheduleSave();toast('已保存');
+  closeNoteForm();renderNotes();saveNow();toast('已保存');
 }
 function closeNoteForm(){$('#noteModal').style.display='none';noteCtx=null}
 function deleteNote(id){if(!confirm('确定删除这条记事？'))return;state.notes=(state.notes||[]).filter(n=>n.id!==id);renderNotes();scheduleSave();toast('已删除')}
@@ -4114,7 +4135,7 @@ function saveRemit(){
     state.notes.push({id:uid(),kind:'remit',date:date,orderNo:orderNo,customer:customer,amount:amount,
       currency:currency,note:note,done:false,createdAt:now,updatedAt:now});
   }
-  closeRemitForm();renderNotes();scheduleSave();toast('水单已保存');
+  closeRemitForm();renderNotes();saveNow();toast('水单已保存');
 }
 function closeRemitForm(){$('#remitModal').style.display='none';remitCtx=null}
 /* 转存：写入「收汇流水」并把该记事划线标记处理结束 */
@@ -4321,7 +4342,7 @@ $('#lmSave').onclick=()=>{
   if(lmCtx.obj)arr.push(obj);
   closeLedgerForm();
   if(kind==='payments'){syncAllPayments();renderAll();}
-  renderCenter();scheduleSave();toast('已保存');
+  renderCenter();saveNow();toast('已保存');
 };
 $('#cvBtnNew').onclick=()=>{
   if(cv.tab==='receipts')openLedgerForm('receipts',null);
@@ -4352,7 +4373,7 @@ $('#cvBtnGroup').onclick=()=>{
   const r=groupShipment(sel);if(!r)return;
   cv.selected.clear();cv.tab='archive';cv.page=1;cv.status='';cv.payee='';cv.sort='';cv.search='';$('#cvSearch').value='';
   $('#centerView').style.display='none';
-  renderAll();save();toast('已生成 '+no+'，已切换到开票核算');
+  renderAll();saveNow(true);toast('已生成 '+no+'，已切换到开票核算');
 };
 function delLedger(kind,id){
   const arr=ledgerArr(kind);
@@ -4633,7 +4654,7 @@ function importRows(rows){
       state.receiptLedger.push(x);n++;
     }
   }
-  renderAll();renderCenter();save();toast('成功导入 '+n+' 条记录');
+  renderAll();renderCenter();saveNow(true);toast('成功导入 '+n+' 条记录');
 }
 $('#cvBtnImport').onclick=()=>$('#cvFile').click();
 $('#cvFile').onchange=async e=>{
@@ -4667,12 +4688,45 @@ try{ if(_ls.getItem(KEY)===null){ _ls.setItem(KEY,JSON.stringify(state)); } }cat
 
 /* ===== 与父应用联动：父页面写入 invoice_calc_v4 / invoice_exp_types_v1 后自动刷新 ===== */
 let _reloadTimer=null;
+/* 记录当前输入焦点与光标位置，整页重绘后恢复，避免刷新数据时把正在输入的框打断 */
+function captureFocusInfo(){
+  try{
+    const a=document.activeElement;
+    if(!a||a===document.body||!/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return null;
+    const info={tag:a.tagName,id:a.id||'',ds:{},value:a.value,selStart:null,selEnd:null};
+    Object.keys(a.dataset||{}).forEach(k=>{if(k!=='i')info.ds[k]=a.dataset[k]});
+    try{if(typeof a.selectionStart==='number'){info.selStart=a.selectionStart;info.selEnd=a.selectionEnd}}catch(e){}
+    return info;
+  }catch(e){return null}
+}
+function restoreFocusInfo(info){
+  if(!info)return;
+  try{
+    let el=info.id?document.getElementById(info.id):null;
+    if(!el){
+      const keys=Object.keys(info.ds);
+      if(keys.length){
+        el=[...document.querySelectorAll(info.tag.toLowerCase())].find(e=>keys.every(k=>String(e.dataset[k]??'')===String(info.ds[k])))||null;
+      }
+    }
+    if(!el)return;
+    el.focus({preventScroll:true});
+    if(info.selStart!==null&&typeof el.setSelectionRange==='function'){
+      try{el.setSelectionRange(info.selStart,info.selEnd)}catch(e){}
+    }
+  }catch(e){}
+}
 function reloadFromStorage(){
   try{
     const raw=_ls.getItem(KEY);
     if(raw===null) return;
+    // 自己保存写入 localStorage 也会触发同源父页面的 storage 事件（表现为「刚输入一个字符就失焦」）：
+    // 内容与内存状态一致时直接跳过，不重建 DOM。
+    let curRaw='';try{curRaw=JSON.stringify(state)}catch(e){}
+    if(raw===curRaw) return;
     const d=JSON.parse(raw);
     if(d&&typeof d==='object'){
+      const focusInfo=captureFocusInfo();
       migrate(d);
       state=d;
       if(!Array.isArray(state.records)) state.records=[];
@@ -4681,6 +4735,7 @@ function reloadFromStorage(){
       renderAll();
       const cv=$('#centerView'); if(cv&&cv.style.display==='flex') renderCenter();
       const isv=$('#invoiceStatsView'); if(isv&&isv.style.display==='flex') renderInvoiceStats();
+      restoreFocusInfo(focusInfo);
     }
   }catch(e){}
 }

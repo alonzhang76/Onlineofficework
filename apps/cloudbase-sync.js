@@ -2212,7 +2212,30 @@
         if (isEmptyValue(val)) return false; // 空库保护：避免清空云端
         localVersions[origKey] = Date.now(); // 本机版本号保持最新，防止上传后立刻被云端回灌
         saveLocalVersions();
-        syncToCloud(origKey, val);
+        // 关键写操作立即入队上传：不走 400ms 防抖，避免点击「保存」后马上刷新页面时上传被取消
+        recentWrites[origKey] = Date.now();
+        if (_debounceTimers[origKey]) {
+          clearTimeout(_debounceTimers[origKey]);
+          delete _debounceTimers[origKey];
+        }
+        if (pendingWrites[origKey]) {
+          delete pendingWrites[origKey];
+        }
+        if (!sb || !initialized) {
+          pendingWrites[origKey] = { value: val, ts: Date.now() };
+          notifyStatus('pending');
+          return true;
+        }
+        var queued = false;
+        for (var qi = 0; qi < _uploadQueue.length; qi++) {
+          if (_uploadQueue[qi].key === origKey) {
+            _uploadQueue[qi].value = val;
+            queued = true;
+            break;
+          }
+        }
+        if (!queued) _uploadQueue.push({ key: origKey, value: val });
+        processUploadQueue();
         return true;
       } catch (e) {
         console.warn('[CloudbaseSync] uploadKey 失败:', origKey, e && e.message ? e.message : e);
