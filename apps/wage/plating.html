@@ -358,13 +358,71 @@
         }
         window.verifyDeliveryInCloud = verifyDeliveryInCloud;
 
+        // 把本页各台账的最新数据同步给本窗口和父窗口（wage 主页面）的 CloudbaseStore 缓存。
+        // 主页面顶部「保存」按钮会用父页面内存缓存整包覆盖云端；父页面与 iframe 各有一份
+        // CloudbaseStore 实例，电镀页的新增/修改不会自动进入父页面缓存，若不先同步，
+        // 父页面里过期的 deliveriesData 会把电镀页刚保存上云的发货记录覆盖掉。
+        function collectLocalCloudValues() {
+            var out = {};
+            for (var i = 0; i < CLOUD_KEYS.length; i++) {
+                var k = CLOUD_KEYS[i];
+                if (k === DELETED_LEDGER_KEY) {
+                    var lg = readDeletedLedger();
+                    if (lg && Object.keys(lg).length) out[k] = lg;
+                    continue;
+                }
+                var v;
+                try { v = window.CloudbaseStore && CloudbaseStore.get ? CloudbaseStore.get(k) : undefined; } catch (e) {}
+                if (v === undefined || v === null) {
+                    try { var raw = _origLS.getItem(k); if (raw) v = JSON.parse(raw); } catch (e) {}
+                }
+                // 收发货：以页面内存里的最新表格数据为准（刚新增的记录可能尚未进入缓存），并与缓存做并集
+                if (k === 'deliveriesData') {
+                    try {
+                        if (typeof tableConfigs !== 'undefined' && tableConfigs.deliveries && Array.isArray(tableConfigs.deliveries.originalData)) {
+                            var mem = tableConfigs.deliveries.originalData;
+                            v = Array.isArray(v) ? _unionArrayRecords(mem, v) : mem.slice();
+                        }
+                    } catch (e) {}
+                }
+                if (v !== undefined && v !== null) out[k] = v;
+            }
+            return out;
+        }
+        function applyValuesToStore(store, vals) {
+            if (!store || typeof store.get !== 'function' || typeof store.set !== 'function') return;
+            Object.keys(vals).forEach(function (k) {
+                try {
+                    var cur = store.get(k);
+                    if (JSON.stringify(cur) === JSON.stringify(vals[k])) return;
+                    store.set(k, vals[k]);
+                } catch (e) {}
+            });
+        }
+        function syncLocalCacheToParents() {
+            var vals = collectLocalCloudValues();
+            applyValuesToStore(window.CloudbaseStore, vals);
+            try {
+                var pw = window.parent;
+                if (pw && pw !== window && pw.CloudbaseStore) applyValuesToStore(pw.CloudbaseStore, vals);
+            } catch (e) {}
+            return vals;
+        }
+        window.__flushLocalCache = syncLocalCacheToParents;
+        window.addEventListener('cloud-before-save', syncLocalCacheToParents);
+
         // CloudbaseStore 就绪后自动代理 localStorage
+        var _proxyInstalled = false;
         function installProxy() {
+            if (_proxyInstalled) return;
             if (!window.CloudbaseStore || !CloudbaseStore.isReady || !CloudbaseStore.isReady()) {
                 setTimeout(installProxy, 300);
                 return;
             }
-            if (localStorage.__cloudProxied) return;
+            // 旧版把标记写在 localStorage.__cloudProxied 上，Storage 会把它当成普通数据项持久化，
+            // 导致下次打开页面时误判"代理已安装"而直接跳过，代理实际从未生效。改用它内存标志。
+            _proxyInstalled = true;
+            try { _origLS.removeItem('__cloudProxied'); } catch (e) {}
 
             // 读：优先 CloudbaseStore 内存缓存 → localStorage 回退
             // 数组型台账读取时过滤掉已删除记录，避免云端旧缓存把删掉的记录显示回来
@@ -442,7 +500,6 @@
                 _origLS.removeItem(key);
             };
 
-            localStorage.__cloudProxied = true;
             console.log('[电镀管理] localStorage 已接入 CloudBase 云端同步');
         }
 
@@ -464,7 +521,7 @@
 
         // 页面右下角显示构建版本，便于确认线上加载的是哪一版（排查"保存后没上云"时先看这里）
         (function showPlatingBuild() {
-            var BUILD = 'v20261216a';
+            var BUILD = 'v20261219a';
             function put() {
                 try {
                     if (!document.body || document.getElementById('plating-build')) return;
@@ -8632,6 +8689,8 @@
                         cloudError = (err && err.message) ? err.message : String(err);
                         console.warn('[电镀管理] 收发货上传云端失败:', cloudError);
                     }
+                    // 顺带把最新收发货同步到父页面缓存，避免父页面顶部「保存」用旧缓存整包覆盖云端
+                    try { if (typeof window.__flushLocalCache === 'function') window.__flushLocalCache(); } catch (e) {}
                     
                     // 重新渲染表格（保留当前搜索条件，编辑后仍停留在搜索结果列表）
                     applyDefaultSort('deliveries');
