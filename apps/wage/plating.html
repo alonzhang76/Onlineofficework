@@ -234,17 +234,15 @@
                         var mergedLedger = mergeDeletedLedger(cloudLedger, ledger);
                         ledger = mergedLedger;
                         writeDeletedLedger(ledger);
-                        // 云端台账缺少本机记录时补传，保证各端删除一致
+                        // 云端台账缺少本机记录时补传，保证各端删除一致（等待完成，避免删除后立刻刷新丢掉删除标记）
                         if (JSON.stringify(ledger) !== JSON.stringify(cloudLedger)) {
-                            (async function () {
-                                try {
-                                    await sb.from('app_data_store').upsert({
-                                        store_key: DELETED_LEDGER_KEY,
-                                        payload: ledger,
-                                        updated_at: new Date().toISOString()
-                                    }, { onConflict: 'store_key' });
-                                } catch (e) {}
-                            })();
+                            try {
+                                await withTimeout(sb.from('app_data_store').upsert({
+                                    store_key: DELETED_LEDGER_KEY,
+                                    payload: ledger,
+                                    updated_at: new Date().toISOString()
+                                }, { onConflict: 'store_key' }), 15000, '云端写入超时');
+                            } catch (e) {}
                         }
                     }
                 } catch (e) { /* 读不到云端就按原值上传，不阻断保存 */ }
@@ -295,6 +293,10 @@
             return uploadKeyToCloud(key, value);
         }
         window.flushKeyUpload = flushKeyUpload;
+        // 立即上传删除台账（删除记录后调用，避免 500ms 防抖期间刷新页面导致删除标记丢失）
+        window.platingFlushDeletedLedger = function() {
+            return flushKeyUpload(DELETED_LEDGER_KEY, readDeletedLedger());
+        };
 
         // 云端写入：登录态失效（token 过期，写操作 401）时强制重登后重试一次。
         // 电镀页偶发"保存提示成功但云端没落库"，多数是这个窗口期写入被拒。
@@ -521,7 +523,7 @@
 
         // 页面右下角显示构建版本，便于确认线上加载的是哪一版（排查"保存后没上云"时先看这里）
         (function showPlatingBuild() {
-            var BUILD = 'v20261219a';
+            var BUILD = 'v20261220a';
             function put() {
                 try {
                     if (!document.body || document.getElementById('plating-build')) return;
@@ -6249,7 +6251,7 @@
                 // 删除按钮事件监听器
                 const deleteButtons = document.querySelectorAll(`${tableBodyId} .table-cell .delete-button`);
                 deleteButtons.forEach(button => {
-                    button.addEventListener('click', function() {
+                    button.addEventListener('click', async function() {
                         if (confirm(`确定要删除这条${message}记录吗？`)) {
                             let rowIndex;
                             if (tableName === 'deliveries') {
@@ -6286,7 +6288,26 @@
                                     renderOrderSummary();
                                 }
                                 
-                                alert(`${message}已删除！`);
+                                // 立即等待上传删除台账和最新台账，避免 500ms 防抖/提示期间刷新页面导致删除未上云
+                                let cloudError = '';
+                                try {
+                                    if (typeof window.platingFlushDeletedLedger === 'function') {
+                                        await window.platingFlushDeletedLedger();
+                                    }
+                                    if (typeof window.flushKeyUpload === 'function') {
+                                        await window.flushKeyUpload(storageKey, config.originalData);
+                                    }
+                                    if (typeof window.__flushLocalCache === 'function') {
+                                        try { window.__flushLocalCache(); } catch (e) {}
+                                    }
+                                } catch (err) {
+                                    cloudError = (err && err.message) ? err.message : String(err);
+                                    console.warn('[电镀管理] 删除同步云端失败:', cloudError);
+                                }
+                                
+                                alert(cloudError
+                                    ? `${message}已在本地删除，但同步到云端失败：${cloudError}`
+                                    : `${message}已删除！`);
                             }
                         }
                     });
@@ -8658,6 +8679,12 @@
                     if (isEditingRecord) {
                         const editIndex = parseInt(editIndexRaw, 10);
                         if (editIndex >= 0 && editIndex < deliveriesConfig.originalData.length) {
+                            // 编辑后原记录签名会改变：先把旧签名登记为已删除，
+                            // 否则并集上传时云端旧记录会被并回来，刷新后"旧记录还在 + 多出一条修改后的新记录"
+                            const oldRecord = deliveriesConfig.originalData[editIndex];
+                            if (typeof window.platingMarkDeleted === 'function' && oldRecord) {
+                                window.platingMarkDeleted(oldRecord);
+                            }
                             deliveriesConfig.originalData[editIndex] = newRowData;
                         } else {
                             alert('原记录已不存在，请刷新后重试');
