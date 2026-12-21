@@ -122,14 +122,15 @@ textarea{resize:vertical;min-height:42px}
 .head-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .head-tools .inline-rate{background:#fffbeb;border:1px solid #fde68a;border-radius:5px;padding:4px 8px;color:#92400e}
 .head-tools .inline-rate input,.head-tools .inline-rate select{border-color:#fcd34d;background:#fff}
-.info-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px 14px}
-.info-grid .f[class*=span]{grid-column:span 1}
-.info-grid .f.wide{grid-column:span 2}
+.info-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:9px 14px}
+.info-grid .f[class*=span]{grid-column:span 3}
+.info-grid .f.date{grid-column:span 2}
+.info-grid .f.wide{grid-column:span 6}
 .pairbox{display:flex;gap:8px;align-items:flex-start}
 .pf{display:flex;flex-direction:column;gap:2px;min-width:0}
 .pf label{font-size:10px;color:var(--muted);display:flex;justify-content:space-between}
 .pf label small{font-size:8px;color:#b0b7c3}
-@media(max-width:820px){.info-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:820px){.info-grid{grid-template-columns:repeat(2,1fr)}.info-grid .f[class*=span],.info-grid .f.date{grid-column:span 1}.info-grid .f.wide{grid-column:span 2}}
 .radio-group{display:flex;gap:5px}
 .radio-group label{flex:1;text-align:center;padding:5px;border:1px solid #d8dee9;border-radius:5px;cursor:pointer;font-size:10.5px;color:var(--muted)}
 .radio-group input{display:none}
@@ -1173,8 +1174,9 @@ function firstInvPayee(){return invPayees()[0]||'龙力'}
 const INFO_FIELDS=[
   {k:'yunNo',l:'运编号',en:'Shipping No.',cls:'span2'},
   {k:'customer',l:'客户',en:'Customer',cls:'span2'},
-  {k:'shipDate',l:'出货日期',en:'Ship Date',cls:'span2',type:'date'},
-  {k:'eta',l:'ETA 到达日期',en:'ETA',cls:'span2',type:'date'},
+  {k:'shipDate',l:'出货日期',en:'Ship Date',cls:'span2 date',type:'date'},
+  {k:'etd',l:'开船/起飞日期',en:'Departure Date',cls:'span2 date',type:'date'},
+  {k:'eta',l:'ETA 到达日期',en:'ETA',cls:'span2 date',type:'date'},
   {k:'shipName',l:'船名航次 / 航班号',en:'Vessel / Flight',cls:'span2'},
   {k:'pair',l:'目的港 / 运输方式',cls:'span2',type:'pair',fields:[
     {k:'port',l:'目的港',en:'Port',type:'text'},
@@ -1200,7 +1202,7 @@ function newInvoice(){return {id:uid(),payee:firstInvPayee(),orderNo:'',name:'�
 function newRecord(name){
   return {
     id:uid(),name:name||'新票 '+today(),createdAt:Date.now(),
-    info:{yunNo:'',blNo:'',orderNo:'',customer:'',port:'',transportMode:'',shipDate:today(),eta:'',shipName:'',packages:'',weight:'',volume:'',container:'',containerNo:'',containerCount:'',currency:'EUR',invoiceNo:'',customsNo:'',status:'待收汇',sales:'李胜男',remark:'',vatRate:'13',rebateRate:'13',rebateBase:'net',agentRate:'0.8'},
+    info:{yunNo:'',blNo:'',orderNo:'',customer:'',port:'',transportMode:'',shipDate:today(),etd:'',eta:'',shipName:'',packages:'',weight:'',volume:'',container:'',containerNo:'',containerCount:'',currency:'EUR',invoiceNo:'',customsNo:'',status:'待收汇',sales:'李胜男',remark:'',vatRate:'13',rebateRate:'13',rebateBase:'net',agentRate:'0.8'},
     receipts:[newReceipt()],orders:[],expenses:[],invoices:[newInvoice()],invoiceDocs:[],prepays:[],balances:[]
   };
 }
@@ -1399,7 +1401,7 @@ function parentReceiptsFor(nos){
     bankFee:(x.fee===undefined||x.fee==='')?'':String(x.fee)
   }));
 }
-/* 读取父页面「出口管理」记录（exportRecords），按订单号匹配（兼容逗号分隔多订单号），汇总提单号/集装箱号/出货日期 */
+/* 读取父页面「出口管理」记录（exportRecords），按订单号匹配（兼容逗号分隔多订单号），汇总提单号/集装箱号/出货日期/开船日期 */
 function parentExportFor(nos){
   let all=[];try{all=JSON.parse(_ls.getItem('exportRecords')||'[]')}catch(e){all=[]}
   if(!Array.isArray(all))return null;
@@ -1409,7 +1411,8 @@ function parentExportFor(nos){
   return {
     billNo:uniq(hits.map(x=>String(x.billNo||'').trim())).join(','),
     containerNo:uniq(hits.map(x=>String(x.containerNo||x.containerSeal||'').trim())).join(','),
-    exportDate:toDateInput(hits.map(x=>x.exportDate).find(Boolean)||'')
+    exportDate:toDateInput(hits.map(x=>x.exportDate).find(Boolean)||''),
+    shipDate:toDateInput(hits.map(x=>x.shipDate).find(Boolean)||'')
   };
 }
 /* ===== 从云端既有业务数据自动补登记（省去人工重复录入） =====
@@ -1706,6 +1709,7 @@ function syncBusinessData(){
         rec.info.shipDate=toDateInput(x.exportDate)||today();
         rec.info.blNo=String(x.billNo||'');
         rec.info.shipName=String(x.shipName||'');
+        rec.info.etd=toDateInput(x.shipDate);
         rec.info.eta=toDateInput(x.arrivalDate);
         rec.info.containerNo=String(x.containerNo||x.containerSeal||'');
         rec.info.remark=String(x.remark||'');
@@ -1747,6 +1751,7 @@ function syncBusinessData(){
     }
     setIf('blNo',String(x.billNo||''));
     setIf('shipName',String(x.shipName||''));
+    setIf('etd',toDateInput(x.shipDate));
     setIf('eta',toDateInput(x.arrivalDate));
     setIf('containerNo',String(x.containerNo||x.containerSeal||''));
     setIf('transportMode',mapTransportMode(o.transportMethod));
@@ -1853,6 +1858,7 @@ function groupShipment(nos){
   r.info.currency=['USD','EUR','CNY'].includes(first.currency)?first.currency:'EUR';
   // 出货日期：优先出口管理出货日期 → 订单交货日期 → 今天
   r.info.shipDate=(exp&&exp.exportDate)||toDateInput(first.deliveryDate)||today();
+  r.info.etd=(exp&&exp.shipDate)||'';
   r.info.transportMode=mapTransportMode(first.transportMethod); // 运输方式由订单带入
   if(exp){
     if(exp.billNo)r.info.blNo=exp.billNo;                  // 提单号 ← 出口管理 billNo
@@ -1932,6 +1938,7 @@ function migrate(d){
     if(!['USD','EUR','CNY'].includes(r.info.currency))r.info.currency='EUR';
     if(r.info.containerNo===undefined)r.info.containerNo='';
     if(r.info.containerCount===undefined)r.info.containerCount='';
+    if(r.info.etd===undefined)r.info.etd='';
     if(r.info.transportMode===undefined)r.info.transportMode='';
     if(!Array.isArray(r.expenses))r.expenses=[];
     if(!Array.isArray(r.orders))r.orders=[];
