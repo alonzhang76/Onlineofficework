@@ -2449,7 +2449,7 @@ function renderRows(){
       <td class="r"><input class="num" type="number" step="any" data-t="receipts" data-i="${i}" data-k="adjust" value="${esc(x.adjust)}" placeholder="+/−" title="正数为追加，负数为扣减"></td>
       <td class="calc-cell agent" id="rcAgent${i}">0.00</td>
       <td class="calc-cell" id="rcNet${i}">0.00</td>
-      <td class="rowdel"${ro?' style="color:#cbd5e1;cursor:default" title="请在「收汇流水」中修改或删除"':` data-del-row="receipts" data-i="${i}"`}>×</td>
+      <td class="rowdel"${ro?` data-del-src="${esc(x.srcId)}" title="删除对应的「收汇流水」记录（会同时从本档案移除）"`:` data-del-row="receipts" data-i="${i}"`}>×</td>
     </tr>`;}).join('');
 
   // datalist：收汇记录中已出现的订单号，供录入时提示
@@ -3037,6 +3037,8 @@ document.addEventListener('click',e=>{
     if(k==='invoices'){const nos=receiptOrderNos();if(nos.length===1)item.orderNo=nos[0]}
     r[k].push(item);renderRows();calc();scheduleSave();return
   }
+  const ds=e.target.closest('[data-del-src]');
+  if(ds){deleteReceiptFromLedger(ds.dataset.delSrc);return}
   const dr=e.target.closest('[data-del-row]');
   if(dr){const r=active();if(!r)return;const k=dr.dataset.delRow,i=+dr.dataset.i;r[k].splice(i,1);renderRows();calc();scheduleSave();return}
   const del=e.target.closest('[data-del]');
@@ -4478,9 +4480,28 @@ $('#cvBtnGroup').onclick=()=>{
   $('#centerView').style.display='none';
   renderAll();saveNow(true);toast('已生成 '+no+'，已切换到开票核算');
 };
+/* 删除「收汇流水」记录（也供运编号档案里同步行的 × 调用）：
+   已核销的收汇同样允许删除，但会同时从对应运编号档案的收汇记录中移除并重算 */
+function deleteReceiptFromLedger(id){
+  const arr=state.receiptLedger||[];
+  const idx=arr.findIndex(x=>String(x.id)===String(id));
+  if(idx<0){toast('未找到对应的收汇流水记录，可能已被删除');return false}
+  const obj=arr[idx];
+  const yun=receiptYunNo(obj)||normYunNo(obj.yunNo);
+  const msg=yun
+    ?'该收汇已核销（运编号 '+yun+'）。\n删除后会同时从该运编号档案的「收汇记录」中移除，并重新计算欠款与开票数据。\n\n确定删除这条收汇？'
+    :'确定删除这条收汇记录？';
+  if(!confirm(msg))return false;
+  arr.splice(idx,1);
+  cv.selected.delete(String(obj.orderNo||'').trim());
+  state.records.forEach(r=>syncReceiptsFromLedger(r));
+  renderCenter();renderAll();scheduleSave();toast('已删除收汇记录');
+  return true;
+}
 function delLedger(kind,id){
+  if(kind==='receipts'){deleteReceiptFromLedger(id);return}
   const arr=ledgerArr(kind);
-  const obj=arr.find(x=>x.id===id);if(!obj)return;
+  const obj=arr.find(x=>String(x.id)===String(id));if(!obj)return;
   if(kind!=='payments'&&obj.yunNo){toast(kind==='orders'?'该订单已出运，请先「解除」绑定':'该收汇已核销，请先删除对应运编号档案');return}
   if(!confirm('确定删除这条记录？'))return;
   arr.splice(arr.indexOf(obj),1);
