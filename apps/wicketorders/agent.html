@@ -1138,6 +1138,8 @@ const PAY_KINDS=['预付款','进度款','尾款','全款'];
 const $=s=>document.querySelector(s);
 const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0};
 const fmt=(n,d=2)=>Number(n).toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
+/* 开票明细行合计：数量 × 单价，四舍五入取整（单价仍保留4位小数） */
+const invSub=x=>Math.round(num(x.qty)*num(x.price));
 // 日期统一显示为 YYYY-MM-DD（兼容 Excel 序列号、毫秒时间戳、YYYY/MM/DD、ISO 等）
 const fmtDate=v=>{
   if(v===undefined||v===null||v==='')return '—';
@@ -2169,14 +2171,14 @@ function payDetailHTML(pay){
   const invByNo={},nameByNo={},payeeByNo={},recvByNo={},paidByNo={};
   state.records.forEach(r=>(r.invoices||[]).forEach(x=>{
     const k=String(x.orderNo||'').trim();if(!k)return;
-    invByNo[k]=(invByNo[k]||0)+num(x.qty)*num(x.price);
+    invByNo[k]=(invByNo[k]||0)+invSub(x);
     (nameByNo[k]=nameByNo[k]||[]).push(x.name||'品名');
     (payeeByNo[k]=payeeByNo[k]||[]).push(x.payee||'龙力');
   }));
   (state.receiptLedger||[]).forEach(x=>{const k=String(x.orderNo||'').trim();if(k)recvByNo[k]=(recvByNo[k]||0)+num(x.amount)});
   (state.payLedger||[]).forEach(x=>{const k=String(x.orderNo||'').trim();if(k)paidByNo[k]=(paidByNo[k]||0)+num(x.amount)});
   const uniq=a=>[...new Set(a.filter(Boolean))].join('、')||'—';
-  const invTotal=rec?(rec.invoices||[]).reduce((a,x)=>a+num(x.qty)*num(x.price),0):(invByNo[cur]||0);
+  const invTotal=rec?(rec.invoices||[]).reduce((a,x)=>a+invSub(x),0):(invByNo[cur]||0);
   const paidTotal=nos.length?nos.reduce((a,k)=>a+(paidByNo[k]||0),0):num(pay.amount);
   const list=nos.length?nos:(cur?[cur]:[]);
   const rows=list.map(k=>{
@@ -2271,7 +2273,7 @@ function renderOrders(){
 /* ===== 发票登记：龙力／普利美 开给 无锡天梁，每个抬头一张 ===== */
 function payeeInvTotals(r){
   const m={};
-  (r.invoices||[]).forEach(x=>{const p=x.payee||firstInvPayee();m[p]=(m[p]||0)+num(x.qty)*num(x.price)});
+  (r.invoices||[]).forEach(x=>{const p=x.payee||firstInvPayee();m[p]=(m[p]||0)+invSub(x)});
   return m;
 }
 function invDocFor(r,payee){return (r.invoiceDocs||[]).find(d=>d.payee===payee)}
@@ -2590,7 +2592,7 @@ function calc(){
 
   let invTotal=0;
   r.invoices.forEach((x,i)=>{
-    const sub=num(x.qty)*num(x.price);invTotal+=sub;
+    const sub=invSub(x);invTotal+=sub;
     const el=document.getElementById('ivSub'+i);if(el)el.textContent=fmt(sub);
   });
   const preTotal=r.prepays.reduce((a,x)=>a+num(x.amount),0);
@@ -2743,7 +2745,7 @@ $('#btnAutoPrice').onclick=()=>{
   if(!autoTotalOk){toast('无法反推，请检查净收汇和退税率设置');return}
   const split=$('#splitMode').value,invItems=r.invoices;
   if(!invItems.length){toast('请先添加开票品名');return}
-  const curSubs=invItems.map(x=>num(x.qty)*num(x.price));
+  const curSubs=invItems.map(x=>invSub(x));
   const curTotal=curSubs.reduce((a,b)=>a+b,0);
   const qtySum=invItems.reduce((a,x)=>a+Math.max(num(x.qty),0),0);
   invItems.forEach((x,i)=>{
@@ -2753,8 +2755,8 @@ $('#btnAutoPrice').onclick=()=>{
     if(split==='equal')sub=autoTotalCache/invItems.length;
     else if(split==='qty')sub=qtySum>0?autoTotalCache*q/qtySum:autoTotalCache/invItems.length;
     else sub=curTotal>0?autoTotalCache*curSubs[i]/curTotal:autoTotalCache/invItems.length;
-    // 单价四舍五入取整，不保留小数
-    x.price=String(Math.round(sub/q));
+    // 单价保留4位小数；行合计金额由 invSub 统一四舍五入
+    x.price=(sub/q).toFixed(4);
   });
   renderRows();calc();scheduleSave();toast('已按反推结果填入单价');
 };
@@ -2776,7 +2778,7 @@ function buildFlowHTML(){
   const expTotal=r.expenses.reduce((a,x)=>a+num(x.amount),0);
   const netTotal=recNet-expTotal;
   // 开票
-  let invTotal=0;const invRows=r.invoices.map(x=>{const sub=num(x.qty)*num(x.price);invTotal+=sub;return sub});
+  let invTotal=0;const invRows=r.invoices.map(x=>{const sub=invSub(x);invTotal+=sub;return sub});
   const untaxed=invTotal/(1+vat/100);
   const rebate=(netBase?untaxed:invTotal)*rr/100;
   const profit=netTotal+rebate-invTotal;
@@ -2835,7 +2837,7 @@ function buildFlowHTML(){
       <div class="fi"><div class="k">退税贡献率</div><div class="v">${fmt(contrib*100)}%</div></div>
     </div>
     <table class="flow-tbl" style="margin-top:6px"><thead><tr><th>开票抬头</th><th>订单号</th><th>开票品名</th><th class="r">数量</th><th class="r">单价</th><th class="r">小计</th></tr></thead>
-      <tbody>${r.invoices.length?r.invoices.map(x=>`<tr><td>${esc(x.payee||'龙力')}</td><td>${esc(x.orderNo||'—')}</td><td>${esc(x.name||'')}</td><td class="r">${fmt(num(x.qty),0)}</td><td class="r">${fmt(num(x.price),4)}</td><td class="r">${fmt(num(x.qty)*num(x.price))}</td></tr>`).join(''):'<tr><td colspan="6" style="text-align:center;color:#9ca3af">无开票明细</td></tr>'}</tbody>
+      <tbody>${r.invoices.length?r.invoices.map(x=>`<tr><td>${esc(x.payee||'龙力')}</td><td>${esc(x.orderNo||'—')}</td><td>${esc(x.name||'')}</td><td class="r">${fmt(num(x.qty),0)}</td><td class="r">${fmt(num(x.price),4)}</td><td class="r">${fmt(invSub(x))}</td></tr>`).join(''):'<tr><td colspan="6" style="text-align:center;color:#9ca3af">无开票明细</td></tr>'}</tbody>
       <tfoot><tr><td colspan="5">开票总额</td><td class="r">${fmt(invTotal)}</td></tr></tfoot></table>
     <div class="flow-formula">盈亏平衡开票额 ＝ 净收汇 ÷ (1 − 退税贡献率) ＝ <b>${fmt(netTotal)}</b> ÷ (1 − ${fmt(contrib*100)}%) ＝ <b>${fmt(targetInv)}</b>${netBase?`，等价 净收汇 × ${fmt(1+vat/100,2)}`:''}</div>
     ${Math.abs(invTotal-targetInv)>1?`<div class="flow-note" style="margin-top:8px;background:#fffbeb;border-left-color:#f59e0b">⚠️ 当前开票总额与反推建议相差 <b>${fmt(Math.abs(invTotal-targetInv))}</b>，故下方盈亏不为 0。若需按盈亏平衡开票，请在主界面点 <b>「计算并填入单价」</b> 更新单价，或直接采用建议开票额。</div>`:''}
@@ -3093,7 +3095,7 @@ $('#btnCsv').onclick=()=>{
   r.expenses.forEach(x=>{exp+=num(x.amount);lines.push([x.date,x.type,x.amount,x.note])});
   lines.push(['合计','',fmt(exp),'']);lines.push([]);
   lines.push(['开票抬头','订单号','开票品名','数量','单价','小计','备注']);
-  r.invoices.forEach(x=>{const sub=num(x.qty)*num(x.price);inv+=sub;lines.push([x.payee||'龙力',x.orderNo||'',x.name,x.qty,x.price,fmt(sub),x.note])});
+  r.invoices.forEach(x=>{const sub=invSub(x);inv+=sub;lines.push([x.payee||'龙力',x.orderNo||'',x.name,x.qty,x.price,fmt(sub),x.note])});
   lines.push(['总计','','','','',fmt(inv),'']);lines.push([]);
   lines.push(['类型','日期','订单号','收款抬头(自动推断)','金额','备注']);
   [['预付款',r.prepays],['尾款',r.balances]].forEach(([t,arr])=>arr.forEach(x=>lines.push([x.kind||t,x.date,x.orderNo||'',payeeForOrder(r,x.orderNo),x.amount,x.note])));
@@ -3187,7 +3189,7 @@ function computeSummary(r){
   });
   const exp=r.expenses.reduce((a,x)=>a+num(x.amount),0);
   const net=recNet-exp;
-  const inv=r.invoices.reduce((a,x)=>a+num(x.qty)*num(x.price),0);
+  const inv=r.invoices.reduce((a,x)=>a+invSub(x),0);
   const vat=num(s.vatRate),rr=num(s.rebateRate);
   const untaxed=inv/(1+vat/100);
   const rebate=(s.rebateBase==='net'?untaxed:inv)*rr/100;
@@ -3351,7 +3353,7 @@ function payStateCode(m){
 function orderPayAgg(no){
   no=String(no||'').trim();var inv=0,pre=0,bal=0;
   state.records.forEach(function(r){
-    (r.invoices||[]).forEach(function(x){if(String(x.orderNo||'').trim()===no)inv+=num(x.qty)*num(x.price)});
+    (r.invoices||[]).forEach(function(x){if(String(x.orderNo||'').trim()===no)inv+=invSub(x)});
   });
   (state.payLedger||[]).forEach(function(x){
     if(String(x.orderNo||'').trim()!==no)return;
@@ -3613,7 +3615,7 @@ function buildInvoiceSheetHTML(r){
   // 三、开票明细
   let invTotal=0;
   const invRows=(r.invoices||[]).map(x=>{
-    const sub=num(x.qty)*num(x.price);invTotal+=sub;
+    const sub=invSub(x);invTotal+=sub;
     return `<tr><td>${esc(x.payee||'龙力')}</td><td>${esc(x.orderNo||'—')}</td><td>${esc(x.name||'—')}</td><td class="r">${esc(x.qty||'1')}</td><td class="r">${fmt(num(x.price))}</td><td class="r">${fmt(sub)}</td><td>${esc(x.note||'—')}</td></tr>`;
   }).join('')||empty(7,'暂无开票明细');
   const docTotals=payeeInvTotals(r);
@@ -3632,7 +3634,7 @@ function buildInvoiceSheetHTML(r){
   const paid=pre+prog+bal,owed=invTotal-paid;
   // 五、核对：按订单号 + 汇总
   const invByNo={},paidByNo={};
-  (r.invoices||[]).forEach(x=>{const k=String(x.orderNo||'').trim();if(k)invByNo[k]=(invByNo[k]||0)+num(x.qty)*num(x.price)});
+  (r.invoices||[]).forEach(x=>{const k=String(x.orderNo||'').trim();if(k)invByNo[k]=(invByNo[k]||0)+invSub(x)});
   payList.forEach(x=>{const k=String(x.orderNo||'').trim();if(k)paidByNo[k]=(paidByNo[k]||0)+x.amount});
   const cmpNos=[...new Set([...nos,...Object.keys(invByNo),...Object.keys(paidByNo)])];
   const ordRows=cmpNos.map(k=>{
@@ -4656,7 +4658,7 @@ function cvArchiveWorkbookData(){
       receiptRows.push([yunNo,x.orderNo||'',cvExportDate(x.date),cvExportNumber(x.amount),x.currency||s.currency||'',cvExportNumber(x.rate),cny,
         cvExportNumber(x.adjust),cvExportNumber(x.bankFee),cny*agentRate/100,x.payee||'无锡天梁',x.note||'']);
     });
-    (r.invoices||[]).forEach(x=>invoiceRows.push([yunNo,x.orderNo||'',x.payee||'龙力',x.name||'',cvExportNumber(x.qty),cvExportNumber(x.price),num(x.qty)*num(x.price),x.note||'']));
+    (r.invoices||[]).forEach(x=>invoiceRows.push([yunNo,x.orderNo||'',x.payee||'龙力',x.name||'',cvExportNumber(x.qty),cvExportNumber(x.price),invSub(x),x.note||'']));
     (r.expenses||[]).forEach(x=>expenseRows.push([yunNo,cvExportDate(x.date),x.type||'其它费用',cvExportNumber(x.amount),x.note||'']));
     const nos=[...recOrderSet(r)];
     payments.filter(x=>(yunNo&&x.yunNo===yunNo)||nos.includes(x.orderNo)).forEach(x=>
