@@ -523,7 +523,7 @@
 
         // 页面右下角显示构建版本，便于确认线上加载的是哪一版（排查"保存后没上云"时先看这里）
         (function showPlatingBuild() {
-            var BUILD = 'v20261220a';
+            var BUILD = 'v20261222a';
             function put() {
                 try {
                     if (!document.body || document.getElementById('plating-build')) return;
@@ -4070,7 +4070,10 @@
                 });
             };
 
-            const wageList = (wageOrders || []).filter(o => o && o.orderNo === orderNumber);
+            // 电镀管理只统计需要电镀的产品行：同一订单号可能同时存在「电镀」和「不电镀」两行，
+            // 若把不电镀行也算进来，按品名匹配时会先命中不电镀行，导致订单数量/差额显示错误。
+            const wageList = (wageOrders || []).filter(o => o && o.orderNo === orderNumber
+                && String(o.plating || '').trim() !== '不电镀');
             if (wageList.length) {
                 wageList.forEach(o => pushLine(o.type || o.productName, o.spec, o.drawingNo, o.bow, o.qty, o.unitPrice, o.customer));
                 return lines;
@@ -4295,7 +4298,7 @@
                 stats.netElectroplateTotal = stats.electroplateTotal - stats.replateTotal;
                 stats.goodTotal = stats.electroplateTotal - stats.replateTotal - stats.scrapTotal;
                 stats.difference = stats.netRoughTotal - stats.goodTotal;
-                stats.orderQuantity = getOrderQuantityAndPrice(stats.orderNumber, wageOrders, stats.productName).quantity;
+                stats.orderQuantity = getOrderQuantityAndPrice(stats.orderNumber, wageOrders, stats.productName, stats.drawingNumber).quantity;
                 // 良品数量 ≥ 订单数量 → 该产品行已完成
                 stats.done = stats.orderQuantity > 0 && stats.goodTotal >= stats.orderQuantity - 0.004;
 
