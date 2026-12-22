@@ -511,6 +511,15 @@ function normReimInvoiceType(t) {
   return t || '其他发票';
 }
 
+/* 后台自动修补发票（报销同步）后清掉本机版本号：
+   避免这次自动写入把 localVersions 顶成"比云端新"，导致刷新时云端刚保存的人工关联被拒收 */
+function resetInvoiceLocalVersion() {
+  try {
+    if (window.CloudbaseSync && typeof CloudbaseSync.resetLocalVersion === 'function') {
+      CloudbaseSync.resetLocalVersion(DB.prefix + 'invoices');
+    }
+  } catch (e) {}
+}
 const ReimPay = {
   data: null,
   inflight: null,
@@ -979,7 +988,7 @@ const ReimPay = {
       if (s.id && s.id !== v.reimId) patch.reimId = s.id;
       if (Object.keys(patch).length) { Object.assign(v, patch); dirty = true; }
     });
-    if (dirty) DB.set('invoices', arr);
+    if (dirty) { DB.set('invoices', arr); resetInvoiceLocalVersion(); }
   },
   /* 报销台账 → 采购台账自动同步：报销侧进项票中销售方与本系统供应商模糊匹配命中的，
      自动落入本地「发票台账」（source='报销同步'），随每次拉取近实时更新。
@@ -1017,14 +1026,14 @@ const ReimPay = {
         set('buyerName', r.buyer_name || '');
         set('reimStatus', r.status || '');
         if (r.id != null) set('reimId', r.id);
-        /* 合同归属自愈：旧版同步只挂第一个合同，现改为挂上 project 中所有命中的合同
-           （合并开票由对账分摊算法拆到各合同）；仅当现值为空或取自 project 时回写，
-           人工改挂到其它合同的不动 */
-        const hitC = splitMulti(r.project).filter(cno =>
-          orders.some(o => o.contractNumber === cno && o.supplier === exist.supplier));
-        const curCnos = splitMulti(exist.contractNumber);
-        if (!curCnos.length || curCnos.every(c => splitMulti(r.project).includes(c))) {
-          set('contractNumber', hitC.join('，'));
+        /* 合同归属自愈：只给「还没有合同号」且未被人工改过的同步票补挂 project 命中的合同。
+           绝不覆盖/清空已有合同号（人工关联结果优先），否则在订单数据尚未加载或匹配不到时
+           会把用户刚关联好的合同清空，表现为刷新后关联还原。 */
+        if (!exist.contractManual) {
+          const curCnos = splitMulti(exist.contractNumber);
+          const hitC = splitMulti(r.project).filter(cno =>
+            orders.some(o => o.contractNumber === cno && o.supplier === exist.supplier));
+          if (!curCnos.length && hitC.length) set('contractNumber', hitC.join('，'));
         }
         if (Object.keys(patch).length) { Object.assign(exist, patch); changed = true; }
         return;
@@ -1063,7 +1072,7 @@ const ReimPay = {
       byNo.set(no, rec);
       added++; changed = true;
     });
-    if (changed) DB.set('invoices', arr);
+    if (changed) { DB.set('invoices', arr); resetInvoiceLocalVersion(); }
     return added;
   },
   /* 销售方名 → 供应商档案（供发票录入等页面复用同一匹配口径） */

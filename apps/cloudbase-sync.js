@@ -2279,6 +2279,14 @@
     applyCloudRows: applyCloudRows,
     getVersionInfo: getVersionInfo,
     getLocalVersions: function () { return localVersions; },
+    // 清除某键的本机版本号：仅由"后台自动修补"类写入调用，避免抢占云端较新数据
+    resetLocalVersion: function (key) {
+      if (!key) return;
+      var k = String(key);
+      var pf = APP_ID + '__';
+      if (k.indexOf(pf) === 0) k = unprefixKey(k);
+      if (localVersions[k] !== undefined) { delete localVersions[k]; saveLocalVersions(); }
+    },
     // 本地/云端记录条数（供页面徽标显示）
     getRecordCounts: getRecordCounts
   };
