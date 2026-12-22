@@ -397,6 +397,11 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
 .cv-pager button:hover{background:#f9fafb}
 .cv-pager button.cur{background:var(--primary);border-color:var(--primary);color:#fff}
 .cv-pager button:disabled{opacity:.45;cursor:default}
+/* 运编号档案：三个分组表格 */
+.cv-archive-groups{display:flex;flex-direction:column;gap:12px}
+.cv-group-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding:9px 13px;background:#f8fafc;border-bottom:1px solid var(--border);font-size:12px;font-weight:650;color:#111827}
+.cv-group-head .cv-group-meta{font-size:11px;font-weight:400;color:var(--muted)}
+.cv-group-head .cv-group-meta b{color:var(--primary);font-weight:650}
 /* 记事本卡片 */
 .cv-notes{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;padding:12px}
 .nc-empty{grid-column:1/-1;text-align:center;padding:48px 20px;color:#9ca3af;font-size:12px}
@@ -909,7 +914,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
       <button class="btn pri" id="cvBtnGroup" style="display:none">🚢 生成运编号并开票核算</button>
       <input type="file" id="cvFile" accept=".csv,.xlsx,.xls" style="display:none">
     </div>
-    <div class="cv-card">
+    <div class="cv-card" id="cvMainCard">
       <div class="tbl-wrap"><table class="cv" id="cvTable">
         <thead><tr id="cvHead"></tr></thead>
         <tbody id="cvBody"></tbody>
@@ -921,6 +926,8 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
         <div class="pgs" id="cvPages"></div>
       </div>
     </div>
+    <!-- 运编号档案：按「已付清/已开票」自动拆成三个独立表格（各自计数、分页、合计金额） -->
+    <div id="cvArchiveGroups" class="cv-archive-groups" style="display:none"></div>
   </div>
 </div>
 
@@ -2717,6 +2724,10 @@ document.addEventListener('change',e=>{
           if(qi)qi.value=q;
         }
       }
+      // 开票明细切换「收款抬头」：立即重建发票登记，使开票方同步为同一抬头
+      if(t.dataset.t==='invoices'&&t.dataset.k==='payee'){
+        renderRows();
+      }
     }
     calc();scheduleSave();
   }
@@ -2742,7 +2753,8 @@ $('#btnAutoPrice').onclick=()=>{
     if(split==='equal')sub=autoTotalCache/invItems.length;
     else if(split==='qty')sub=qtySum>0?autoTotalCache*q/qtySum:autoTotalCache/invItems.length;
     else sub=curTotal>0?autoTotalCache*curSubs[i]/curTotal:autoTotalCache/invItems.length;
-    x.price=(sub/q).toFixed(4);
+    // 单价四舍五入取整，不保留小数
+    x.price=String(Math.round(sub/q));
   });
   renderRows();calc();scheduleSave();toast('已按反推结果填入单价');
 };
@@ -3205,7 +3217,22 @@ const CV_DEFAULT_SORT={
   payflow:{k:'date',dir:-1}
 };
 const CV_DATE_COLS=new Set(['orderDate','deliveryDate','date','shipDate','exportDate']);
-const cv={tab:'orders',page:1,size:20,search:'',status:'',payee:'',sort:'orderDate',dir:-1,selected:new Set(),expanded:new Set()};
+const cv={tab:'orders',page:1,size:20,search:'',status:'',payee:'',sort:'orderDate',dir:-1,selected:new Set(),expanded:new Set(),
+  archivePages:{other:1,paidUninv:1,paidInv:1}};
+function resetArchivePages(){cv.archivePages={other:1,paidUninv:1,paidInv:1}}
+/* 运编号档案分组（从上到下：③其他 → ②已付清未开票 → ①已付清已开票） */
+const ARCHIVE_GROUPS=[
+  {key:'other',title:'③ 其他（未付清）',hint:'除「已付清·已开票」和「已付清·未开票」以外的记录'},
+  {key:'paidUninv',title:'② 已付清 · 未开票',hint:'货款已付清，但开票明细尚未全部完成发票登记'},
+  {key:'paidInv',title:'① 已付清 · 已开票',hint:'货款已付清，且发票已全部登记'}
+];
+function archiveGroupKey(row){
+  const paid=row.vals.payState==='paid';
+  const invDone=row.vals.invStateCode==='done';
+  if(paid&&invDone)return 'paidInv';
+  if(paid)return 'paidUninv';
+  return 'other';
+}
 const LEDGER_FIELDS={
   orders:[
     {k:'customer',l:'客户'},
@@ -3943,7 +3970,7 @@ function cvFilteredRows(){
 function switchTab(tab){
   if(!['orders','receipts','group','archive','payflow','notes'].includes(tab))return;
   autoSyncBusinessData(); // 打开任意 tab 前先同步云端业务数据，避免人工忘记点「同步业务数据」导致口径错误
-  cv.tab=tab;cv.page=1;cv.status='';cv.payee='';cv.search='';cv.expanded.clear();
+  cv.tab=tab;cv.page=1;cv.status='';cv.payee='';cv.search='';cv.expanded.clear();resetArchivePages();
   const _def=CV_DEFAULT_SORT[tab];cv.sort=_def?_def.k:'';cv.dir=_def?_def.dir:-1;
   const se=$('#cvSearch');if(se)se.value='';
   renderCenter();
@@ -4041,6 +4068,7 @@ function renderNotes(){
   // 隐藏表格与分页器，显示记事卡片
   const _tw=$('#cvTable').parentElement;if(_tw)_tw.style.display='none';
   const _pg=$('#cvPages').closest('.cv-pager');if(_pg)_pg.style.display='none';
+  const _ag=$('#cvArchiveGroups');if(_ag)_ag.style.display='none';
   const box=$('#cvNotes');box.style.display='grid';
   const q=cv.search.trim().toLowerCase();
   let list=(state.notes||[]).slice();
@@ -4184,6 +4212,55 @@ document.addEventListener('click',e=>{
   else if(re){openRemitForm(re.dataset.remitedit)}
   else if(rr){remitToReceipt(rr.dataset.remitrun)}
 });
+function archiveHeadHTML(d,hasOp){
+  const leadTh=d.lead==='num'?'<th style="width:36px">#</th>':d.lead==='check'?'<th style="width:36px">选</th>':'';
+  return leadTh+d.head.map((h,j)=>'<th'+(h.w?' style="width:'+h.w+'px"':'')+' class="'+(h.k?'srt':'')+' '+(h.r?'r':'')+((hasOp&&j===d.head.length-1)?' sticky-op':'')+'"'+(h.k?' data-sort="'+h.k+'"':'')+'>'+esc(h.t)+(cv.sort===h.k?(cv.dir>0?' ▲':' ▼'):'')+'</th>').join('');
+}
+function archiveFootHTML(d,hasOp,groupRows){
+  const sumKeys=['net','inv','rebate','profit'];
+  const sums={};
+  d.head.forEach((h,j)=>{if(h.k&&sumKeys.includes(h.k))sums[j]=groupRows.reduce((a,r)=>a+(Number(r.vals[h.k])||0),0)});
+  const cells=d.head.map((h,j)=>{
+    if(j===0)return '合计';
+    if(sums[j]!==undefined)return fmt(sums[j]);
+    return '';
+  });
+  return (d.lead?'<td></td>':'')+cells.map((c,j)=>'<td class="'+(d.head[j]&&d.head[j].r?'tfoot-num':'')+((hasOp&&j===d.head.length-1)?' sticky-op':'')+'">'+c+'</td>').join('');
+}
+function archivePagerHTML(key,total,start,shown,page,pages){
+  let ph='<button data-cvgpage="'+key+'" data-cvp="prev"'+(page===1?' disabled':'')+'>‹ 上一页</button>';
+  let s=Math.max(1,page-3),e=Math.min(pages,s+6);s=Math.max(1,e-6);
+  for(let i=s;i<=e;i++)ph+='<button data-cvgpage="'+key+'" data-cvp="'+i+'" class="'+(i===page?'cur':'')+'">'+i+'</button>';
+  ph+='<button data-cvgpage="'+key+'" data-cvp="next"'+(page===pages?' disabled':'')+'>下一页 ›</button>';
+  return '<div class="cv-pager"><div>显示 '+(total?start+1:0)+'–'+Math.min(start+shown,total)+' 条 / 共 <b>'+total+'</b> 条 · 第 '+page+'/'+pages+' 页</div><div class="pgs">'+ph+'</div></div>';
+}
+/* 运编号档案三个分组表格：各自独立的计数、分页与合计金额 */
+function renderArchiveGroups(rows,d){
+  const box=$('#cvArchiveGroups');if(!box)return;
+  const hasOp=d.head.length>0&&d.head[d.head.length-1].t==='操作';
+  const cols=d.head.length+(d.lead?1:0);
+  const headHTML=archiveHeadHTML(d,hasOp);
+  box.innerHTML=ARCHIVE_GROUPS.map(g=>{
+    const groupRows=rows.filter(r=>archiveGroupKey(r)===g.key);
+    const total=groupRows.length,pages=Math.max(1,Math.ceil(total/cv.size));
+    let page=cv.archivePages[g.key]||1;
+    if(page>pages)page=pages;if(page<1)page=1;
+    cv.archivePages[g.key]=page;
+    const start=(page-1)*cv.size,pageRows=groupRows.slice(start,start+cv.size);
+    const invSum=groupRows.reduce((a,r)=>a+(Number(r.vals.inv)||0),0);
+    const body=pageRows.length?pageRows.map((r,i)=>{
+      const lead=d.lead==='num'?'<td>'+(start+i+1)+'</td>':'';
+      return '<tr>'+lead+r.cells.map((c,j)=>'<td class="'+(d.head[j]&&d.head[j].r?'r':'')+((hasOp&&j===r.cells.length-1)?' sticky-op':'')+'">'+c+'</td>').join('')+'</tr>';
+    }).join(''):'<tr><td colspan="'+cols+'" style="text-align:center;padding:28px;color:#9ca3af">'+(cv.search||cv.status||cv.payee?'没有符合条件的记录':'该分组暂无记录')+'</td></tr>';
+    return '<div class="cv-card" data-archgroup="'+g.key+'">'+
+      '<div class="cv-group-head"><div>'+g.title+' <span style="font-weight:400;color:var(--muted);font-size:10.5px">'+g.hint+'</span></div>'+
+      '<div class="cv-group-meta">共 <b>'+total+'</b> 条 · 开票总额合计 <b>'+fmt(invSum)+'</b></div></div>'+
+      '<div class="tbl-wrap"><table class="cv"><thead><tr>'+headHTML+'</tr></thead><tbody>'+body+'</tbody>'+
+      '<tfoot><tr>'+archiveFootHTML(d,hasOp,groupRows)+'</tr></tfoot></table></div>'+
+      archivePagerHTML(g.key,total,start,pageRows.length,page,pages)+
+    '</div>';
+  }).join('');
+}
 function renderCenter(){
   if(syncAllPayments())scheduleSave();
   document.querySelectorAll('#cvTabs .cv-tab').forEach(b=>b.classList.toggle('cur',b.dataset.tab===cv.tab));
@@ -4196,6 +4273,9 @@ function renderCenter(){
   const _tw=$('#cvTable').parentElement;if(_tw)_tw.style.display='';
   const _pg=$('#cvPages').closest('.cv-pager');if(_pg)_pg.style.display='';
   const _nb=$('#cvNotes');if(_nb)_nb.style.display='none';
+  const isArchive=cv.tab==='archive';
+  const _mc=$('#cvMainCard');if(_mc)_mc.style.display=isArchive?'none':'';
+  const _ag=$('#cvArchiveGroups');if(_ag)_ag.style.display=isArchive?'':'none';
   const d=cvData(),isGroup=cv.tab==='group';
   const st=$('#cvStatus');
   st.innerHTML=cvStatusOptionsHTML(cv.tab);
@@ -4220,6 +4300,7 @@ function renderCenter(){
   const start=(cv.page-1)*cv.size,page=rows.slice(start,start+cv.size);
   $('#cvStats').classList.toggle('many',(d.stats||[]).length>8);
   $('#cvStats').innerHTML=(d.stats||[]).map(s=>'<div class="cv-stat"><div class="l">'+esc(s.l)+'</div><div class="v"'+(s.color?' style="color:'+s.color+'"':'')+(s.title?' title="'+esc(s.title)+'"':'')+'>'+esc(s.v)+'</div></div>').join('');
+  if(isArchive){renderArchiveGroups(rows,d);return;}
   const hasOp=d.head.length>0 && d.head[d.head.length-1].t==='操作';
   const leadTh=d.lead==='check'?'<th style="width:36px">选</th>':d.lead==='num'?'<th style="width:36px">#</th>':'';
   $('#cvHead').innerHTML=leadTh+d.head.map((h,j)=>'<th'+(h.w?' style="width:'+h.w+'px"':'')+' class="'+(h.k?'srt':'')+' '+(h.r?'r':'')+((hasOp&&j===d.head.length-1)?' sticky-op':'')+'"'+(h.k?' data-sort="'+h.k+'"':'')+'>'+esc(h.t)+(cv.sort===h.k?(cv.dir>0?' ▲':' ▼'):'')+'</th>').join('');
@@ -4260,7 +4341,13 @@ $('#cvHead').addEventListener('click',e=>{
   const th=e.target.closest('th.srt');if(!th)return;
   const k=th.dataset.sort;
   if(cv.sort===k)cv.dir=-cv.dir;else{cv.sort=k;cv.dir=1}
-  cv.page=1;renderCenter();
+  cv.page=1;resetArchivePages();renderCenter();
+});
+$('#cvArchiveGroups').addEventListener('click',e=>{
+  const th=e.target.closest('th.srt');if(!th)return;
+  const k=th.dataset.sort;
+  if(cv.sort===k)cv.dir=-cv.dir;else{cv.sort=k;cv.dir=1}
+  resetArchivePages();renderCenter();
 });
 $('#cvBody').addEventListener('change',e=>{
   const c=e.target.closest('[data-cvsel]');if(!c)return;
@@ -4275,7 +4362,7 @@ $('#cvBody').addEventListener('change',e=>{
     else if(id==='cvStatus')cv.status=el.value;
     else if(id==='cvPayee')cv.payee=el.value;
     else cv.size=+el.value;
-    cv.page=1;renderCenter();
+    cv.page=1;resetArchivePages();renderCenter();
   };
   el.addEventListener('input',upd);
   if(el.tagName==='SELECT')el.addEventListener('change',upd);
@@ -4385,7 +4472,7 @@ $('#cvBtnGroup').onclick=()=>{
   const warn=curs.length>1?'\n⚠️ 所选订单币种不一致（'+curs.join('、')+'），请确认是否同一票出运。':'';
   if(!confirm('将勾选 '+sel.length+' 个订单号组包出运，生成运编号 '+no+'。\n该批订单下的全部未核销收汇与订单金额将自动带入开票核算，确定继续吗？'+warn))return;
   const r=groupShipment(sel);if(!r)return;
-  cv.selected.clear();cv.tab='archive';cv.page=1;cv.status='';cv.payee='';cv.sort='';cv.search='';$('#cvSearch').value='';
+  cv.selected.clear();cv.tab='archive';cv.page=1;cv.status='';cv.payee='';cv.sort='';cv.search='';resetArchivePages();$('#cvSearch').value='';
   $('#centerView').style.display='none';
   renderAll();saveNow(true);toast('已生成 '+no+'，已切换到开票核算');
 };
@@ -4424,6 +4511,15 @@ document.addEventListener('click',e=>{
   if(pg){const v=pg.dataset.cvpage,pages=Math.max(1,Math.ceil(cvFilteredRows().length/cv.size));
     if(v==='prev')cv.page=Math.max(1,cv.page-1);else if(v==='next')cv.page=Math.min(pages,cv.page+1);else cv.page=+v;
     renderCenter();return}
+  const cgp=e.target.closest('[data-cvgpage]');
+  if(cgp){
+    const g=cgp.dataset.cvgpage,v=cgp.dataset.cvp;
+    const groupRows=cvFilteredRows().filter(r=>archiveGroupKey(r)===g);
+    const pages=Math.max(1,Math.ceil(groupRows.length/cv.size));
+    let p=cv.archivePages[g]||1;
+    if(v==='prev')p=Math.max(1,p-1);else if(v==='next')p=Math.min(pages,p+1);else p=+v||1;
+    cv.archivePages[g]=p;renderCenter();return;
+  }
   const ed=e.target.closest('[data-lededit]');
   if(ed){const p=ed.dataset.lededit.split(':');openLedgerForm(p[0],p[1]);return}
   const un=e.target.closest('[data-ledunlink]');
