@@ -63,7 +63,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",s
 .tb-left{display:flex;align-items:center;gap:12px;flex-shrink:0}
 .topbar h2{font-size:14px;font-weight:650}
 .topbar h2 span{font-size:10px;color:var(--muted);font-weight:400;margin-left:7px}
-.topbar .tools{display:flex;gap:6px}
+.topbar .tools{display:flex;gap:6px;align-items:center;flex-shrink:0}
+.topbar .tool-group{display:flex;gap:6px;align-items:center}
+.topbar .tool-sep{width:1px;height:18px;background:var(--border);margin:0 3px;flex-shrink:0}
+.topbar .tool-label{font-size:9.5px;color:var(--muted);margin-right:1px;white-space:nowrap}
+#recordTools{background:#f8fafc;border:1px solid var(--border);border-radius:7px;padding:2px 4px 2px 6px}
 .btn{padding:5px 10px;border:1px solid var(--border);background:#fff;color:var(--text);border-radius:5px;cursor:pointer;font-size:11px;white-space:nowrap}
 .btn:hover{background:#f9fafb}
 .btn.pri{background:var(--primary);border-color:var(--primary);color:#fff}
@@ -624,13 +628,21 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
         <h2 id="title">开票核算 <span>Shipment Settlement</span></h2>
       </div>
       <div class="tools">
-        <button class="btn" id="btnFlow" style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8">📊 计算全过程</button>
-        <button class="btn" id="btnInvStats" style="background:#7c3aed;border-color:#6d28d9;color:#fff;font-weight:600">🧾 开票统计</button>
-        <button class="btn" id="btnReceivable" style="background:#ecfdf5;border-color:#a7f3d0;color:#047857;font-weight:600" title="统计已收汇但未出货、天梁尚未回款给龙力/普利美的订单">💰 待回款统计</button>
-        <button class="btn" id="btnOpenCenter">📋 记录中心</button>
-        <button class="btn" id="btnSettings">⚙ 设置</button>
-        <button class="btn" id="btnCsv">导出 CSV</button>
-        <button class="btn" id="btnPrint">🖨 打印</button>
+        <!-- 全局入口：任何视图都可用 -->
+        <div class="tool-group">
+          <button class="btn" id="btnOpenCenter" title="订单台账 / 收汇流水 / 组包出运 / 运编号档案 / 货款流水 / 记事本">📋 记录中心</button>
+          <button class="btn" id="btnInvStats" style="background:#7c3aed;border-color:#6d28d9;color:#fff;font-weight:600">🧾 开票统计</button>
+          <button class="btn" id="btnReceivable" style="background:#ecfdf5;border-color:#a7f3d0;color:#047857;font-weight:600" title="统计已收汇、天梁尚未回款给龙力/普利美的订单（含已出货/未出货）">💰 待回款统计</button>
+          <button class="btn" id="btnSettings">⚙ 设置</button>
+        </div>
+        <span class="tool-sep" id="editToolsSep"></span>
+        <!-- 当前记录专属操作：仅在编辑页（查看/编辑某一运编号档案）时显示 -->
+        <div class="tool-group" id="recordTools">
+          <span class="tool-label">当前记录</span>
+          <button class="btn" id="btnFlow" style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8" title="查看当前运编号档案的完整计算过程">📊 计算全过程</button>
+          <button class="btn" id="btnCsv" title="导出当前运编号档案的明细 CSV">导出 CSV</button>
+          <button class="btn" id="btnPrint" title="打印当前运编号档案">🖨 打印</button>
+        </div>
       </div>
     </div>
     <div class="content">
@@ -978,13 +990,16 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
 <!-- 待回款统计：已收汇但未出货、天梁尚未回款给龙力/普利美的订单 -->
 <div class="center-view" id="receivableView" style="display:none">
   <div class="cv-head">
-    <h2>💰 待回款统计 <small>已收汇 · 未出货 · 天梁未回款给龙力/普利美</small></h2>
+    <h2>💰 待回款统计 <small>已收汇 · 含已出货/未出货 · 天梁未回款给龙力/普利美</small></h2>
     <button class="btn" id="btnCloseReceivable">✕ 返回编辑</button>
   </div>
   <div class="cv-body">
     <div class="cv-toolbar">
       <label class="inline-rate">收款抬头 <select id="rcvPayee" style="width:auto;padding:5px 8px"></select></label>
-      <input id="rcvSearch" class="cv-search" placeholder="🔍 搜索 订单号 / 客户 / 备注">
+      <label class="inline-rate">出货状态 <select id="rcvShip" style="width:auto;padding:5px 8px">
+        <option value="">全部</option><option value="no">未出货</option><option value="yes">已出货</option>
+      </select></label>
+      <input id="rcvSearch" class="cv-search" placeholder="🔍 搜索 订单号 / 客户 / 运编号 / 备注">
       <label class="inline-rate" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="rcvUnpaidOnly" checked style="width:auto"> 仅看天梁未回款（已付 &lt; 已收汇）</label>
       <span id="rcvRange" class="hinttxt"></span>
       <button class="btn" id="rcvExport" style="margin-left:auto">⬇ 导出 CSV</button>
@@ -1006,12 +1021,13 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
       </table></div>
     </div>
     <div class="cv-card">
-      <div style="padding:10px 14px;font-weight:650">订单明细 <small style="font-weight:400;color:var(--muted)">收汇金额来自「② 收汇流水」；天梁已回款来自「⑤ 货款流水」（天梁付给龙力/普利美的预付款、进度款、尾款）；订单未关联运编号档案视为未出货</small></div>
+      <div style="padding:10px 14px;font-weight:650">订单明细 <small style="font-weight:400;color:var(--muted)">收汇金额来自「② 收汇流水」；天梁已回款来自「⑤ 货款流水」（天梁付给龙力/普利美的预付款、进度款、尾款）；已关联运编号档案的订单显示为已出货，同样纳入统计</small></div>
       <div class="tbl-wrap"><table class="cv">
         <thead><tr>
           <th style="width:90px">收款抬头</th>
           <th style="width:115px">订单号</th>
           <th>客户</th>
+          <th style="width:135px">出货状态</th>
           <th class="r" style="width:100px">订单金额</th>
           <th style="width:55px">币种</th>
           <th style="width:120px">收汇日期</th>
@@ -4391,10 +4407,17 @@ function renderCenter(){
   ph+='<button data-cvpage="next"'+(cv.page===pages?' disabled':'')+'>下一页 ›</button>';
   $('#cvPages').innerHTML=ph;
 }
-function openCenter(){autoSyncBusinessData();renderCenter();$('#invoiceStatsView').style.display='none';const _rv=$('#receivableView');if(_rv)_rv.style.display='none';$('#centerView').style.display='flex'}
+/* 顶栏按钮分组显示：全局入口常驻；计算全过程 / 导出 CSV / 打印 仅属于当前运编号档案，只在编辑页显示 */
+function syncTopbarTools(){
+  const inEdit=$('#centerView').style.display==='none'&&$('#invoiceStatsView').style.display==='none'&&$('#receivableView').style.display==='none';
+  const rt=$('#recordTools'),sep=$('#editToolsSep');
+  if(rt)rt.style.display=inEdit?'flex':'none';
+  if(sep)sep.style.display=inEdit?'':'none';
+}
+function openCenter(){autoSyncBusinessData();renderCenter();$('#invoiceStatsView').style.display='none';const _rv=$('#receivableView');if(_rv)_rv.style.display='none';$('#centerView').style.display='flex';syncTopbarTools()}
 $('#btnOpenCenter').onclick=openCenter;
 $('#btnAddPay').onclick=()=>openLedgerForm('payments',null);
-$('#btnCloseCenter').onclick=()=>{$('#centerView').style.display='none';renderAll()};
+$('#btnCloseCenter').onclick=()=>{$('#centerView').style.display='none';renderAll();syncTopbarTools()};
 $('#cvTabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab)});
 $('#cvHead').addEventListener('click',e=>{
   const th=e.target.closest('th.srt');if(!th)return;
@@ -4533,7 +4556,7 @@ $('#cvBtnGroup').onclick=()=>{
   const r=groupShipment(sel);if(!r)return;
   cv.selected.clear();cv.tab='archive';cv.page=1;cv.status='';cv.payee='';cv.sort='';cv.search='';resetArchivePages();$('#cvSearch').value='';
   $('#centerView').style.display='none';
-  renderAll();saveNow(true);toast('已生成 '+no+'，已切换到开票核算');
+  renderAll();saveNow(true);toast('已生成 '+no+'，已切换到开票核算');syncTopbarTools();
 };
 /* 删除「收汇流水」记录（也供运编号档案里同步行的 × 调用）：
    已核销的收汇同样允许删除，但会同时从对应运编号档案的收汇记录中移除并重算 */
@@ -4613,7 +4636,7 @@ document.addEventListener('click',e=>{
   const cd=e.target.closest('[data-cvcustoms]');
   if(cd){openCustomsDocs(cd.dataset.cvcustoms);return}
   const op=e.target.closest('[data-cvopen]');
-  if(op){state.activeId=op.dataset.cvopen;$('#centerView').style.display='none';renderAll();scheduleSave();return}
+  if(op){state.activeId=op.dataset.cvopen;$('#centerView').style.display='none';renderAll();scheduleSave();syncTopbarTools();return}
   const dl=e.target.closest('[data-cvdel]');
   if(dl){const id=dl.dataset.cvdel;
     if(!confirm('确定删除这条档案？对应订单与收汇将回到待出运/未核销'))return;
@@ -5051,10 +5074,10 @@ function openInvoiceStats(){
   renderInvoiceStats();
   $('#centerView').style.display='none';
   const _rv=$('#receivableView');if(_rv)_rv.style.display='none';
-  $('#invoiceStatsView').style.display='flex';
+  $('#invoiceStatsView').style.display='flex';syncTopbarTools();
 }
 $('#btnInvStats').onclick=openInvoiceStats;
-$('#btnCloseInvStats').onclick=()=>{$('#invoiceStatsView').style.display='none';renderAll()};
+$('#btnCloseInvStats').onclick=()=>{$('#invoiceStatsView').style.display='none';renderAll();syncTopbarTools()};
 $('#invStatsMonth').addEventListener('change',()=>{invStatsTouched=true;renderInvoiceStats()});
 $('#invStatsPrev').onclick=()=>shiftInvStatsMonth(-1);
 $('#invStatsNext').onclick=()=>shiftInvStatsMonth(1);
@@ -5097,9 +5120,8 @@ function collectReceivableRows(){
     const rv=recvMap[no];if(!(rv.cny>0.005))return;
     const o=orderMap[no]||{};
     const rec=recForOrderNo(no);
-    // 已出货判定：订单台账已关联运编号、收汇流水已核销、或已进入运编号档案
+    // 出货状态：订单台账已关联运编号、收汇流水已核销、或已进入运编号档案 → 已出货（同样纳入统计）
     const shippedYun=normYunNo(o.yunNo)||rv.yunNo||(rec?normYunNo(rec.info&&rec.info.yunNo):'');
-    if(shippedYun)return;
     const pays=payMap[no]||[];
     const paid=pays.reduce((a,x)=>a+num(x.amount),0);
     const unpaid=Math.max(0,rv.cny-paid);
@@ -5109,6 +5131,8 @@ function collectReceivableRows(){
       payee:payee,
       orderNo:no,
       customer:String(o.customer||(rec&&rec.info&&rec.info.customer)||'').trim(),
+      shipped:!!shippedYun,
+      yunNo:shippedYun||'',
       orderAmt:num(o.amount),
       currency:String(o.currency||rv.currencies[0]||'').trim(),
       receiptDate:dates.join('、'),
@@ -5124,7 +5148,7 @@ function collectReceivableRows(){
   return rows;
 }
 function renderReceivable(){
-  const payeeEl=$('#rcvPayee'),searchEl=$('#rcvSearch'),unpaidEl=$('#rcvUnpaidOnly');
+  const payeeEl=$('#rcvPayee'),searchEl=$('#rcvSearch'),unpaidEl=$('#rcvUnpaidOnly'),shipEl=$('#rcvShip');
   const all=collectReceivableRows();
   const payeeList=[...new Set([...invPayees(),...all.map(r=>r.payee),'待指定'])].filter(Boolean);
   if(payeeEl){
@@ -5135,11 +5159,14 @@ function renderReceivable(){
   const payee=payeeEl?payeeEl.value:'';
   const kw=(searchEl?searchEl.value:'').trim().toLowerCase();
   const unpaidOnly=unpaidEl?unpaidEl.checked:true;
+  const shipFilter=shipEl?shipEl.value:'';
   const rows=all.filter(r=>{
     if(payee&&r.payee!==payee)return false;
+    if(shipFilter==='yes'&&!r.shipped)return false;
+    if(shipFilter==='no'&&r.shipped)return false;
     if(unpaidOnly&&!(r.unpaid>0.005))return false;
     if(kw){
-      const hay=[r.orderNo,r.customer,r.payee,r.notes,r.currency,r.receiptDate].join(' ').toLowerCase();
+      const hay=[r.orderNo,r.customer,r.payee,r.yunNo,r.notes,r.currency,r.receiptDate].join(' ').toLowerCase();
       if(hay.indexOf(kw)<0)return false;
     }
     return true;
@@ -5148,8 +5175,11 @@ function renderReceivable(){
   const sumCny=rows.reduce((a,r)=>a+r.receiptCny,0);
   const sumPaid=rows.reduce((a,r)=>a+r.paid,0);
   const sumUnpaid=rows.reduce((a,r)=>a+r.unpaid,0);
+  const shippedCount=rows.filter(r=>r.shipped).length;
   const summary=[
-    {l:'未出货订单数',v:rows.length+' 单'},
+    {l:'订单数',v:rows.length+' 单'},
+    {l:'已出货',v:shippedCount+' 单'},
+    {l:'未出货',v:(rows.length-shippedCount)+' 单'},
     {l:'已收汇（折人民币）',v:fmt(sumCny)},
     {l:'天梁已回款',v:fmt(sumPaid)},
     {l:'天梁未回款',v:fmt(sumUnpaid)}
@@ -5160,11 +5190,11 @@ function renderReceivable(){
   });
   const sumEl=$('#rcvSummary');
   if(sumEl){
-    sumEl.classList.toggle('many',summary.length>6);
+    sumEl.classList.toggle('many',summary.length>8);
     sumEl.innerHTML=summary.map(s=>`<div class="cv-stat"><div class="l">${esc(s.l)}</div><div class="v">${esc(s.v)}</div></div>`).join('');
   }
   const rangeEl=$('#rcvRange');
-  if(rangeEl)rangeEl.textContent='共 '+rows.length+' 单 · 已收汇 '+fmt(sumCny)+' · 天梁未回款 '+fmt(sumUnpaid);
+  if(rangeEl)rangeEl.textContent='共 '+rows.length+' 单（已出货 '+shippedCount+' / 未出货 '+(rows.length-shippedCount)+'） · 已收汇 '+fmt(sumCny)+' · 天梁未回款 '+fmt(sumUnpaid);
 
   // 按收款抬头汇总
   const groups={};
@@ -5178,7 +5208,7 @@ function renderReceivable(){
     pbody.innerHTML=gkeys.length?gkeys.map(k=>{
       const g=groups[k],pct=sumUnpaid>0.005?(g.unpaid/sumUnpaid*100):0;
       return `<tr><td><b>${esc(k)}</b></td><td class="r">${g.n}</td><td class="r">${fmt(g.cny)}</td><td class="r">${fmt(g.paid)}</td><td class="r"><b style="color:${g.unpaid>0.005?'var(--accent)':'var(--green)'}">${fmt(g.unpaid)}</b></td><td class="r">${fmt(pct,1)}%</td></tr>`;
-    }).join(''):'<tr><td colspan="6" style="text-align:center;padding:22px;color:#9ca3af">当前条件下没有已收汇但未出货的订单</td></tr>';
+    }).join(''):'<tr><td colspan="6" style="text-align:center;padding:22px;color:#9ca3af">当前条件下没有已收汇的订单</td></tr>';
   }
   if(pfoot){
     pfoot.innerHTML=gkeys.length?`<tr><td>合计</td><td class="r">${rows.length}</td><td class="r">${fmt(sumCny)}</td><td class="r">${fmt(sumPaid)}</td><td class="r">${fmt(sumUnpaid)}</td><td class="r">${sumUnpaid>0.005?'100.0%':'—'}</td></tr>`:'';
@@ -5189,10 +5219,12 @@ function renderReceivable(){
   if(dbody){
     dbody.innerHTML=rows.length?rows.map(r=>{
       const stColor=r.status==='未回款'?'var(--accent)':r.status==='部分回款'?'#b45309':'var(--green)';
+      const shipHtml=r.shipped?`<span style="color:var(--green)">已出货</span>${r.yunNo?' <span style="color:var(--muted)">'+esc(r.yunNo)+'</span>':''}`:'<span style="color:#b45309">未出货</span>';
       return `<tr>
         <td><b>${esc(r.payee)}</b></td>
         <td><b>${esc(r.orderNo)}</b></td>
         <td>${esc(r.customer||'—')}</td>
+        <td>${shipHtml}</td>
         <td class="r">${r.orderAmt?fmt(r.orderAmt):'—'}</td>
         <td>${esc(r.currency||'—')}</td>
         <td>${esc(r.receiptDate||'—')}</td>
@@ -5203,15 +5235,15 @@ function renderReceivable(){
         <td style="color:${stColor}">${esc(r.status)}</td>
         <td>${esc(r.notes||'—')}</td>
       </tr>`;
-    }).join(''):'<tr><td colspan="12" style="text-align:center;padding:28px;color:#9ca3af">当前条件下没有已收汇但未出货的订单</td></tr>';
+    }).join(''):'<tr><td colspan="13" style="text-align:center;padding:28px;color:#9ca3af">当前条件下没有已收汇的订单</td></tr>';
   }
   if(dfoot){
-    dfoot.innerHTML=rows.length?`<tr><td colspan="7">合计（${rows.length} 单）</td><td class="r">${fmt(sumCny)}</td><td class="r">${fmt(sumPaid)}</td><td class="r">${fmt(sumUnpaid)}</td><td colspan="2"></td></tr>`:'';
+    dfoot.innerHTML=rows.length?`<tr><td colspan="8">合计（${rows.length} 单）</td><td class="r">${fmt(sumCny)}</td><td class="r">${fmt(sumPaid)}</td><td class="r">${fmt(sumUnpaid)}</td><td colspan="2"></td></tr>`:'';
   }
 }
 function exportReceivableCsv(){
-  const head=['收款抬头','订单号','客户','订单金额','币种','收汇日期','收汇原币金额','收汇折人民币','天梁已回款','天梁未回款','回款状态','备注'];
-  const lines=[head].concat(rcvLastRows.map(r=>[r.payee,r.orderNo,r.customer,r.orderAmt||'',r.currency,r.receiptDate,r.receiptAmt,r.receiptCny,r.paid,r.unpaid,r.status,r.notes]));
+  const head=['收款抬头','订单号','客户','出货状态','运编号','订单金额','币种','收汇日期','收汇原币金额','收汇折人民币','天梁已回款','天梁未回款','回款状态','备注'];
+  const lines=[head].concat(rcvLastRows.map(r=>[r.payee,r.orderNo,r.customer,r.shipped?'已出货':'未出货',r.yunNo,r.orderAmt||'',r.currency,r.receiptDate,r.receiptAmt,r.receiptCny,r.paid,r.unpaid,r.status,r.notes]));
   const csv='\ufeff'+lines.map(row=>row.map(v=>'"'+String(v===undefined||v===null?'':v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
   download(new Blob([csv],{type:'text/csv;charset=utf-8'}),'待回款统计_'+today()+'.csv');
 }
@@ -5219,11 +5251,12 @@ function openReceivable(){
   renderReceivable();
   $('#centerView').style.display='none';
   $('#invoiceStatsView').style.display='none';
-  $('#receivableView').style.display='flex';
+  $('#receivableView').style.display='flex';syncTopbarTools();
 }
 $('#btnReceivable').onclick=openReceivable;
-$('#btnCloseReceivable').onclick=()=>{$('#receivableView').style.display='none';renderAll()};
+$('#btnCloseReceivable').onclick=()=>{$('#receivableView').style.display='none';renderAll();syncTopbarTools()};
 $('#rcvPayee').addEventListener('change',renderReceivable);
+$('#rcvShip').addEventListener('change',renderReceivable);
 $('#rcvSearch').addEventListener('input',renderReceivable);
 $('#rcvUnpaidOnly').addEventListener('change',renderReceivable);
 $('#rcvExport').onclick=exportReceivableCsv;
