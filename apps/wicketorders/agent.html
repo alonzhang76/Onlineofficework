@@ -586,7 +586,10 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
 /* 开票信息单（供会计开票 / 核对） */
 #sheetModal .modal-box{max-width:980px}
 #sheetModal .modal-body{padding:0;max-height:82vh}
-.sheet-wrap{font-size:11px;color:#111827;background:#fff}
+.sheet-wrap{font-size:11px;color:#111827;background:#fff;position:relative}
+.sheet-wm{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-45deg);font-size:46px;font-weight:800;letter-spacing:2px;color:rgba(15,23,42,.07);white-space:nowrap;pointer-events:none;user-select:none;z-index:5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.hl-green{background:#059669!important;color:#fff!important;padding:1px 6px;border-radius:3px;font-weight:650;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet-tbl td .hl-green,.sheet-tbl th .hl-green{display:inline-block;padding:0 5px;line-height:1.45}
 .sheet-head{padding:12px 18px;background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff}
 .sheet-head h4{font-size:15px;font-weight:650;letter-spacing:.5px}
 .sheet-head p{font-size:10px;color:#c7d2fe;margin-top:3px}
@@ -3786,12 +3789,12 @@ function buildInvoiceSheetHTML(r){
   let invTotal=0;
   const invRows=(r.invoices||[]).map(x=>{
     const sub=invSub(x);invTotal+=sub;
-    return `<tr><td>${esc(x.payee||'龙力')}</td><td>${esc(x.orderNo||'—')}</td><td>${esc(x.name||'—')}</td><td>${esc(x.unit||firstInvUnit())}</td><td class="r">${esc(x.qty||'1')}</td><td class="r">${fmt(num(x.price))}</td><td class="r">${fmt(sub)}</td><td>${esc(x.note||'—')}</td></tr>`;
+    return `<tr><td>${esc(x.payee||'龙力')}</td><td>${esc(x.orderNo||'—')}</td><td>${esc(x.name||'—')}</td><td>${esc(x.unit||firstInvUnit())}</td><td class="r">${esc(x.qty||'1')}</td><td class="r">${fmt(num(x.price))}</td><td class="r"><span class="hl-green">${fmt(sub)}</span></td><td>${esc(x.note||'—')}</td></tr>`;
   }).join('')||empty(8,'暂无开票明细');
   const docTotals=payeeInvTotals(r);
   const docList=Object.keys(docTotals).filter(p=>docTotals[p]>0).map(p=>{
     const d=invDocFor(r,p)||{},st=invDocStatus(r,p),m=INV_DOC_TEXT[st]||INV_DOC_TEXT.wait;
-    return `<div>${esc(p)}：发票号码 <b>${esc(d.no||'（未登记）')}</b>　开票日期 <b>${esc(d.date?fmtDate(d.date):'（未登记）')}</b>　开票金额 <b>${fmt(docTotals[p])}</b>　<span style="color:${m[1]}">${m[0]}</span></div>`;
+    return `<div>${esc(p)}：发票号码 <b>${esc(d.no||'（未登记）')}</b>　开票日期 <b>${esc(d.date?fmtDate(d.date):'（未登记）')}</b>　开票金额 <b class="hl-green">${fmt(docTotals[p])}</b>　<span style="color:${m[1]}">${m[0]}</span></div>`;
   }).join('')||'<div>暂无发票登记信息</div>';
   // 四、货款（已付明细）
   const myYun=normYunNo(s.yunNo);
@@ -3814,7 +3817,7 @@ function buildInvoiceSheetHTML(r){
     else if(ow>0.005){st='待付 '+fmt(ow);color='#dc2626'}
     else if(ow<-0.005){st='多付 '+fmt(-ow);color='#2563eb'}
     else{st='已付清';color='#059669'}
-    return `<tr><td>${esc(k||'未指定')}</td><td class="r">${fmt(iv)}</td><td class="r">${fmt(pd)}</td><td class="r">${fmt(ow)}</td><td style="color:${color}">${esc(st)}</td></tr>`;
+    return `<tr><td>${esc(k||'未指定')}</td><td class="r"><span class="hl-green">${fmt(iv)}</span></td><td class="r">${fmt(pd)}</td><td class="r">${fmt(ow)}</td><td style="color:${color}">${esc(st)}</td></tr>`;
   }).join('')||empty(5,'暂无订单数据');
   const pct=invTotal>0?paid/invTotal*100:0;
   let conclusion,cls;
@@ -3825,14 +3828,14 @@ function buildInvoiceSheetHTML(r){
   return `
   <div class="sheet-head">
     <h4>🧾 开票信息单 / Invoice Sheet</h4>
-    <p>运编号 ${esc(s.yunNo||'—')} · 客户 ${esc(s.customer||'—')} · 制单日期 ${esc(today())}</p>
+    <p>运编号 <span class="hl-green">${esc(s.yunNo||'—')}</span> · 客户 <span class="hl-green">${esc(s.customer||'—')}</span> · 制单日期 ${esc(today())}</p>
   </div>
   <div class="sheet-sec">
     <div class="sheet-meta">
       <div><span>日期</span><b>${esc(fmtDate(s.shipDate))}</b></div>
-      <div><span>运编号</span><b>${esc(s.yunNo||'—')}</b></div>
-      <div><span>客户</span><b>${esc(s.customer||'—')}</b></div>
-      <div><span>订单号</span><b>${esc(nos.join('、')||'—')}</b></div>
+      <div><span>运编号</span><b class="hl-green">${esc(s.yunNo||'—')}</b></div>
+      <div><span>客户</span><b class="hl-green">${esc(s.customer||'—')}</b></div>
+      <div><span>订单号</span><b class="hl-green">${esc(nos.join('、')||'—')}</b></div>
       <div><span>目的港</span><b>${esc(s.port||'—')}</b></div>
       <div><span>提单号</span><b>${esc(s.blNo||'—')}</b></div>
       <div><span>币种</span><b>${cur}</b></div>
@@ -3863,7 +3866,7 @@ function buildInvoiceSheetHTML(r){
     <table class="sheet-tbl"><thead><tr>
       <th>开票方</th><th>订单号</th><th>开票品名</th><th>单位</th><th class="r">数量</th><th class="r">单价</th><th class="r">金额</th><th>备注</th>
     </tr></thead><tbody>${invRows}</tbody>
-    <tfoot><tr><td colspan="6">发票金额合计</td><td class="r">${fmt(invTotal)}</td><td></td></tr></tfoot></table>
+    <tfoot><tr><td colspan="6">发票金额合计</td><td class="r"><span class="hl-green">${fmt(invTotal)}</span></td><td></td></tr></tfoot></table>
   </div>
   <div class="sheet-sec">
     <h5><span class="n">4</span> 货款支付明细 <small>预付款 ${fmt(pre)} ＋ 进度款 ${fmt(prog)} ＋ 尾款 ${fmt(bal)} ＝ ${fmt(paid)}</small></h5>
@@ -3877,15 +3880,16 @@ function buildInvoiceSheetHTML(r){
     <table class="sheet-tbl"><thead><tr>
       <th>订单号</th><th class="r">开票金额</th><th class="r">已付货款</th><th class="r">待付余额</th><th>状态</th>
     </tr></thead><tbody>${ordRows}</tbody>
-    <tfoot><tr><td>合计</td><td class="r">${fmt(invTotal)}</td><td class="r">${fmt(paid)}</td><td class="r">${fmt(owed)}</td><td>—</td></tr></tfoot></table>
+    <tfoot><tr><td>合计</td><td class="r"><span class="hl-green">${fmt(invTotal)}</span></td><td class="r">${fmt(paid)}</td><td class="r">${fmt(owed)}</td><td>—</td></tr></tfoot></table>
     <table class="sheet-tbl sheet-cmp" style="margin-top:6px"><tbody>
-      <tr><td>发票金额（价税合计）</td><td class="r">${fmt(invTotal)}</td><td>元</td></tr>
+      <tr><td>发票金额（价税合计）</td><td class="r"><span class="hl-green">${fmt(invTotal)}</span></td><td>元</td></tr>
       <tr><td>已付货款合计（预付款＋进度款＋尾款）</td><td class="r">${fmt(paid)}</td><td>已付比例 ${fmt(pct,1)}%</td></tr>
       <tr><td>待付余额（发票金额 − 已付货款）</td><td class="r">${fmt(owed)}</td><td>${owed>0.005?'尚需支付':(owed<-0.005?'多付，请核对':'已结清')}</td></tr>
       <tr><td>核对结论</td><td colspan="2" class="${cls}">${esc(conclusion)}</td></tr>
     </tbody></table>
   </div>
-  <div class="sheet-sign"><span>制单人：</span><span>会计核对：</span><span>负责人：</span></div>`;
+  <div class="sheet-sign"><span>制单人：</span><span>会计核对：</span><span>负责人：</span></div>
+  <div class="sheet-wm" aria-hidden="true">Designed By AlonZhang</div>`;
 }
 /* ===== 单证入口：直接复用成熟的出运通知 / 报关单证页面，由当前运编号档案自动带入 =====
    不再依赖旧「出口管理」标签页；订单产品明细仍取订单管理，箱贴仍取订单标签数据。 */
