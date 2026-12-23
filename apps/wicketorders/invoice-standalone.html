@@ -11,7 +11,7 @@
        「订单台账聚合」逻辑，使 agent.html 在无父页面 app.js 时也能拿到最新订单台账。
      - 全屏 iframe 嵌入 agent.html，顶部仅保留「退出登录」，不放任何其它入口。 -->
 <script>window.SUPABASE_APP_ID='wicketorders';</script>
-<script src="../cloudbase-sync.js?v=20261210a"></script>
+<script src="../cloudbase-sync.js?v=20261223a"></script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:#f4f6fa;overflow:hidden}
@@ -29,7 +29,7 @@
     <div class="t">外贸开票核算<small id="syncState">正在连接云端…</small></div>
     <button id="btnLogout">退出登录</button>
   </div>
-  <iframe id="agentFrame" src="agent.html?v=20261222f" title="开票核算"></iframe>
+  <iframe id="agentFrame" src="agent.html?v=20261223a" title="开票核算"></iframe>
 <script>
 'use strict';
 (function(){
@@ -150,7 +150,7 @@
 
       var sig=JSON.stringify(synced.map(function(o){return [o.orderNo,o.customer,o.orderDate,o.qty,o.spec,o.unitPrice,o.packPrice,o.amount,o.currency,o.deliveryDate,o.tradeTerms,o.transportMethod,o.paymentMethod,o.note,o.yunNo,o.products];}));
       var prevSig=JSON.stringify(prevSynced.map(function(o){return [o.orderNo,o.customer,o.orderDate,o.qty,o.spec,o.unitPrice,o.packPrice,o.amount,o.currency,o.deliveryDate,o.tradeTerms,o.transportMethod,o.paymentMethod,o.note,o.yunNo,o.products];}));
-      if(sig===prevSig)return;
+      if(sig===prevSig){refreshAgentFrame();return;}
 
       state.orderLedger=userOrders.concat(synced);
       if(!state.records.length){state.activeId=null;}

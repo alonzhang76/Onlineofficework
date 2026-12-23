@@ -3197,7 +3197,8 @@ async function saveToCloud(){
   if(!api){toast('已保存到本机（未检测到云端同步层）');return;}
   try{
     const n=(typeof api.uploadKeys==='function')?api.uploadKeys(['invoice_calc_v4','invoice_exp_types_v1']):0;
-    toast(n>0?'已保存，正在同步到云端…':'已保存');
+    const quotaFull=!!(typeof api.hasQuotaError==='function'&&api.hasQuotaError());
+    toast(quotaFull?'已保存并同步到云端（本机缓存已满，建议清理浏览器缓存）':(n>0?'已保存，正在同步到云端…':'已保存'));
   }catch(e){toast('已保存到本机，云端同步失败：'+(e&&e.message?e.message:e));}
 }
 // 云端下载：用云端最新数据覆盖本机，再刷新界面

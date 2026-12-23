@@ -22,7 +22,7 @@
   'use strict';
 
   // ===== 版本守卫：防止旧版 cloudbase-sync.js 在新版之后重新初始化 =====
-  var SYNC_VERSION = '20261010a';
+  var SYNC_VERSION = '20261223a';
   if (window.__CLOUDBASE_SYNC_VERSION__) {
     console.warn('[CloudbaseSync] 检测到已加载版本 ' + window.__CLOUDBASE_SYNC_VERSION__ +
       '，当前版本 ' + SYNC_VERSION + ' 跳过初始化');
@@ -106,6 +106,10 @@
   // 云端行的 updated_at = 云端最后修改时间戳
   // LWW：打开应用时比较两者，取较新者；手动下载时提示用户选择
   var localVersions = {};
+  // 本机 localStorage 写入失败（常见：同源多应用共享配额，超出 5MB 配额）的键。
+  // 失败时浏览器原生存储仍是旧值，但 cache 里已是最新值；标记后读取/上传都以 cache 为准，
+  // 否则「保存」会把旧的原生值上传云端，刷新后新录入的数据全部消失。
+  var nativeStale = {};
   var LOCAL_VERSIONS_KEY = '__cb_local_versions__';
   function loadLocalVersions() {
     try {
@@ -434,6 +438,14 @@
     try { return _origSetItem.call(_lsInstance, k, v); }
     catch (e) {}
   }
+  // 读取某业务键的"当前本地值"原始字符串：原生写入失败过的键以内存 cache 为准
+  function localRawValue(origKey) {
+    if (nativeStale[origKey] && cache[origKey] !== undefined) {
+      try { return typeof cache[origKey] === 'string' ? cache[origKey] : JSON.stringify(cache[origKey]); }
+      catch (e) {}
+    }
+    return nativeGet(toLocalKey(origKey));
+  }
 
   // ===== 动态加载共享 CloudBase 兼容层 =====
   // 兼容层相对路径固定为 apps/cloudbase/cloudbase.js，
@@ -761,7 +773,7 @@
       if (!origKey) return; // 非本应用键（跨应用串味/凭据/双前缀垃圾）一律不落地
       // 导入保护期内：本地已有数据时完全跳过（不覆盖 cache 也不覆盖 localStorage）
       if (importProtected) {
-        var localRaw0 = nativeGet(toLocalKey(origKey));
+        var localRaw0 = localRawValue(origKey);
         if (localRaw0 !== null && localRaw0 !== undefined && localRaw0 !== '') {
           try { cache[origKey] = JSON.parse(localRaw0); } catch (e) { cache[origKey] = localRaw0; }
           return;
@@ -771,7 +783,7 @@
       var nowMs = Date.now();
       if (recentWrites[origKey] && nowMs - recentWrites[origKey] < SKIP_WRITE_WINDOW) {
         // 本地刚写入 → 用本地值填充 cache，不覆盖
-        var lr = nativeGet(toLocalKey(origKey));
+        var lr = localRawValue(origKey);
         if (lr !== null && lr !== undefined && lr !== '') {
           try { cache[origKey] = JSON.parse(lr); } catch (e) { cache[origKey] = lr; }
         }
@@ -779,7 +791,7 @@
       }
       if (pendingWrites[origKey]) {
         // 上传失败的挂起写入 → 本地一定比云端新
-        var pr = nativeGet(toLocalKey(origKey));
+        var pr = localRawValue(origKey);
         if (pr !== null && pr !== undefined && pr !== '') {
           try { cache[origKey] = JSON.parse(pr); } catch (e) { cache[origKey] = pr; }
         }
@@ -787,7 +799,7 @@
       }
       if (_debounceTimers[origKey]) {
         // 防抖窗口内 → 本地即最新
-        var dr = nativeGet(toLocalKey(origKey));
+        var dr = localRawValue(origKey);
         if (dr !== null && dr !== undefined && dr !== '') {
           try { cache[origKey] = JSON.parse(dr); } catch (e) { cache[origKey] = dr; }
         }
@@ -796,7 +808,7 @@
       // 上传队列中的 key → 跳过
       for (var qi2 = 0; qi2 < _uploadQueue.length; qi2++) {
         if (_uploadQueue[qi2].key === origKey) {
-          var qr = nativeGet(toLocalKey(origKey));
+          var qr = localRawValue(origKey);
           if (qr !== null && qr !== undefined && qr !== '') {
             try { cache[origKey] = JSON.parse(qr); } catch (e) { cache[origKey] = qr; }
           }
@@ -805,7 +817,7 @@
       }
       // 正在上传中的 key → 跳过
       if (_isUploading && _currentUploadKey === origKey) {
-        var ur = nativeGet(toLocalKey(origKey));
+        var ur = localRawValue(origKey);
         if (ur !== null && ur !== undefined && ur !== '') {
           try { cache[origKey] = JSON.parse(ur); } catch (e) { cache[origKey] = ur; }
         }
@@ -819,7 +831,7 @@
       if (cloudTime > Date.now() + 5 * 60 * 1000) cloudTime = Date.now();
       // 本地比云端新 → 保留本地，不用云端覆盖
       if (localTime > cloudTime) {
-        var lv = nativeGet(toLocalKey(origKey));
+        var lv = localRawValue(origKey);
         if (lv !== null && lv !== undefined && lv !== '') {
           try { cache[origKey] = JSON.parse(lv); } catch (e2) { cache[origKey] = lv; }
         }
@@ -828,7 +840,7 @@
       var val = row.payload;
       // 云端值为空而本机非空时，用本机值兜底（防止云端空行清空本机数据）
       if (isEmptyValue(val)) {
-        var nv = nativeGet(toLocalKey(origKey));
+        var nv = localRawValue(origKey);
         if (nv !== null && nv !== undefined && nv !== '') {
           try { val = JSON.parse(nv); } catch (e) { val = nv; }
         }
@@ -1389,6 +1401,13 @@
       cacheTs[key] = new Date().toISOString();
       // 上传成功后仍刷新 recentWrites，确保下一轮 refreshFromCloud 不会覆盖
       recentWrites[key] = Date.now();
+      // 之前因配额满没写进原生存储的键，上传成功后尝试补写回原生存储
+      if (nativeStale[key] && cache[key] !== undefined) {
+        try {
+          _origSetItem.call(_lsInstance, toLocalKey(key), typeof cache[key] === 'string' ? cache[key] : JSON.stringify(cache[key]));
+          delete nativeStale[key];
+        } catch (e) {}
+      }
       if (hasNewer) {
         // 同 key 有更新值在队列里，跳过当前这次（用最新值）
         processUploadQueue();
@@ -1581,7 +1600,7 @@
         if (!origKey) return;
         // 导入保护期内：本地已有数据时跳过云端覆盖（保护刚导入的数据）
         if (isImportProtected()) {
-          var localRaw = nativeGet(toLocalKey(origKey));
+          var localRaw = localRawValue(origKey);
           if (localRaw !== null && localRaw !== undefined && localRaw !== '') return;
         }
         if (recentWrites[origKey] && now - recentWrites[origKey] < SKIP_WRITE_WINDOW) return;
@@ -1622,7 +1641,7 @@
           var _localExisting = oldVal;
           if (_localExisting === undefined || isEmptyValue(_localExisting)) {
             try {
-              var _lrRaw = nativeGet(toLocalKey(origKey));
+              var _lrRaw = localRawValue(origKey);
               if (_lrRaw !== null && _lrRaw !== undefined && _lrRaw !== '') {
                 _localExisting = JSON.parse(_lrRaw);
               }
@@ -1655,7 +1674,7 @@
         if (isChanged && _hook && Array.isArray(_cloudArr)) {
           var _localVal = null;
           try {
-            var _lraw = nativeGet(toLocalKey(origKey));
+            var _lraw = localRawValue(origKey);
             if (_lraw !== null && _lraw !== undefined && _lraw !== '') _localVal = JSON.parse(_lraw);
           } catch (e3) {}
           if (Array.isArray(_localVal) && _localVal.length) {
@@ -1729,7 +1748,11 @@
 
   _StorageProto.setItem = function (key, value) {
     if (this === _lsInstance) {
-      try { _origSetItem.call(this, toLocalKey(key), value); } catch (e) {}
+      var _nativeOk = false;
+      try { _origSetItem.call(this, toLocalKey(key), value); _nativeOk = true; } catch (e) {
+        console.warn('[CloudbaseSync] 本机缓存写入失败（可能已超出浏览器 localStorage 配额），修改已保留在内存并将通过云端保存：', key, e && e.name ? e.name : e);
+      }
+      if (_nativeOk) delete nativeStale[key]; else nativeStale[key] = true;
 
       var _prevCacheVal = cache[key];
       var _prevHadData = _prevCacheVal !== undefined && !isEmptyValue(_prevCacheVal);
@@ -1798,7 +1821,7 @@
         // 只上传属于当前应用的键（按已知键名/前缀匹配），避免串应用上传
         if (!isAppKey(key)) continue;
         if (shouldSkip(key)) continue;
-        var raw = nativeGet(nativeKey);
+        var raw = localRawValue(key);
         if (raw === null || raw === undefined || raw === '') continue;
         // 逐键空值保护：本机该键为空（空数组/空对象），而云端已有非空数据时跳过，
         // 避免新设备/清缓存后的空库点一次"上传云端"就把云端数据清空。
@@ -1911,7 +1934,7 @@
             var sk = cloudKeys[k].store_key;
             if (!sk || sk.indexOf(APP_PREFIX) !== 0 || localSet.has(sk)) continue;
             var origK = unprefixKey(sk);
-            var rawLocal = origK ? nativeGet(toLocalKey(origK)) : null;
+            var rawLocal = origK ? localRawValue(origK) : null;
             if (rawLocal !== null && rawLocal !== undefined && isEmptyValue(rawLocal)) stale.push(sk);
           }
           for (var d = 0; d < stale.length; d++) {
@@ -2055,7 +2078,7 @@
       var origKey = item.key;
       var val = item.row.payload;
       if (isEmptyValue(val)) {
-        var nv = nativeGet(toLocalKey(origKey));
+        var nv = localRawValue(origKey);
         if (nv !== null && nv !== undefined && nv !== '') {
           try { val = JSON.parse(nv); } catch (e) { val = nv; }
         }
@@ -2209,7 +2232,9 @@
     uploadKey: function (origKey) {
       try {
         if (!origKey || shouldSkip(origKey)) return false;
-        var raw = nativeGet(toLocalKey(origKey));
+        // 原生 localStorage 写入失败（配额满）时，最新值只在内存 cache 里，
+        // 必须从 cache 读取上传，否则会把旧的原生值推上云端覆盖掉刚保存的内容。
+        var raw = localRawValue(origKey);
         if (raw === null || raw === undefined || raw === '') return false; // 空值不上传
         var val;
         try { val = JSON.parse(raw); } catch (e) { val = raw; }
@@ -2288,7 +2313,10 @@
       if (localVersions[k] !== undefined) { delete localVersions[k]; saveLocalVersions(); }
     },
     // 本地/云端记录条数（供页面徽标显示）
-    getRecordCounts: getRecordCounts
+    getRecordCounts: getRecordCounts,
+    // 本机 localStorage 是否因配额满导致部分键只存在于内存缓存（仍需靠云端持久化）
+    hasQuotaError: function () { return Object.keys(nativeStale).length > 0; },
+    getQuotaErrorKeys: function () { return Object.keys(nativeStale); }
   };
 
   // ===== 启动 =====

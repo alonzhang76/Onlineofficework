@@ -450,7 +450,17 @@ function syncAgentOrderLedger() {
         // 仅同步部分发生变化时才回写，避免与 iframe 互相覆盖（sig 须包含所有同步字段）
         const sig = JSON.stringify(synced.map(o => [o.orderNo, o.customer, o.orderDate, o.qty, o.spec, o.unitPrice, o.packPrice, o.amount, o.currency, o.deliveryDate, o.tradeTerms, o.transportMethod, o.paymentMethod, o.note, o.yunNo, o.products]));
         const prevSig = JSON.stringify(prevSynced.map(o => [o.orderNo, o.customer, o.orderDate, o.qty, o.spec, o.unitPrice, o.packPrice, o.amount, o.currency, o.deliveryDate, o.tradeTerms, o.transportMethod, o.paymentMethod, o.note, o.yunNo, o.products]));
-        if (sig === prevSig) return;
+        if (sig === prevSig) {
+            // 订单台账无变化也要让 iframe 检查一次：云端可能更新了 invoice_calc_v4 其它字段
+            // （如档案费用），reload 内部内容一致时会直接跳过，不会重建 DOM。
+            try {
+                const af = document.getElementById('agentFrame');
+                if (af && af.contentWindow && af.contentWindow.AgentApp && typeof af.contentWindow.AgentApp.reload === 'function') {
+                    af.contentWindow.AgentApp.reload();
+                }
+            } catch (e) {}
+            return;
+        }
 
         state.orderLedger = userOrders.concat(synced);
         if (!state.records.length) {
