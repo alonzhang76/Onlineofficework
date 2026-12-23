@@ -445,7 +445,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
   .app{display:block}
   .sidebar,.topbar .tools,.sidebar-actions,.sidebar-foot,.addrow,.rowdel,
   .autopanel,.card-head .hinttxt,.note,.infobar,#orderWarn,.toast,
-  #expTypeModal,#centerView,#invoiceStatsView,#receivableView,#ledgerModal,#yunRuleModal,.float-tools,button,.btn{display:none!important}
+  #expTypeModal,#invUnitModal,#centerView,#invoiceStatsView,#receivableView,#ledgerModal,#yunRuleModal,.float-tools,button,.btn{display:none!important}
   .main{height:auto;overflow:visible;display:block;padding-top:0}
   .topbar{position:static;padding:3px 0 5px;margin-bottom:6px;border-bottom:1px solid #bbb;background:#fff}
   .topbar h2{font-size:13px}
@@ -521,7 +521,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
   .pf-tip,.pf-detail-row{display:none!important}
   /* 计算全过程示意图打印（独立打印模式） */
   body.flow-print .app,body.flow-print .center-view,body.flow-print #invoiceStatsView,body.flow-print .toast,
-  body.flow-print #yunRuleModal,body.flow-print #expTypeModal,body.flow-print #ledgerModal{display:none!important}
+  body.flow-print #yunRuleModal,body.flow-print #expTypeModal,body.flow-print #invUnitModal,body.flow-print #ledgerModal{display:none!important}
   body.flow-print #flowModal{position:static;inset:auto;display:block!important;background:#fff;padding:0}
   body.flow-print #flowModal .modal-box{max-width:none;box-shadow:none;border:none;overflow:visible!important;display:block!important}
   body.flow-print #flowModal .modal-body{max-height:none!important;overflow:visible!important;padding:0}
@@ -561,7 +561,7 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
   body.flow-print .flow-final .big b{font-size:17px}
   /* 开票信息单打印：只保留单据本身 */
   body.sheet-print .app,body.sheet-print .center-view,body.sheet-print #invoiceStatsView,body.sheet-print .toast,
-  body.sheet-print #yunRuleModal,body.sheet-print #expTypeModal,body.sheet-print #ledgerModal,
+  body.sheet-print #yunRuleModal,body.sheet-print #expTypeModal,body.sheet-print #invUnitModal,body.sheet-print #ledgerModal,
   body.sheet-print #flowModal{display:none!important}
   body.sheet-print #sheetModal{position:static;inset:auto;display:block!important;background:#fff;padding:0}
   body.sheet-print #sheetModal .modal-box{max-width:none;box-shadow:none;border:none;overflow:visible!important;display:block!important}
@@ -762,7 +762,10 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
       <div class="card">
         <div class="card-head">
           <h3>开票明细 <small>Invoice Items · 可多项</small></h3>
-          <span class="hinttxt">小计 = 数量 × 单价，开票总额为各项小计之和</span>
+          <div class="head-tools">
+            <span class="hinttxt">小计 = 数量 × 单价，开票总额为各项小计之和</span>
+            <button class="btn" id="btnManageInvUnits" style="padding:4px 9px;font-size:10.5px">⚙ 单位管理</button>
+          </div>
         </div>
         <div class="card-body">
           <div class="autopanel">
@@ -795,18 +798,19 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
             </div>
             <div class="hint" id="apHint">退税率越高，达到同样盈亏所需的开票总额越高。切换"退税测算"里的含税/不含税口径会同步影响此处结果。</div>
           </div>
-          <div class="tbl-wrap"><table id="tblInv" style="min-width:880px">
+          <div class="tbl-wrap"><table id="tblInv" style="min-width:960px">
             <thead><tr>
               <th style="width:95px">收款抬头<small>Payee</small></th>
               <th style="width:130px">订单号<small>Order No. (来自收汇)</small></th>
               <th>开票品名<small>Description</small></th>
+              <th style="width:70px">单位<small>Unit</small></th>
               <th class="r" style="width:90px">数量<small>Qty</small></th>
               <th class="r" style="width:120px">单价<small>Unit Price</small></th>
               <th class="r" style="width:125px">小计<small>Subtotal</small></th>
               <th>备注<small>Note</small></th><th></th>
             </tr></thead>
             <tbody id="bodyInv"></tbody>
-            <tfoot><tr><td colspan="3">开票总计 Total</td><td></td><td></td><td class="tfoot-num" id="sumInv" style="color:var(--primary)">0.00</td><td colspan="2"></td></tr></tfoot>
+            <tfoot><tr><td colspan="4">开票总计 Total</td><td></td><td></td><td class="tfoot-num" id="sumInv" style="color:var(--primary)">0.00</td><td colspan="2"></td></tr></tfoot>
           </table></div>
           <button class="addrow" data-add="invoices">＋ 添加一项开票品名</button>
         </div>
@@ -1140,6 +1144,25 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
   </div>
 </div>
 
+<!-- 开票单位管理弹窗 -->
+<div id="invUnitModal" class="modal-mask" style="display:none">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3>⚙ 管理单位 <small>Invoice Units</small></h3>
+      <span class="modal-close" id="invUnitClose">×</span>
+    </div>
+    <div class="modal-body">
+      <p class="modal-tip">用于「开票明细」的单位下拉选项，默认“只”；可新增、改名、调整顺序或删除。<b>改名后</b>，已有档案开票明细中的对应单位会同步更新。</p>
+      <div id="invUnitList" class="et-list"></div>
+      <button class="addrow" id="invUnitAdd" style="margin-top:8px">＋ 新增单位</button>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="invUnitCancel">取消</button>
+      <button class="btn pri" id="invUnitSave">保存</button>
+    </div>
+  </div>
+</div>
+
 <!-- 费用类型管理弹窗 -->
 <div id="expTypeModal" class="modal-mask" style="display:none">
   <div class="modal-box">
@@ -1243,6 +1266,14 @@ function saveExpTypes(){_ls.setItem(EXP_KEY,JSON.stringify(EXP_TYPES))}
 const PAYEES=['无锡天梁'];                   // 收汇抬头
 const DEFAULT_INV_PAYEES=['龙力','普利美'];    // 默认开票抬头（可在「⚙ 设置」中新增 / 改名 / 删除）
 const PAY_AUTO='自动推断';                   // 货款收款抬头：留空时按开票明细自动推断
+const DEFAULT_INV_UNITS=['只'];               // 默认开票单位（可在「单位管理」中新增 / 改名 / 删除）
+function defaultInvUnits(){return DEFAULT_INV_UNITS.slice()}
+function invUnits(){
+  const list=(state&&Array.isArray(state.invUnits)?state.invUnits:[])
+    .map(u=>String(u||'').trim()).filter(Boolean);
+  return [...new Set(list.length?list:DEFAULT_INV_UNITS)];
+}
+function firstInvUnit(){return invUnits()[0]||'只'}
 function defaultInvPayees(){return DEFAULT_INV_PAYEES.slice()}
 function invPayees(){
   const list=(state&&Array.isArray(state.invPayees)?state.invPayees:[])
@@ -1278,7 +1309,7 @@ const INFO_FIELDS=[
 
 function newReceipt(){return {id:uid(),payee:'无锡天梁',orderNo:'',date:today(),amount:'',rate:'',adjust:'',bankFee:''}}
 function newExpense(){return {id:uid(),date:today(),type:EXP_TYPES[0]||'',amount:'',note:''}}
-function newInvoice(){return {id:uid(),payee:firstInvPayee(),orderNo:'',name:'烘房用炉架',qty:'1',price:'',note:''}}
+function newInvoice(){return {id:uid(),payee:firstInvPayee(),orderNo:'',name:'烘房用炉架',unit:firstInvUnit(),qty:'1',price:'',note:''}}
 function newRecord(name){
   return {
     id:uid(),name:name||'新票 '+today(),createdAt:Date.now(),
@@ -1879,7 +1910,7 @@ function syncBusinessData(){
     const orderNo=owned[0]||nos[0]||'';
     const row={
       id:uid(),payee:normInvPayee(it.payee),orderNo:orderNo,
-      name:String(it.itemName||'烘房用炉架'),qty:String(it.quantity??'1'),price:String(it.unitPrice??''),
+      name:String(it.itemName||'烘房用炉架'),unit:firstInvUnit(),qty:String(it.quantity??'1'),price:String(it.unitPrice??''),
       note:[String(it.remark||'').trim(),nos.length>1?'涉及订单：'+nos.join('、'):''].filter(Boolean).join('；')
     };
     const k=rec.id+'|'+[orderNo,row.name,row.qty,num(row.price).toFixed(2)].join('|');
@@ -1968,6 +1999,7 @@ function groupShipment(nos){
       invLines.push({
         id:uid(),payee:firstInvPayee(),orderNo:no,
         name:p?(p.name||'烘房用炉架'):'烘房用炉架',
+        unit:firstInvUnit(),
         qty:p?(p.qty||'1'):'1',
         price:p?(p.unitPrice||''):'',
         note:p?(p.spec||''):''
@@ -1999,11 +2031,13 @@ function load(){
       }
     }catch(e){}
   }
-  return {records:[],activeId:null,orderLedger:[],receiptLedger:[],payLedger:[],notes:[],yunRule:defaultYunRule(),invPayees:defaultInvPayees()};
+  return {records:[],activeId:null,orderLedger:[],receiptLedger:[],payLedger:[],notes:[],yunRule:defaultYunRule(),invPayees:defaultInvPayees(),invUnits:defaultInvUnits()};
 }
 function migrate(d){
   const __ip=(Array.isArray(d.invPayees)?d.invPayees:[]).map(s=>String(s||'').trim()).filter(Boolean);
   d.invPayees=__ip.length?[...new Set(__ip)]:defaultInvPayees();
+  const __iu=(Array.isArray(d.invUnits)?d.invUnits:[]).map(s=>String(s||'').trim()).filter(Boolean);
+  d.invUnits=__iu.length?[...new Set(__iu)]:defaultInvUnits();
   const __seenIds=new Set();
   d.records.forEach(r=>{
     // 补全/去重记录 id：旧数据若缺 id，会导致 查看/删除 按钮的 data-id 匹配不上而删不掉
@@ -2025,7 +2059,7 @@ function migrate(d){
     if(r.info.orderNo&&!r.orders.length)r.orders.push({id:uid(),orderNo:r.info.orderNo,amount:'',note:''});
     r.receipts.forEach(x=>{if(!x.payee)x.payee='无锡天梁';if(x.orderNo===undefined)x.orderNo=(r.info.orderNo||'');delete x.agentFee;delete x.domesticFee;delete x.freight;delete x.otherFee});
     const recNos=[...new Set((r.receipts||[]).map(x=>(x.orderNo||'').trim()).filter(Boolean))];
-    r.invoices.forEach(x=>{if(!x.name)x.name='烘房用炉架';if(!x.payee)x.payee=d.invPayees[0]||'龙力';if(x.orderNo===undefined)x.orderNo=(recNos.length===1?recNos[0]:'')});
+    r.invoices.forEach(x=>{if(!x.name)x.name='烘房用炉架';if(!x.payee)x.payee=d.invPayees[0]||'龙力';if(!x.unit)x.unit=d.invUnits[0]||'只';if(x.orderNo===undefined)x.orderNo=(recNos.length===1?recNos[0]:'')});
     if(!Array.isArray(r.invoiceDocs))r.invoiceDocs=[];
     /* 付款记录按订单号拆分登记：旧档案在只有一个订单号时自动带入 */
     const payNos=[...new Set([...(r.invoices||[]).map(x=>(x.orderNo||'').trim()),...recNos].filter(Boolean))];
@@ -2546,6 +2580,7 @@ function renderRows(){
       <td><select data-t="invoices" data-i="${i}" data-k="payee">${[...new Set([...(x.payee?[x.payee]:[firstInvPayee()]),...invPayees()])].map(p=>`<option ${p===(x.payee||firstInvPayee())?'selected':''}>${esc(p)}</option>`).join('')}</select></td>
       <td><select data-t="invoices" data-i="${i}" data-k="orderNo" title="选项实时来自收汇记录中的订单号">${invOrderOptsHTML(x.orderNo||'')}</select></td>
       <td><input data-t="invoices" data-i="${i}" data-k="name" value="${esc(x.name)}" placeholder="品名"></td>
+      <td><select data-t="invoices" data-i="${i}" data-k="unit">${[...new Set([...(x.unit?[x.unit]:[firstInvUnit()]),...invUnits()])].map(u=>`<option ${u===(x.unit||firstInvUnit())?'selected':''}>${esc(u)}</option>`).join('')}</select></td>
       <td class="r"><input class="num" type="number" step="any" data-t="invoices" data-i="${i}" data-k="qty" value="${esc(x.qty)}"></td>
       <td class="r"><input class="num" type="number" step="any" data-t="invoices" data-i="${i}" data-k="price" value="${esc(x.price)}"></td>
       <td class="calc-cell" id="ivSub${i}">0.00</td>
@@ -2907,9 +2942,9 @@ function buildFlowHTML(){
       <div class="fi"><div class="k">反推建议开票额</div><div class="v" style="color:var(--primary)">${fmt(targetInv)}</div></div>
       <div class="fi"><div class="k">退税贡献率</div><div class="v">${fmt(contrib*100)}%</div></div>
     </div>
-    <table class="flow-tbl" style="margin-top:6px"><thead><tr><th>开票抬头</th><th>订单号</th><th>开票品名</th><th class="r">数量</th><th class="r">单价</th><th class="r">小计</th></tr></thead>
-      <tbody>${r.invoices.length?r.invoices.map(x=>`<tr><td>${esc(x.payee||'龙力')}</td><td>${esc(x.orderNo||'—')}</td><td>${esc(x.name||'')}</td><td class="r">${fmt(num(x.qty),0)}</td><td class="r">${fmt(num(x.price),4)}</td><td class="r">${fmt(invSub(x))}</td></tr>`).join(''):'<tr><td colspan="6" style="text-align:center;color:#9ca3af">无开票明细</td></tr>'}</tbody>
-      <tfoot><tr><td colspan="5">开票总额</td><td class="r">${fmt(invTotal)}</td></tr></tfoot></table>
+    <table class="flow-tbl" style="margin-top:6px"><thead><tr><th>开票抬头</th><th>订单号</th><th>开票品名</th><th>单位</th><th class="r">数量</th><th class="r">单价</th><th class="r">小计</th></tr></thead>
+      <tbody>${r.invoices.length?r.invoices.map(x=>`<tr><td>${esc(x.payee||'龙力')}</td><td>${esc(x.orderNo||'—')}</td><td>${esc(x.name||'')}</td><td>${esc(x.unit||firstInvUnit())}</td><td class="r">${fmt(num(x.qty),0)}</td><td class="r">${fmt(num(x.price),4)}</td><td class="r">${fmt(invSub(x))}</td></tr>`).join(''):'<tr><td colspan="7" style="text-align:center;color:#9ca3af">无开票明细</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="6">开票总额</td><td class="r">${fmt(invTotal)}</td></tr></tfoot></table>
     <div class="flow-formula">盈亏平衡开票额 ＝ 净收汇 ÷ (1 − 退税贡献率) ＝ <b>${fmt(netTotal)}</b> ÷ (1 − ${fmt(contrib*100)}%) ＝ <b>${fmt(targetInv)}</b>${netBase?`，等价 净收汇 × ${fmt(1+vat/100,2)}`:''}</div>
     ${Math.abs(invTotal-targetInv)>1?`<div class="flow-note" style="margin-top:8px;background:#fffbeb;border-left-color:#f59e0b">⚠️ 当前开票总额与反推建议相差 <b>${fmt(Math.abs(invTotal-targetInv))}</b>，故下方盈亏不为 0。若需按盈亏平衡开票，请在主界面点 <b>「计算并填入单价」</b> 更新单价，或直接采用建议开票额。</div>`:''}
   </div>`;
@@ -2985,6 +3020,67 @@ $('#expTypeSave').onclick=()=>{
   if(!editExpTypes.length){toast('至少保留一个费用类型');return}
   EXP_TYPES=editExpTypes;saveExpTypes();closeExpModal();
   renderRows();calc();saveNow(true);toast('费用类型已更新');
+};
+
+/* ---- 开票单位管理 ---- */
+let editInvUnits=[];
+function renderInvUnitList(){
+  $('#invUnitList').innerHTML=editInvUnits.map((row,i)=>`
+    <div class="et-row">
+      <input type="text" value="${esc(row.name)}" data-iu="${i}" placeholder="单位名称">
+      <div class="et-op">
+        <button data-iuup="${i}" ${i===0?'disabled':''} title="上移">↑</button>
+        <button data-iudown="${i}" ${i===editInvUnits.length-1?'disabled':''} title="下移">↓</button>
+        <button class="del" data-iudel="${i}" title="删除">×</button>
+      </div>
+    </div>`).join('')||'<div style="font-size:10.5px;color:#9ca3af">暂无单位，请新增</div>';
+}
+$('#btnManageInvUnits').onclick=()=>{
+  editInvUnits=invUnits().map(u=>({orig:u,name:u}));
+  renderInvUnitList();
+  $('#invUnitModal').style.display='flex';
+};
+function closeInvUnitModal(){$('#invUnitModal').style.display='none'}
+$('#invUnitClose').onclick=closeInvUnitModal;
+$('#invUnitCancel').onclick=closeInvUnitModal;
+$('#invUnitAdd').onclick=()=>{
+  editInvUnits.push({orig:'',name:''});
+  renderInvUnitList();
+  const inputs=$('#invUnitList').querySelectorAll('input[data-iu]');
+  inputs[inputs.length-1]?.focus();
+};
+$('#invUnitList').addEventListener('input',e=>{
+  if(e.target.dataset.iu===undefined)return;
+  const row=editInvUnits[+e.target.dataset.iu];
+  if(row)row.name=e.target.value;
+});
+$('#invUnitList').addEventListener('click',e=>{
+  const up=e.target.closest('[data-iuup]'),down=e.target.closest('[data-iudown]'),del=e.target.closest('[data-iudel]');
+  if(up){const i=+up.dataset.iuup;[editInvUnits[i-1],editInvUnits[i]]=[editInvUnits[i],editInvUnits[i-1]];renderInvUnitList()}
+  else if(down){const i=+down.dataset.iudown;[editInvUnits[i+1],editInvUnits[i]]=[editInvUnits[i],editInvUnits[i+1]];renderInvUnitList()}
+  else if(del){const i=+del.dataset.iudel;editInvUnits.splice(i,1);renderInvUnitList()}
+});
+$('#invUnitSave').onclick=()=>{
+  const newUnits=[],renameMap={};
+  editInvUnits.forEach(row=>{
+    const name=String(row.name||'').trim();
+    if(!name)return;
+    if(newUnits.includes(name))return;
+    newUnits.push(name);
+    if(row.orig&&row.orig!==name)renameMap[row.orig]=name;
+  });
+  if(!newUnits.length){toast('至少保留一个单位');return}
+  if(Object.keys(renameMap).length){
+    state.records.forEach(r=>{
+      (r.invoices||[]).forEach(x=>{if(x.unit&&renameMap[x.unit])x.unit=renameMap[x.unit]});
+    });
+  }
+  state.invUnits=newUnits;
+  closeInvUnitModal();saveNow(true);
+  renderAll();
+  if($('#centerView').style.display!=='none')renderCenter();
+  if($('#invoiceStatsView').style.display!=='none')renderInvoiceStats();
+  toast('单位已更新');
 };
 
 /* ---- 运编号规则设置 ---- */
@@ -3167,9 +3263,9 @@ $('#btnCsv').onclick=()=>{
   let exp=0;
   r.expenses.forEach(x=>{exp+=num(x.amount);lines.push([x.date,x.type,x.amount,x.note])});
   lines.push(['合计','',fmt(exp),'']);lines.push([]);
-  lines.push(['开票抬头','订单号','开票品名','数量','单价','小计','备注']);
-  r.invoices.forEach(x=>{const sub=invSub(x);inv+=sub;lines.push([x.payee||'龙力',x.orderNo||'',x.name,x.qty,x.price,fmt(sub),x.note])});
-  lines.push(['总计','','','','',fmt(inv),'']);lines.push([]);
+  lines.push(['开票抬头','订单号','开票品名','单位','数量','单价','小计','备注']);
+  r.invoices.forEach(x=>{const sub=invSub(x);inv+=sub;lines.push([x.payee||'龙力',x.orderNo||'',x.name,x.unit||firstInvUnit(),x.qty,x.price,fmt(sub),x.note])});
+  lines.push(['总计','','','','','',fmt(inv),'']);lines.push([]);
   lines.push(['类型','日期','订单号','收款抬头(自动推断)','金额','备注']);
   [['预付款',r.prepays],['尾款',r.balances]].forEach(([t,arr])=>arr.forEach(x=>lines.push([x.kind||t,x.date,x.orderNo||'',payeeForOrder(r,x.orderNo),x.amount,x.note])));
   lines.push([]);
@@ -3690,8 +3786,8 @@ function buildInvoiceSheetHTML(r){
   let invTotal=0;
   const invRows=(r.invoices||[]).map(x=>{
     const sub=invSub(x);invTotal+=sub;
-    return `<tr><td>${esc(x.payee||'龙力')}</td><td>${esc(x.orderNo||'—')}</td><td>${esc(x.name||'—')}</td><td class="r">${esc(x.qty||'1')}</td><td class="r">${fmt(num(x.price))}</td><td class="r">${fmt(sub)}</td><td>${esc(x.note||'—')}</td></tr>`;
-  }).join('')||empty(7,'暂无开票明细');
+    return `<tr><td>${esc(x.payee||'龙力')}</td><td>${esc(x.orderNo||'—')}</td><td>${esc(x.name||'—')}</td><td>${esc(x.unit||firstInvUnit())}</td><td class="r">${esc(x.qty||'1')}</td><td class="r">${fmt(num(x.price))}</td><td class="r">${fmt(sub)}</td><td>${esc(x.note||'—')}</td></tr>`;
+  }).join('')||empty(8,'暂无开票明细');
   const docTotals=payeeInvTotals(r);
   const docList=Object.keys(docTotals).filter(p=>docTotals[p]>0).map(p=>{
     const d=invDocFor(r,p)||{},st=invDocStatus(r,p),m=INV_DOC_TEXT[st]||INV_DOC_TEXT.wait;
@@ -3765,9 +3861,9 @@ function buildInvoiceSheetHTML(r){
     <h5><span class="n">3</span> 开票明细 <small>Invoice · 发票金额合计 ${fmt(invTotal)} 元</small></h5>
     <div class="sheet-docs">${docList}</div>
     <table class="sheet-tbl"><thead><tr>
-      <th>开票方</th><th>订单号</th><th>开票品名</th><th class="r">数量</th><th class="r">单价</th><th class="r">金额</th><th>备注</th>
+      <th>开票方</th><th>订单号</th><th>开票品名</th><th>单位</th><th class="r">数量</th><th class="r">单价</th><th class="r">金额</th><th>备注</th>
     </tr></thead><tbody>${invRows}</tbody>
-    <tfoot><tr><td colspan="5">发票金额合计</td><td class="r">${fmt(invTotal)}</td><td></td></tr></tfoot></table>
+    <tfoot><tr><td colspan="6">发票金额合计</td><td class="r">${fmt(invTotal)}</td><td></td></tr></tfoot></table>
   </div>
   <div class="sheet-sec">
     <h5><span class="n">4</span> 货款支付明细 <small>预付款 ${fmt(pre)} ＋ 进度款 ${fmt(prog)} ＋ 尾款 ${fmt(bal)} ＝ ${fmt(paid)}</small></h5>
