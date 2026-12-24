@@ -381,7 +381,7 @@ function agentDefaultRecord() {
     const today = () => new Date().toISOString().slice(0, 10);
     return {
         id: uid(), name: '新票 ' + today(), createdAt: Date.now(),
-        info: { yunNo: '', blNo: '', orderNo: '', customer: '', port: '', transportMode: '', shipDate: today(), currency: 'EUR', invoiceNo: '', customsNo: '', status: '待收汇', sales: '李胜男', remark: '', vatRate: '13', rebateRate: '13', rebateBase: 'net', agentRate: '0.8' },
+        info: { yunNo: '', blNo: '', orderNo: '', customer: '', port: '', transportMode: '', shipDate: today(), currency: 'EUR', invoiceNo: '', customsNo: '', status: '待收汇', sales: '李胜男', remark: '', vatRate: '13', rebateRate: '13', rebateBase: 'net', agentRate: '1' },
         receipts: [{ id: uid(), payee: '无锡天梁', orderNo: '', date: today(), amount: '', rate: '', adjust: '', bankFee: '' }],
         orders: [], expenses: [], invoices: [{ id: uid(), payee: '龙力', orderNo: '', name: '烘房用炉架', qty: '1', price: '', note: '' }], prepays: [], balances: []
     };

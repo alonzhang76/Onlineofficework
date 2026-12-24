@@ -1316,7 +1316,7 @@ function newInvoice(){return {id:uid(),payee:firstInvPayee(),orderNo:'',name:'�
 function newRecord(name){
   return {
     id:uid(),name:name||'新票 '+today(),createdAt:Date.now(),
-    info:{yunNo:'',blNo:'',orderNo:'',customer:'',port:'',transportMode:'',shipDate:today(),etd:'',eta:'',shipName:'',packages:'',weight:'',volume:'',container:'',containerNo:'',containerCount:'',currency:'EUR',invoiceNo:'',customsNo:'',status:'待收汇',sales:'李胜男',remark:'',vatRate:'13',rebateRate:'13',rebateBase:'net',agentRate:'0.8'},
+    info:{yunNo:'',blNo:'',orderNo:'',customer:'',port:'',transportMode:'',shipDate:today(),etd:'',eta:'',shipName:'',packages:'',weight:'',volume:'',container:'',containerNo:'',containerCount:'',currency:'EUR',invoiceNo:'',customsNo:'',status:'待收汇',sales:'李胜男',remark:'',vatRate:'13',rebateRate:'13',rebateBase:'net',agentRate:'1'},
     receipts:[newReceipt()],orders:[],expenses:[],invoices:[newInvoice()],invoiceDocs:[],prepays:[],balances:[]
   };
 }
@@ -2047,7 +2047,7 @@ function migrate(d){
     if(!r.id||__seenIds.has(r.id))r.id=uid();
     __seenIds.add(r.id);
     if(!r.info)r.info={};
-    if(r.info.agentRate===undefined)r.info.agentRate='0.8';
+    if(r.info.agentRate===undefined||r.info.agentRate===null||r.info.agentRate==='')r.info.agentRate='1';
     if(r.info.vatRate===undefined||r.info.vatRate==='')r.info.vatRate='13';
     if(r.info.rebateRate===undefined||r.info.rebateRate==='')r.info.rebateRate='13';
     if(r.info.rebateBase===undefined||r.info.rebateBase==='')r.info.rebateBase='net';
@@ -2177,7 +2177,7 @@ function renderInfo(){
     return `<div class="f ${f.cls}"><label>${f.l} <small>${f.en}</small></label>${ctl}</div>`;
   }).join('');
   document.querySelectorAll('input[name=rebateBase]').forEach(el=>{el.checked=el.value===r.info.rebateBase});
-  $('[data-info=agentRate]').value=r.info.agentRate??'0.8';
+  $('[data-info=agentRate]').value=(r.info.agentRate===undefined||r.info.agentRate===null||r.info.agentRate==='')?'1':r.info.agentRate;
   $('[data-info=vatRate]').value=r.info.vatRate??'13';
   $('[data-info=rebateRate]').value=r.info.rebateRate??'13';
   $('[data-info=currency]').value=r.info.currency??'EUR';
