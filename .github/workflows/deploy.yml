@@ -124,6 +124,11 @@ jobs:
                   case "$f" in
                     # 本地开发用的种子/备份数据，不参与线上部署，也不应触发部署
                     apps/*/seed_data.js|apps/*/excel_data.json) continue ;;
+                    # apps/ 根级共享文件（cloudbase-sync.js / cloudbase-admin.js / portal-auth-guard.js 等）：
+                    # 它们不属于任何子应用目录，走下面的 apps/*/* 匹配不到，
+                    # 会被误判成"不参与部署"而导致共享脚本永远不更新（表现为改了同步层但线上没变）。
+                    # 这类文件被所有应用引用，必须整站部署。
+                    apps/*.js|apps/*.css) full=1 ;;
                     # 子应用内的文件：只增量部署该应用
                     apps/*/*)
                       app=${f#apps/}
