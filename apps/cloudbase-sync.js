@@ -1346,6 +1346,52 @@
     }
   }
 
+  // ===== 上传前安全检查：防止用"空数据/明显变少的数据"覆盖云端 =====
+  // 历史事故：某台电脑打开时本地是空的（缓存满/初始化），点「上传」把云端整表写成空/极少几条。
+  var _forceEmptyOnce = {};
+  function isCollectionEmpty(v) {
+    if (Array.isArray(v)) return v.length === 0;
+    if (v && typeof v === 'object' && Array.isArray(v.records)) return v.records.length === 0;
+    return isEmptyValue(v);
+  }
+
+  async function guardUploadValue(key, value) {
+    if (shouldSkip(key)) return true;
+    var cloudVal;
+    try { cloudVal = await fetchCloudValueForKey(key); } catch (e) { return true; }
+    if (cloudVal === null || cloudVal === undefined) return true;
+    if (typeof cloudVal === 'string') { try { cloudVal = JSON.parse(cloudVal); } catch (e) { return true; } }
+
+    var localEmpty = isCollectionEmpty(value);
+    var cloudEmpty = isCollectionEmpty(cloudVal);
+    if (localEmpty && !cloudEmpty) {
+      if (_forceEmptyOnce[key]) { delete _forceEmptyOnce[key]; return true; }
+      console.warn('[CloudbaseSync] 拒绝上传：本机数据为空、云端有数据，避免把云端清空 (' + key + ')');
+      try {
+        window.dispatchEvent(new CustomEvent('cloud-upload-blocked', {
+          detail: { key: key, reason: 'empty-overwrite' }
+        }));
+      } catch (e) {}
+      notifyStatus('warn');
+      return false;
+    }
+
+    // 记录数骤减时先留一份云端快照（key__prev），可一键回滚
+    try {
+      if (Array.isArray(cloudVal) && Array.isArray(value) &&
+          cloudVal.length >= 20 && value.length < cloudVal.length * 0.7) {
+        await sb.from(TABLE).upsert({
+          store_key: prefixKey(key + '__prev'),
+          payload: cloudVal,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'store_key' });
+        console.warn('[CloudbaseSync] 记录数骤减（' + cloudVal.length + ' → ' + value.length +
+          '），已保存云端快照 ' + key + '__prev');
+      }
+    } catch (e) {}
+    return true;
+  }
+
   // 上传前调用：有合并钩子则与云端当前值合并，并把合并结果写回本地
   async function mergeValueBeforeUpload(key, value) {
     var hook = getMergeHook(key);
@@ -1390,10 +1436,19 @@
     withTimeout((async function () {
       var uploadVal = value;
       try { uploadVal = await mergeValueBeforeUpload(key, value); } catch (e) {}
+      var allowed = true;
+      try { allowed = await guardUploadValue(key, uploadVal); } catch (e) { allowed = true; }
+      if (!allowed) return { skipped: true };
       return doUpload(key, uploadVal);
-    })(), _uploadTimeoutMs).then(function () {
+    })(), _uploadTimeoutMs).then(function (res) {
       _isUploading = false;
       _currentUploadKey = null;
+      if (res && res.skipped) {
+        // 被安全检查拦截：不重试、不覆盖云端，仅清理挂起标记
+        delete pendingWrites[key];
+        processUploadQueue();
+        return;
+      }
       _consecutiveFails = 0;
       delete pendingWrites[key]; // 成功则清除挂起
       // 上传成功后更新 cacheTs 为当前时间，代表本地与云端已同步，
@@ -2278,6 +2333,31 @@
         (keys || []).forEach(function (k) { if (window.CloudbaseSync.uploadKey(k)) n++; });
       } catch (e) {}
       return n;
+    },
+    // 允许本次用空数据覆盖云端（危险操作，需显式调用后立刻上传该键）
+    allowEmptyUpload: function (origKey) {
+      if (!origKey) return false;
+      _forceEmptyOnce[origKey] = true;
+      return true;
+    },
+    // 从云端快照 key__prev 回滚
+    restoreFromPrev: async function (origKey) {
+      if (!origKey || shouldSkip(origKey)) return false;
+      var prev = null;
+      try { prev = await fetchCloudValueForKey(origKey + '__prev'); } catch (e) { return false; }
+      if (prev === null || prev === undefined) return false;
+      if (typeof prev === 'string') { try { prev = JSON.parse(prev); } catch (e) {} }
+      await doUpload(origKey, prev);
+      try { nativeSet(toLocalKey(origKey), JSON.stringify(prev)); } catch (e) {}
+      cache[origKey] = prev;
+      cacheTs[origKey] = new Date().toISOString();
+      recentWrites[origKey] = Date.now();
+      localVersions[origKey] = Date.now();
+      saveLocalVersions();
+      try {
+        window.dispatchEvent(new CustomEvent('cloud-data-updated', { detail: { keys: [origKey] } }));
+      } catch (e) {}
+      return true;
     },
     ensureClient: ensureClient,
     prepareForCloudClear: prepareForCloudClear,
