@@ -405,6 +405,13 @@
     toRemove.forEach(function (k) {
       try { localStorage.removeItem(k); removed++; } catch (e) {}
     });
+    // 业务数据现在存在 IndexedDB：localStorage 里几乎只剩状态键，
+    // 必须显式让同步层清掉内存缓存与 IDB 副本，否则"清空云端"后旧数据会被自动补传回去。
+    try {
+      if (window.CloudbaseSync && typeof window.CloudbaseSync.clearLocalData === 'function') {
+        removed += (window.CloudbaseSync.clearLocalData() || 0);
+      }
+    } catch (e) {}
     console.log('[CloudAdmin] 本地已清理', removed, '个 key');
     return removed;
   }
@@ -484,6 +491,13 @@
       }
 
       var removed = clearLocalBusinessData();
+      // 本地业务数据在 IndexedDB 里，等删除真正落盘后再刷新，
+      // 否则下次打开会被索引里的残留数据"复活"。
+      try {
+        if (window.CloudbaseSync && typeof window.CloudbaseSync.flushLocal === 'function') {
+          await window.CloudbaseSync.flushLocal();
+        }
+      } catch (e) {}
       toast('✅ 云端已清空（本地清理 ' + removed + ' 项），页面即将刷新...');
       setTimeout(function () { location.reload(); }, 1500);
     }
@@ -694,12 +708,12 @@
     return String(k).replace(/^(orderschedule|wicketorders|wage|purchase|incomeexpense|stainlessbusiness|saintysys)_+/, '');
   }
   // ===== 本机浏览器缓存占用 =====
-  // localStorage 各浏览器上限约 5MB（同源共享）。写满后 setItem 抛 QuotaExceededError，
-  // 各处的 try-catch 会把它吞掉，表现为"保存了但刷新就没了/表格一片空白"。
-  // 这里在页首工具条常显占用，快满时变黄/变红，方便提前发现。
-  // ⚠️ 实测（Chrome/macOS）：配额按字符数算，约 5M 字符（4 个 1MB 块可写、第 5 个抛 QuotaExceeded），
+  // 业务数据已迁移到 IndexedDB（容量由浏览器按磁盘动态分配，一般数百 MB 以上），
+  // localStorage 只保留极小的状态键，因此不再有 5MB 写满导致"保存了刷新就没了"的问题。
+  // 工具条仍常显占用，便于观察体积增长；只有回退到 localStorage 模式时才按 5MB 告警。
+  // ⚠️ 实测（Chrome/macOS）：localStorage 配额按字符数算，约 5M 字符，
   //    所以这里统一用"字符数"计量，否则会像之前那样把 5M 字符显示成 10.5MB，误以为还有空间。
-  var LOCAL_LIMIT_UNITS = 5 * 1024 * 1024; // 字符数上限（≈5MB）
+  var LOCAL_LIMIT_UNITS = 5 * 1024 * 1024; // localStorage 字符数上限（≈5MB）
   function localStorageUsage() {
     try {
       var proto = Object.getPrototypeOf(localStorage);
@@ -728,6 +742,22 @@
     } catch (e) {}
     arr.sort(function (a, b) { return b[1] - a[1]; });
     return arr.slice(0, n || 5);
+  }
+  // 本机缓存占用：优先取同步层（IndexedDB 模式），取不到再退回 localStorage 统计
+  function cacheUsage() {
+    try {
+      if (window.CloudbaseSync && typeof window.CloudbaseSync.getLocalCacheSize === 'function') {
+        var r = window.CloudbaseSync.getLocalCacheSize();
+        if (r && typeof r.total === 'number') {
+          return {
+            used: r.total,
+            perKey: (r.perKey || []).slice(0, 6),
+            idb: r.storage === 'indexedDB'
+          };
+        }
+      }
+    } catch (e) {}
+    return { used: localStorageUsage(), perKey: topLocalKeys(6), idb: false };
   }
 
   function getCounts() {
@@ -1063,8 +1093,9 @@
     if (!_bar) return;
     var c = getCounts();
     if (!c) return;
-    var used = localStorageUsage();
-    var ratio = used / LOCAL_LIMIT_UNITS;
+    var cu = cacheUsage();
+    var used = cu.used;
+    var ratio = cu.idb ? 0 : (used / LOCAL_LIMIT_UNITS);
     var text = document.getElementById('cloudCountText');
     if (text) {
       text.textContent = (c.cloudLoaded
@@ -1076,19 +1107,22 @@
     if (ratio >= 0.95) bg = 'rgba(239,68,68,.96)';
     else if (ratio >= 0.8 && bg === 'rgba(16,185,129,.95)') bg = 'rgba(245,158,11,.96)';
     _cntPill.style.background = bg;
-    _cntPill.title = '本机浏览器缓存占用 ' + fmtMB(used) + ' / 上限约 ' + fmtMB(LOCAL_LIMIT_UNITS) +
-      (ratio >= 0.8 ? '（已接近上限，保存可能失败，请先点「保存」上传再清理浏览器缓存）' : '');
+    _cntPill.title = cu.idb
+      ? ('本机缓存占用 ' + fmtMB(used) + '（IndexedDB，容量上限已解除）')
+      : ('本机浏览器缓存占用 ' + fmtMB(used) + ' / 上限约 ' + fmtMB(LOCAL_LIMIT_UNITS) +
+        (ratio >= 0.8 ? '（已接近上限，保存可能失败，请先点「保存」上传再清理浏览器缓存）' : ''));
 
     if (_cntOpen && _cntPanel) {
       var html = '<div style="padding:2px 14px 8px;color:#6b7280;line-height:1.5;">'
         + '当前应用各数据集的记录条数。<br>云端明显多于本地时，用下方按钮把云端数据覆盖到本机；确认本机数据更全时才点页首「保存」上传。</div>'
         + '<div style="padding:0 14px 8px;color:' + (ratio >= 0.8 ? '#dc2626' : '#6b7280') + ';line-height:1.5;">'
-        + '本机浏览器缓存占用：<b>' + fmtMB(used) + '</b> / 上限约 ' + fmtMB(LOCAL_LIMIT_UNITS)
-        + '（' + Math.round(ratio * 100) + '%）'
+        + (cu.idb
+          ? '本机缓存占用：<b>' + fmtMB(used) + '</b>（IndexedDB，容量上限已解除，不再受 localStorage 5MB 限制）'
+          : '本机浏览器缓存占用：<b>' + fmtMB(used) + '</b> / 上限约 ' + fmtMB(LOCAL_LIMIT_UNITS) + '（' + Math.round(ratio * 100) + '%）')
         + (ratio >= 0.8 ? '<br>已接近上限：继续保存会写入失败（表现为保存了但刷新就没了）。请先点「保存」上传，再清理浏览器缓存。' : '')
         + '</div>'
         + '<div style="padding:0 14px 8px;color:#6b7280;line-height:1.6;">占用最大的数据：<br>'
-        + topLocalKeys(6).map(function (x) {
+        + (cu.perKey || []).map(function (x) {
             return '· ' + keyLabel(x[0], c.appId) + ' — ' + (x[1] / 1024).toFixed(0) + 'KB';
           }).join('<br>')
         + '</div>'

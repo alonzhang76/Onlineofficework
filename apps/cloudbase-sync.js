@@ -22,7 +22,7 @@
   'use strict';
 
   // ===== 版本守卫：防止旧版 cloudbase-sync.js 在新版之后重新初始化 =====
-  var SYNC_VERSION = '20261224b'; // 20261224b：大体积键不落盘 + 修复共享脚本未被部署的问题
+  var SYNC_VERSION = '20261225a'; // 20261225a：本地持久化改用 IndexedDB，解除 localStorage 5MB 配额
   if (window.__CLOUDBASE_SYNC_VERSION__) {
     console.warn('[CloudbaseSync] 检测到已加载版本 ' + window.__CLOUDBASE_SYNC_VERSION__ +
       '，当前版本 ' + SYNC_VERSION + ' 跳过初始化');
@@ -430,7 +430,7 @@
   // 本地为空（或只剩墓碑）时，不应以"本地版本更新"阻止云端数据下载
   function isLocalEffectivelyEmpty(origKey) {
     try {
-      var raw = nativeGet(toLocalKey(origKey));
+      var raw = localRawValue(origKey);
       if (raw === null || raw === undefined || raw === '') return true;
       var val;
       try { val = JSON.parse(raw); } catch (e) { return false; }
@@ -472,24 +472,357 @@
     return RESERVED_KEYS.indexOf(key) >= 0;
   }
 
-  function nativeGet(k) {
-    try { return _origGetItem.call(_lsInstance, k); }
-    catch (e) { return null; }
-  }
-  function nativeSet(k, v) {
-    // 大体积键不写本地：顺手清掉历史遗留的本地副本，把配额腾出来
+  function nativeSetLocal(k, v) {
+    // 大体积键不写 localStorage：顺手清掉历史遗留的本地副本，把配额腾出来
     if (isNoLocalCache(k)) {
       try { _origRemoveItem.call(_lsInstance, k); } catch (e) {}
       return;
     }
     try { return _origSetItem.call(_lsInstance, k, v); } catch (e) {}
   }
-  // 读取某业务键的"当前本地值"原始字符串：原生写入失败过的键以内存 cache 为准
-  function localRawValue(origKey) {
-    if ((nativeStale[origKey] || isNoLocalCache(origKey)) && cache[origKey] !== undefined) {
-      try { return typeof cache[origKey] === 'string' ? cache[origKey] : JSON.stringify(cache[origKey]); }
-      catch (e) {}
+
+  // ===== 本地持久化：IndexedDB（解除 localStorage 5MB 配额）=====
+  // 背景：同源 localStorage 实测上限约 5M 字符，wicketorders 订单 + 到货通知照片已逼近上限，
+  // 写满后 setItem 抛 QuotaExceededError 被各处 try-catch 吞掉 → "保存成功"但刷新即丢。
+  // 现在业务数据统一落到 IndexedDB（容量由浏览器按磁盘动态分配，一般数百 MB 以上），
+  // localStorage 只保留极小的状态键（版本号 / 云端基线 / 登录凭据）。
+  // 读取仍是同步语义：cache 是唯一读源，IDB 只负责持久化（写入穿透 + 启动水合）。
+  var IDB_NAME = 'officecloud';
+  var IDB_STORE = 'kv';
+  var IDB_VERSION = 1;
+  var IDB_WRITE_DEBOUNCE = 300; // 连续编辑时合并写盘
+  var _idbPromise = null;
+  var _idbReady = false;
+  var _idbFailed = false;       // IDB 不可用（隐私模式/被禁用）→ 回退 localStorage
+  var _hydrateDone = false;     // 启动水合（IDB → cache）是否已完成
+  var _idbDirty = {};           // key → 待写原始字符串（null 表示删除）
+  var _idbDirtyTimer = null;
+  var _persistShadow = {};      // key → 已落盘的原始字符串
+  var _touchedKeys = {};        // 本次会话已写入过的 key（水合时不被 IDB 旧值覆盖）
+
+  function rawString(v) {
+    if (typeof v === 'string') return v;
+    try {
+      var s = JSON.stringify(v);
+      return s === undefined ? '' : s;
+    } catch (e) { return ''; }
+  }
+
+  function idbOpen() {
+    if (_idbPromise) return _idbPromise;
+    _idbPromise = new Promise(function (resolve) {
+      var settled = false;
+      function done(db) { if (settled) return; settled = true; resolve(db); }
+      try {
+        if (!window.indexedDB) { done(null); return; }
+      } catch (e) { done(null); return; }
+      var req;
+      try { req = window.indexedDB.open(IDB_NAME, IDB_VERSION); } catch (e) { done(null); return; }
+      req.onupgradeneeded = function () {
+        try {
+          var db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        } catch (e) {}
+      };
+      req.onsuccess = function () { done(req.result); };
+      req.onerror = function () { done(null); };
+      req.onblocked = function () { done(null); };
+      // 隐私模式等场景 open 可能永不回调，兜底超时后回退 localStorage
+      setTimeout(function () { done(null); }, 4000);
+    }).then(function (db) {
+      if (db) _idbReady = true; else _idbFailed = true;
+      return db;
+    });
+    return _idbPromise;
+  }
+
+  function idbReadAll(db) {
+    return new Promise(function (resolve) {
+      var out = {};
+      try {
+        var tx = db.transaction(IDB_STORE, 'readonly');
+        var req = tx.objectStore(IDB_STORE).openCursor();
+        req.onsuccess = function () {
+          var cur = req.result;
+          if (!cur) return;
+          out[cur.key] = cur.value;
+          try { cur.continue(); } catch (e) {}
+        };
+        tx.oncomplete = function () { resolve(out); };
+        tx.onerror = tx.onabort = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  function idbWrite(db, batch, keys) {
+    return new Promise(function (resolve) {
+      try {
+        var tx = db.transaction(IDB_STORE, 'readwrite');
+        var store = tx.objectStore(IDB_STORE);
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i], v = batch[k];
+          if (v === null) store.delete(k); else store.put(v, k);
+        }
+        tx.oncomplete = function () {
+          for (var j = 0; j < keys.length; j++) {
+            if (batch[keys[j]] === null) delete _persistShadow[keys[j]];
+            else _persistShadow[keys[j]] = batch[keys[j]];
+          }
+          resolve(true);
+        };
+        tx.onerror = tx.onabort = function () { resolve(false); };
+      } catch (e) { resolve(false); }
+    });
+  }
+
+  // 立即把待写队列刷入 IndexedDB（IDB 不可用时回退 localStorage，保证不丢数据）
+  function idbFlush() {
+    if (_idbDirtyTimer) { clearTimeout(_idbDirtyTimer); _idbDirtyTimer = null; }
+    var keys = Object.keys(_idbDirty);
+    if (keys.length === 0) return Promise.resolve();
+    var batch = {};
+    for (var i = 0; i < keys.length; i++) {
+      batch[keys[i]] = _idbDirty[keys[i]];
+      delete _idbDirty[keys[i]];
     }
+    return idbOpen().then(function (db) {
+      if (!db) {
+        for (var j = 0; j < keys.length; j++) {
+          if (batch[keys[j]] === null) { try { _origRemoveItem.call(_lsInstance, toLocalKey(keys[j])); } catch (e) {} }
+          else nativeSetLocal(toLocalKey(keys[j]), batch[keys[j]]);
+        }
+        return;
+      }
+      return idbWrite(db, batch, keys).then(function (ok) {
+        if (ok) return;
+        console.warn('[CloudbaseSync] IndexedDB 写入失败，已回退写入 localStorage:', keys.join(','));
+        for (var j2 = 0; j2 < keys.length; j2++) {
+          if (batch[keys[j2]] === null) { try { _origRemoveItem.call(_lsInstance, toLocalKey(keys[j2])); } catch (e) {} }
+          else nativeSetLocal(toLocalKey(keys[j2]), batch[keys[j2]]);
+        }
+      });
+    });
+  }
+
+  function scheduleFlush() {
+    if (_idbDirtyTimer) return;
+    _idbDirtyTimer = setTimeout(function () { _idbDirtyTimer = null; idbFlush(); }, IDB_WRITE_DEBOUNCE);
+  }
+
+  // 持久化一个业务键（raw 为字符串；null 表示删除）
+  function persistLocal(origKey, raw) {
+    if (!origKey) return;
+    _touchedKeys[origKey] = true;
+    if (raw === null || raw === undefined) { deletePersisted(origKey); return; }
+    if (typeof raw !== 'string') raw = rawString(raw);
+    if (_idbFailed) { nativeSetLocal(toLocalKey(origKey), raw); return; }
+    _idbDirty[origKey] = raw;
+    scheduleFlush();
+  }
+  function deletePersisted(origKey) {
+    if (!origKey) return;
+    _touchedKeys[origKey] = true;
+    if (_idbFailed) { try { _origRemoveItem.call(_lsInstance, toLocalKey(origKey)); } catch (e) {} return; }
+    _idbDirty[origKey] = null;
+    scheduleFlush();
+  }
+  function idbPutOne(origKey, raw) {
+    return idbOpen().then(function (db) {
+      if (!db) return false;
+      var batch = {}; batch[origKey] = raw;
+      return idbWrite(db, batch, [origKey]);
+    });
+  }
+
+  // 收集本机所有业务键（内存 cache ∪ localStorage），供上传/统计使用
+  function collectLocalKeys() {
+    var seen = {}, out = [];
+    function add(k) {
+      if (!k || seen[k]) return;
+      seen[k] = true;
+      out.push(k);
+    }
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var nk = localStorage.key(i);
+        if (!nk || isReservedKey(nk)) continue;
+        if (REMAP_REVERSE[nk] !== undefined) add(REMAP_REVERSE[nk]);
+        else if (REMAP_ORIGINALS[nk]) continue;
+        else add(nk);
+      }
+    } catch (e) {}
+    Object.keys(cache).forEach(add);
+    return out;
+  }
+  // 用本地已有值填充 cache（云端拉取被禁用/暂停时使用）
+  function fillCacheFromLocal() {
+    collectLocalKeys().forEach(function (k) {
+      if (cache[k] !== undefined) return;
+      var raw = nativeGet(toLocalKey(k));
+      if (raw === null || raw === undefined || raw === '') return;
+      try { cache[k] = JSON.parse(raw); } catch (e) { cache[k] = raw; }
+    });
+  }
+
+  // 启动水合：IDB → cache，并把 localStorage 里残留的业务数据迁入 IDB 后删除（释放配额）
+  function hydrateFromIdb() {
+    if (_hydrateDone) return Promise.resolve();
+    var changed = false, moved = 0;
+    return idbOpen().then(function (db) {
+      if (!db) return null;
+      return idbReadAll(db);
+    }).then(function (persisted) {
+      // ① IDB → 内存 cache（本次会话已改过的 key 以内存为准）
+      if (persisted) {
+        Object.keys(persisted).forEach(function (k) {
+          _persistShadow[k] = persisted[k];
+          if (_touchedKeys[k] || _idbDirty[k] !== undefined) return;
+          if (cache[k] !== undefined) return;
+          try { cache[k] = JSON.parse(persisted[k]); } catch (e) { cache[k] = persisted[k]; }
+          changed = true;
+        });
+      }
+      // ② localStorage → IDB（首次升级迁移）：写成功后删除本地副本
+      var locals = [];
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var nk = localStorage.key(i);
+          if (!nk || isReservedKey(nk)) continue;
+          if (nk === LOCAL_VERSIONS_KEY || nk === BASELINES_KEY) continue;
+          if (nk.indexOf('__cb_') === 0) continue;
+          var origName;
+          if (REMAP_REVERSE[nk] !== undefined) origName = REMAP_REVERSE[nk];
+          else if (REMAP_ORIGINALS[nk]) continue;
+          else origName = nk;
+          if (shouldSkip(origName)) continue; // 登录凭据等仍留在 localStorage
+          // 只搬当前应用自己的键：同源下别的应用（如 wage/saintysys 走 cloudbase-store.js）
+          // 仍从 localStorage 读数据，搬走会让它们"数据消失"。
+          if (!isAppKey(origName)) continue;
+          locals.push({ orig: origName, local: nk });
+        }
+      } catch (e) {}
+
+      var idx = 0;
+      function step() {
+        if (idx >= locals.length) return Promise.resolve();
+        var it = locals[idx++];
+        var raw = nativeGet(it.local);
+        if (raw === null || raw === undefined || raw === '') {
+          try { _origRemoveItem.call(_lsInstance, it.local); } catch (e) {}
+          return step();
+        }
+        // 本次会话已经写过 / IndexedDB 里已有该键：以 IndexedDB 为准，只清掉本地残留副本。
+        // （部署完成后再也不会有页面往 localStorage 写业务数据，残留副本一律视为旧格式遗留）
+        if (_touchedKeys[it.orig] || _idbDirty[it.orig] !== undefined || _persistShadow[it.orig] !== undefined) {
+          if (cache[it.orig] === undefined) {
+            var src = (_persistShadow[it.orig] !== undefined) ? _persistShadow[it.orig] : raw;
+            try { cache[it.orig] = JSON.parse(src); } catch (e) { cache[it.orig] = src; }
+            changed = true;
+          }
+          try { _origRemoveItem.call(_lsInstance, it.local); } catch (e) {}
+          moved++;
+          return step();
+        }
+        if (cache[it.orig] === undefined) {
+          try { cache[it.orig] = JSON.parse(raw); } catch (e) { cache[it.orig] = raw; }
+          changed = true;
+        }
+        return idbPutOne(it.orig, raw).then(function (okPut) {
+          if (okPut) {
+            try { _origRemoveItem.call(_lsInstance, it.local); } catch (e) {}
+            moved++;
+          }
+          return step();
+        });
+      }
+      return step().then(function () { return { changed: changed, moved: moved }; });
+    }).then(function (res) {
+      _hydrateDone = true;
+      if (res && res.moved > 0) {
+        console.log('[CloudbaseSync] 已把', res.moved, '个 localStorage 数据迁入 IndexedDB 并释放配额');
+      }
+      if (res && res.changed) {
+        console.log('[CloudbaseSync] 已从 IndexedDB 恢复本地数据（缓存共', Object.keys(cache).length, '个键）');
+        notifyLocalHydrated();
+      }
+    }).catch(function (e) {
+      _hydrateDone = true;
+      console.warn('[CloudbaseSync] IndexedDB 水合失败（回退 localStorage）:', e && e.message ? e.message : e);
+    });
+  }
+
+  // 通知页面"本地数据已就绪，可重绘"。
+  // IndexedDB 是异步读的：页面可能在水合完成之后才注册 cloud-data-updated 监听，
+  // 因此在 DOMContentLoaded / load 时点再补发一次（重绘是幂等的）。
+  function notifyLocalHydrated() {
+    var detail = { initial: true, source: 'idb-hydrate' };
+    function fire() {
+      try { window.dispatchEvent(new CustomEvent('cloud-data-updated', { detail: detail })); } catch (e) {}
+    }
+    fire();
+    try {
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fire);
+      else setTimeout(fire, 0);
+      window.addEventListener('load', fire);
+      setTimeout(fire, 1500);
+    } catch (e) {}
+  }
+
+  // 本机缓存占用（字符数）与明细，供页面工具条展示
+  function getLocalCacheSize() {
+    var total = 0, per = [];
+    Object.keys(cache).forEach(function (k) {
+      if (shouldSkip(k)) return;
+      var raw = rawString(cache[k]);
+      var n = (k ? k.length : 0) + (raw ? raw.length : 0);
+      total += n;
+      per.push([k, n]);
+    });
+    per.sort(function (a, b) { return b[1] - a[1]; });
+    return { total: total, perKey: per, storage: _idbFailed ? 'localStorage' : 'indexedDB' };
+  }
+
+  // 清空本机业务数据（保留登录凭据）：内存 cache + IndexedDB + localStorage 残留
+  function clearLocalData() {
+    var removed = 0;
+    collectLocalKeys().forEach(function (k) {
+      if (shouldSkip(k) || !isAppKey(k)) return;
+      delete cache[k];
+      delete cacheTs[k];
+      delete localVersions[k];
+      delete baselines[k];
+      deletePersisted(k);
+      try { _origRemoveItem.call(_lsInstance, toLocalKey(k)); } catch (e) {}
+      removed++;
+    });
+    saveLocalVersions();
+    saveBaselines();
+    return removed;
+  }
+
+  // 启动/切后台时把待写数据落盘（尽力而为，不阻塞卸载）
+  try {
+    window.addEventListener('pagehide', function () { idbFlush(); });
+    window.addEventListener('beforeunload', function () { idbFlush(); });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) idbFlush(); });
+  } catch (e) {}
+
+  function nativeGet(k) {
+    try { return _origGetItem.call(_lsInstance, k); }
+    catch (e) { return null; }
+  }
+  function nativeSet(k, v) {
+    // 统一落 IndexedDB；k 是 localStorage 键名，需还原成业务键名
+    var origKey = (REMAP_REVERSE[k] !== undefined) ? REMAP_REVERSE[k] : k;
+    if (isNoLocalCache(origKey)) {
+      try { _origRemoveItem.call(_lsInstance, k); } catch (e) {}
+      return;
+    }
+    persistLocal(origKey, v);
+  }
+  // 读取某业务键的"当前本地值"原始字符串：cache 是唯一读源，未水合到的键才回退原生 localStorage
+  function localRawValue(origKey) {
+    if (cache[origKey] !== undefined) return rawString(cache[origKey]);
     return nativeGet(toLocalKey(origKey));
   }
 
@@ -745,19 +1078,13 @@
   function getRecordCounts() {
     var local = {};
     try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var nk = localStorage.key(i);
-        if (!nk || isReservedKey(nk)) continue;
-        var ok;
-        if (REMAP_REVERSE[nk] !== undefined) ok = REMAP_REVERSE[nk];
-        else if (REMAP_ORIGINALS[nk]) continue;
-        else ok = nk;
-        if (!isAppKey(ok) || shouldSkip(ok)) continue;
+      collectLocalKeys().forEach(function (ok) {
+        if (!isAppKey(ok) || shouldSkip(ok)) return;
         var raw = localRawValue(ok);
-        if (raw === null || raw === undefined || raw === '') { local[ok] = 0; continue; }
+        if (raw === null || raw === undefined || raw === '') { local[ok] = 0; return; }
         try { local[ok] = countValue(JSON.parse(raw)); }
         catch (e) { local[ok] = 0; }
-      }
+      });
     } catch (e) {}
     // 大体积键不落盘，不在上面的遍历结果里，改为从内存 cache 统计（否则条数面板会显示本地 0）
     try {
@@ -919,17 +1246,7 @@
     // 防止导入/编辑的本地数据被云端旧数据覆盖
     if (window.__NO_AUTO_CLOUD_LOAD__) {
       console.log('[CloudbaseSync] 🚫 loadAllFromCloud 被禁用（__NO_AUTO_CLOUD_LOAD__=true），用本地数据填充缓存');
-      try {
-        for (var pk in _lsInstance) {
-          var origK = unprefixKey(pk);
-          if (origK && cache[origK] === undefined) {
-            var pv = _origGetItem.call(_lsInstance, pk);
-            if (pv !== null && pv !== '') {
-              try { cache[origK] = JSON.parse(pv); } catch (e) { cache[origK] = pv; }
-            }
-          }
-        }
-      } catch (e) {}
+      try { fillCacheFromLocal(); } catch (e) {}
       return false;
     }
     console.warn('[CloudbaseSync] 🔍 loadAllFromCloud 被调用' +
@@ -937,18 +1254,8 @@
     // 导入保护期 / 全局暂停期：完全不拉取云端数据，避免网络返回后覆盖本地
     if (isImportProtected() || isCloudWritePaused()) {
       console.log('[CloudbaseSync] loadAllFromCloud 跳过：导入保护期或写入暂停期内，不拉取云端');
-      // 用本地 localStorage 值填充 cache（确保 getItem 读到本地数据）
-      try {
-        for (var pk in _lsInstance) {
-          var origK = unprefixKey(pk);
-          if (origK && cache[origK] === undefined) {
-            var pv = _origGetItem.call(_lsInstance, pk);
-            if (pv !== null && pv !== '') {
-              try { cache[origK] = JSON.parse(pv); } catch (e) { cache[origK] = pv; }
-            }
-          }
-        }
-      } catch (e) {}
+      // 用本地已有值填充 cache（确保 getItem 读到本地数据）
+      try { fillCacheFromLocal(); } catch (e) {}
       return false;
     }
     try {
@@ -998,9 +1305,8 @@
       try {
         var newVal = cache[origKey];
         var raw = typeof newVal === 'string' ? newVal : JSON.stringify(newVal);
-        var localK = toLocalKey(origKey);
-        if (nativeGet(localK) !== raw) {
-          nativeSet(localK, raw);
+        if (_persistShadow[origKey] !== raw) {
+          persistLocal(origKey, raw);
           changedKeys.push(origKey);
         }
       } catch (e) {}
@@ -1037,24 +1343,15 @@
     } catch (e) {}
     var queued = 0;
     try {
-      var total = localStorage.length;
-      for (var i = 0; i < total; i++) {
-        var nativeKey = localStorage.key(i);
-        if (!nativeKey || isReservedKey(nativeKey)) continue;
-        var key;
-        if (REMAP_REVERSE[nativeKey] !== undefined) {
-          key = REMAP_REVERSE[nativeKey];
-        } else if (REMAP_ORIGINALS[nativeKey]) {
-          continue;
-        } else {
-          key = nativeKey;
-        }
+      var allKeys = collectLocalKeys();
+      for (var i = 0; i < allKeys.length; i++) {
+        var key = allKeys[i];
         if (shouldSkip(key)) continue;
         // 只补传属于当前应用的键（与 pushAll 规则一致）
         if (!isAppKey(key)) continue;
         // 云端已有该键（哪怕值为空）→ 不动
         if (cache[key] !== undefined) continue;
-        var raw = nativeGet(nativeKey);
+        var raw = localRawValue(key);
         if (raw === null || raw === undefined || raw === '') continue;
         var value;
         try { value = JSON.parse(raw); } catch (e) { value = raw; }
@@ -1082,10 +1379,13 @@
 
     console.log('[CloudbaseSync] 初始化（本地即时就绪），应用前缀:', APP_ID);
 
-    // ---- ① 本地段：纯 localStorage，无任何网络 ----
+    // ---- ① 本地段：版本号 + 键名迁移 + IndexedDB 水合，无任何网络 ----
     loadLocalVersions();
     loadBaselines();
     try { migrateLocalStorage(); } catch (e) {}
+    // 业务数据存在 IndexedDB 里，异步读入内存 cache（通常几十毫秒，远早于云端引导）。
+    // 读完派发 cloud-data-updated，页面按事件重绘即可显示本地数据。
+    hydrateFromIdb();
 
     // 从 sessionStorage/cookie/localStorage 恢复导入保护期（跨 reload 存活）
     if (isImportProtected()) {
@@ -1248,6 +1548,9 @@
         var newRaw = nativeGet(localK);
         if (oldRaw !== null && oldRaw !== '' && (newRaw === null || newRaw === '')) {
           nativeSet(localK, oldRaw);
+          if (cache[orig] === undefined) {
+            try { cache[orig] = JSON.parse(oldRaw); } catch (e) { cache[orig] = oldRaw; }
+          }
           console.log('[CloudbaseSync] 本地键迁移:', orig, '→', localK);
         }
       }
@@ -1598,11 +1901,11 @@
       setBaseline(key, cacheTs[key]);
       // 上传成功后仍刷新 recentWrites，确保下一轮 refreshFromCloud 不会覆盖
       recentWrites[key] = Date.now();
-      // 之前因配额满没写进原生存储的键，上传成功后尝试补写回原生存储
+      // 之前因配额满没写进本地存储的键，上传成功后尝试补写回本地持久化
       // （大体积键除外：它们本来就不落盘）
       if (nativeStale[key] && cache[key] !== undefined && !isNoLocalCache(key)) {
         try {
-          _origSetItem.call(_lsInstance, toLocalKey(key), typeof cache[key] === 'string' ? cache[key] : JSON.stringify(cache[key]));
+          persistLocal(key, rawString(cache[key]));
           delete nativeStale[key];
         } catch (e) {}
       }
@@ -1687,7 +1990,7 @@
       }
 
       if (isEmptyValue(value)) {
-        var raw = nativeGet(toLocalKey(key));
+        var raw = localRawValue(key);
         var cur;
         try { cur = (raw === null || raw === undefined) ? undefined : JSON.parse(raw); } catch (e) { cur = raw; }
         if (!isEmptyValue(cur)) continue;
@@ -1959,21 +2262,28 @@
 
   _StorageProto.setItem = function (key, value) {
     if (this === _lsInstance) {
-      var _nativeOk = false;
+      var _parsedNew;
+      try { _parsedNew = JSON.parse(value); } catch (e) { _parsedNew = value; }
+      // 水合完成前不允许用空值覆盖本地：页面初始化可能先写一次空数组，
+      // 此时真实数据还在 IndexedDB 里没读出来，直接写会把它清掉。
+      if (isEmptyValue(_parsedNew) && cache[key] === undefined &&
+          (!_hydrateDone || _persistShadow[key] !== undefined)) {
+        return;
+      }
       if (isNoLocalCache(key)) {
-        // 大体积键（照片/装柜档案）：只进内存 cache，不落盘，避免撑爆 5MB 配额
+        // 大体积键（照片/装柜档案）：只进内存 cache + 云端，不落盘，避免体积失控
         try { _origRemoveItem.call(this, toLocalKey(key)); } catch (e) {}
+        deletePersisted(key);
         nativeStale[key] = true; // 读取/上传一律以 cache 为准
       } else {
-        try { _origSetItem.call(this, toLocalKey(key), value); _nativeOk = true; } catch (e) {
-          console.warn('[CloudbaseSync] 本机缓存写入失败（可能已超出浏览器 localStorage 配额），修改已保留在内存并将通过云端保存：', key, e && e.name ? e.name : e);
-        }
-        if (_nativeOk) delete nativeStale[key]; else nativeStale[key] = true;
+        // 写入 IndexedDB（不再写 localStorage，配额上限已解除）
+        persistLocal(key, value);
+        delete nativeStale[key];
       }
 
       var _prevCacheVal = cache[key];
       var _prevHadData = _prevCacheVal !== undefined && !isEmptyValue(_prevCacheVal);
-      try { cache[key] = JSON.parse(value); } catch (e) { cache[key] = value; }
+      cache[key] = _parsedNew;
       var _newIsEmpty = isEmptyValue(cache[key]);
       recentWrites[key] = Date.now();
 
@@ -2000,6 +2310,7 @@
   _StorageProto.removeItem = function (key) {
     if (this === _lsInstance) {
       try { _origRemoveItem.call(this, toLocalKey(key)); } catch (e) {}
+      deletePersisted(key);
       delete cache[key];
       delete cacheTs[key];
       recentWrites[key] = Date.now();
@@ -2024,17 +2335,9 @@
     var keysToUpload = [];
     var emptySkipped = [];
     try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var nativeKey = localStorage.key(i);
-        if (!nativeKey || isReservedKey(nativeKey)) continue;
-        var key;
-        if (REMAP_REVERSE[nativeKey] !== undefined) {
-          key = REMAP_REVERSE[nativeKey];
-        } else if (REMAP_ORIGINALS[nativeKey]) {
-          continue;
-        } else {
-          key = nativeKey;
-        }
+      var allLocalKeys = collectLocalKeys();
+      for (var i = 0; i < allLocalKeys.length; i++) {
+        var key = allLocalKeys[i];
         // 只上传属于当前应用的键（按已知键名/前缀匹配），避免串应用上传
         if (!isAppKey(key)) continue;
         if (shouldSkip(key)) continue;
@@ -2052,7 +2355,7 @@
         keysToUpload.push({ key: key, raw: raw });
       }
     } catch (e) {
-      // localStorage 不可用（不透明源文档），跳过本地遍历
+      // 本地存储不可用（不透明源文档），跳过本地遍历
     }
 
     // 大体积键只存在于内存 cache（不落盘），上面按 localStorage 遍历不到，这里单独补进来，
@@ -2275,13 +2578,9 @@
 
       // 本地有但云端没有的 key → 本地更新
       try {
-        for (var j = 0; j < localStorage.length; j++) {
-          var nk = localStorage.key(j);
-          if (!nk || isReservedKey(nk)) continue;
-          var ok2;
-          if (REMAP_REVERSE[nk] !== undefined) ok2 = REMAP_REVERSE[nk];
-          else if (REMAP_ORIGINALS[nk]) continue;
-          else ok2 = nk;
+        var localKeys2 = collectLocalKeys();
+        for (var j = 0; j < localKeys2.length; j++) {
+          var ok2 = localKeys2[j];
           if (!isAppKey(ok2) || shouldSkip(ok2)) continue;
           var cloudHas = false;
           Object.keys(newest).forEach(function (sk) {
@@ -2582,6 +2881,13 @@
     },
     // 本地/云端记录条数（供页面徽标显示）
     getRecordCounts: getRecordCounts,
+    // 本机缓存占用（字符数）+ 明细，供页首工具条显示（IndexedDB 模式已无 5MB 上限）
+    getLocalCacheSize: getLocalCacheSize,
+    isIdbReady: function () { return _idbReady && !_idbFailed; },
+    // 清空本机业务数据（内存缓存 + IndexedDB + localStorage 残留），保留登录凭据与版本号
+    clearLocalData: clearLocalData,
+    // 立即把待写队列刷入 IndexedDB（清空数据后需要确保删除已落盘）
+    flushLocal: function () { return idbFlush(); },
     // 本机 localStorage 是否因配额满导致部分键只存在于内存缓存（仍需靠云端持久化）
     hasQuotaError: function () { return Object.keys(nativeStale).length > 0; },
     getQuotaErrorKeys: function () { return Object.keys(nativeStale); }
