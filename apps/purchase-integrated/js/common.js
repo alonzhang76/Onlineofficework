@@ -1543,6 +1543,20 @@ function renderPage() {
 
 /* ---------- 模块页初始化（含权限守卫兜底） ---------- */
 function initPage(pageKey, pageFn) {
+  // 本地数据（IndexedDB）是异步水合的：首帧可能读不到用户表/公司档案，
+  // 直接初始化会误判"会话无效"被弹回登录页，甚至用默认种子数据覆盖真实数据。
+  // 这里等一次水合完成（cloud-data-updated）或最多 1.2 秒后再初始化。
+  if (!window.__pisWaitLocal && window.CloudbaseSync &&
+      typeof window.CloudbaseSync.isLocalReady === 'function' && !window.CloudbaseSync.isLocalReady()) {
+    window.__pisWaitLocal = 1;
+    var started = false;
+    var go = function () { if (started) return; started = true; initPage(pageKey, pageFn); };
+    window.addEventListener('cloud-data-updated', function (e) {
+      if (e && e.detail && e.detail.initial) go();
+    });
+    setTimeout(go, 1200);
+    return;
+  }
   seed();
   migrateLineIds(); // 老合同产品行补 lineId，合并重复行
   loadSession();

@@ -22,7 +22,7 @@
   'use strict';
 
   // ===== 版本守卫：防止旧版 cloudbase-sync.js 在新版之后重新初始化 =====
-  var SYNC_VERSION = '20261226a'; // 20261226a：支持门户"全站恢复"标记（丢弃本机缓存，强制以云端为准）
+  var SYNC_VERSION = '20261226b'; // 20261226b：小数据保留 localStorage 副本（首屏同步可读）+ 暴露 isLocalReady
   if (window.__CLOUDBASE_SYNC_VERSION__) {
     console.warn('[CloudbaseSync] 检测到已加载版本 ' + window.__CLOUDBASE_SYNC_VERSION__ +
       '，当前版本 ' + SYNC_VERSION + ' 跳过初始化');
@@ -492,6 +492,10 @@
   var IDB_STORE = 'kv';
   var IDB_VERSION = 1;
   var IDB_WRITE_DEBOUNCE = 300; // 连续编辑时合并写盘
+  // 小体积数据额外保留一份 localStorage 副本（大体积只放 IndexedDB）。
+  // 原因：页面首屏是同步读 localStorage 的，IndexedDB 是异步水合，
+  // 水合前读不到数据会让登录守卫/表格初始化拿到空值（表现为白屏、被弹回登录页）。
+  var LOCAL_COPY_MAX = 256 * 1024; // 字符数
   var _idbPromise = null;
   var _idbReady = false;
   var _idbFailed = false;       // IDB 不可用（隐私模式/被禁用）→ 回退 localStorage
@@ -639,11 +643,15 @@
     if (_idbFailed) { nativeSetLocal(toLocalKey(origKey), raw); return; }
     _idbDirty[origKey] = raw;
     scheduleFlush();
+    // 小数据保留 localStorage 副本，保证首屏同步可读；大数据不写副本，避免撑爆配额
+    if (raw.length <= LOCAL_COPY_MAX) nativeSetLocal(toLocalKey(origKey), raw);
+    else { try { _origRemoveItem.call(_lsInstance, toLocalKey(origKey)); } catch (e) {} }
   }
   function deletePersisted(origKey) {
     if (!origKey) return;
     _touchedKeys[origKey] = true;
-    if (_idbFailed) { try { _origRemoveItem.call(_lsInstance, toLocalKey(origKey)); } catch (e) {} return; }
+    try { _origRemoveItem.call(_lsInstance, toLocalKey(origKey)); } catch (e) {}
+    if (_idbFailed) return;
     _idbDirty[origKey] = null;
     scheduleFlush();
   }
@@ -709,6 +717,10 @@
       if (persisted) {
         Object.keys(persisted).forEach(function (k) {
           _persistShadow[k] = persisted[k];
+          // 小键回填 localStorage 副本：首屏同步读取（登录守卫、公司选择等）依赖它
+          if (typeof persisted[k] === 'string' && persisted[k].length <= LOCAL_COPY_MAX) {
+            nativeSetLocal(toLocalKey(k), persisted[k]);
+          }
           if (_touchedKeys[k] || _idbDirty[k] !== undefined) return;
           if (cache[k] !== undefined) return;
           try { cache[k] = JSON.parse(persisted[k]); } catch (e) { cache[k] = persisted[k]; }
@@ -744,15 +756,17 @@
           try { _origRemoveItem.call(_lsInstance, it.local); } catch (e) {}
           return step();
         }
-        // 本次会话已经写过 / IndexedDB 里已有该键：以 IndexedDB 为准，只清掉本地残留副本。
-        // （部署完成后再也不会有页面往 localStorage 写业务数据，残留副本一律视为旧格式遗留）
+        // 本次会话已经写过 / IndexedDB 里已有该键：以 IndexedDB 为准。
+        // 大键清掉本地副本释放配额；小键保留副本，保证首屏同步可读。
         if (_touchedKeys[it.orig] || _idbDirty[it.orig] !== undefined || _persistShadow[it.orig] !== undefined) {
           if (cache[it.orig] === undefined) {
             var src = (_persistShadow[it.orig] !== undefined) ? _persistShadow[it.orig] : raw;
             try { cache[it.orig] = JSON.parse(src); } catch (e) { cache[it.orig] = src; }
             changed = true;
           }
-          try { _origRemoveItem.call(_lsInstance, it.local); } catch (e) {}
+          if (raw.length > LOCAL_COPY_MAX) {
+            try { _origRemoveItem.call(_lsInstance, it.local); } catch (e) {}
+          }
           moved++;
           return step();
         }
@@ -762,7 +776,9 @@
         }
         return idbPutOne(it.orig, raw).then(function (okPut) {
           if (okPut) {
-            try { _origRemoveItem.call(_lsInstance, it.local); } catch (e) {}
+            if (raw.length > LOCAL_COPY_MAX) {
+              try { _origRemoveItem.call(_lsInstance, it.local); } catch (e) {}
+            }
             moved++;
           }
           return step();
@@ -2943,6 +2959,9 @@
     // 本机缓存占用（字符数）+ 明细，供页首工具条显示（IndexedDB 模式已无 5MB 上限）
     getLocalCacheSize: getLocalCacheSize,
     isIdbReady: function () { return _idbReady && !_idbFailed; },
+    // 本机本地数据是否已完成水合（页面首帧若为 false，应等 cloud-data-updated 再初始化，
+    // 否则会读到空数据：登录守卫误判、用默认种子数据覆盖真实数据）
+    isLocalReady: function () { return _hydrateDone; },
     // 清空本机业务数据（内存缓存 + IndexedDB + localStorage 残留），保留登录凭据与版本号
     clearLocalData: clearLocalData,
     // 立即把待写队列刷入 IndexedDB（清空数据后需要确保删除已落盘）
