@@ -1204,12 +1204,22 @@ async function uploadFiles(files){
     $('#parseResults').prepend(box);
     try{
       const parsed=await ReimPdf.parseInvoicePdf(f);
-      // 只有购买方属于「公司抬头」列表的发票才允许报销（会计录入销项发票除外）
+      // 方向判定 + 校验"我方那一侧"属于「公司抬头」列表：
+      //   购买方是我方抬头 → 进项（报销）；销售方是我方抬头 → 销项（我方开给客户）
       const companies=await ReimStore.getCompanies();
-      if(ME.role!=='accountant'&&!ReimStore.isCompanyBuyer(companies,parsed.buyer_name)){
-        box.innerHTML=`⛔ <b>${f.name}</b>：购买方「${esc(parsed.buyer_name||'未识别')}」不是公司抬头列表中的公司，不能报销`;
-        toast('该发票购买方不是公司抬头，已拒绝导入','err');
-        continue;
+      const mDir=ReimStore.matchCompany(companies,parsed.buyer_name,parsed.seller_name);
+      if(ME.role!=='accountant'){
+        if(mDir.direction==='销项'){
+          if(!ReimStore.isCompanyBuyer(companies,parsed.seller_name)){
+            box.innerHTML=`⛔ <b>${f.name}</b>：销项发票的销售方「${esc(parsed.seller_name||'未识别')}」不是公司抬头列表中的公司，不能录入`;
+            toast('销项发票的销售方不是公司抬头，已拒绝导入','err');
+            continue;
+          }
+        }else if(!ReimStore.isCompanyBuyer(companies,parsed.buyer_name)){
+          box.innerHTML=`⛔ <b>${f.name}</b>：购买方「${esc(parsed.buyer_name||'未识别')}」不是公司抬头列表中的公司，不能报销`;
+          toast('该发票购买方不是公司抬头，已拒绝导入','err');
+          continue;
+        }
       }
       // 自动归类科目
       const subj=classifySubject(parsed.item_name,parsed.seller_name);
@@ -1239,12 +1249,20 @@ async function saveInvoice(data){
     toast('发票号 '+data.invoice_no+' 已存在','err');return null;
   }
   const companies=await ReimStore.getCompanies();
-  // 报销类录入：购买方必须是「公司抬头」列表中的公司（会计录入销项除外）
-  if(ME.role!=='accountant'&&!ReimStore.isCompanyBuyer(companies,data.buyer_name)){
-    toast('购买方「'+(data.buyer_name||'未识别')+'」不是公司抬头列表中的公司，不能报销','err');
-    return null;
-  }
   const m=ReimStore.matchCompany(companies,data.buyer_name,data.seller_name);
+  // 校验"我方那一侧"必须是公司抬头列表中的公司：
+  //   销项（我方为销售方）→ 校验销售方；进项（我方为购买方）→ 校验购买方。
+  if(ME.role!=='accountant'){
+    if(m.direction==='销项'){
+      if(!ReimStore.isCompanyBuyer(companies,data.seller_name)){
+        toast('销售方「'+(data.seller_name||'未识别')+'」不是公司抬头列表中的公司，不能录入销项发票','err');
+        return null;
+      }
+    }else if(!ReimStore.isCompanyBuyer(companies,data.buyer_name)){
+      toast('购买方「'+(data.buyer_name||'未识别')+'」不是公司抬头列表中的公司，不能报销','err');
+      return null;
+    }
+  }
   // 会计只能录入销项发票（销售方须为我方公司抬头；进项/未匹配均拒绝）
   if(ME.role==='accountant'&&m.direction!=='销项'){
     toast('会计只能录入销项发票，请确认「销售方」为我方公司抬头（无锡龙力 / 普利美）','err');
