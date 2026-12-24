@@ -438,6 +438,19 @@
 
         // CloudbaseStore 就绪后自动代理 localStorage
         var _proxyInstalled = false;
+        // 只有"用户确实在这台电脑上操作过"（3 秒内的点击/输入）才允许隐式保存上传。
+        // 打开标签页、云端回灌、初始化渲染等程序化写入一律只落本地，绝不用本地旧数据覆盖云端。
+        var _userActiveUntil = 0;
+        function markUserActive() { _userActiveUntil = Date.now() + 3000; }
+        try {
+            document.addEventListener('pointerdown', markUserActive, true);
+            document.addEventListener('keydown', markUserActive, true);
+            document.addEventListener('input', markUserActive, true);
+            document.addEventListener('change', markUserActive, true);
+        } catch (e) {}
+        function userIsActive() { return Date.now() < _userActiveUntil; }
+        window.platingUserIsActive = userIsActive;
+
         function installProxy() {
             if (_proxyInstalled) return;
             if (!window.CloudbaseStore || !CloudbaseStore.isReady || !CloudbaseStore.isReady()) {
@@ -506,7 +519,12 @@
                 } finally {
                     _internalWrite = false;
                 }
-                scheduleKeyUpload(key, parsed);
+                if (userIsActive()) {
+                    scheduleKeyUpload(key, parsed);
+                } else {
+                    // 非用户操作引起的写入（页面刚打开、云端回灌、程序化整理）只落本地缓存，不上传云端
+                    console.log('[电镀管理] 非用户操作，跳过自动上传:', key);
+                }
             };
 
             // 删
@@ -546,7 +564,7 @@
 
         // 页面右下角显示构建版本，便于确认线上加载的是哪一版（排查"保存后没上云"时先看这里）
         (function showPlatingBuild() {
-            var BUILD = 'v20261222a';
+            var BUILD = 'v20261224j';
             function put() {
                 try {
                     if (!document.body || document.getElementById('plating-build')) return;
@@ -575,8 +593,9 @@
                             if (typeof window.reloadAllTableData === 'function') {
                                 try { window.reloadAllTableData(); } catch (e) {}
                             }
-                            // 补传上次未成功上传的本地数据（保存后立刻刷新等场景）
-                            retryPendingLocalUploads();
+                            // 注意：这里不再自动补传本地未上传的数据。
+                            // 打开标签页时用本地缓存覆盖云端会把别的电脑刚录入的记录冲掉，
+                            // 上传只发生在用户主动保存/新增/编辑/删除（这些路径都会显式 flushKeyUpload）。
                         });
                 }
             } catch (e) {}
@@ -590,8 +609,8 @@
             bootCloudProxy();
         }
 
-        // 清理云端/缓存中已被删除的记录：防止其它未更新的客户端（如旧版小程序）
-        // 同步时把旧数组并集回云端，导致删掉的记录"过一会儿又回来"。
+        // 清理本机缓存中的已删除记录（只改本机显示，不上传云端）：
+        // 云端数组的清理只由用户"删除"操作本身完成（删除时会上传过滤后的数组）。
         async function purgeDeletedFromCache() {
             if (!window.CloudbaseStore || typeof CloudbaseStore.get !== 'function') return;
             var ledger = readDeletedLedger();
@@ -604,17 +623,13 @@
                 var cleaned = filterDeletedRecords(v, ledger);
                 if (cleaned.length === v.length) continue;
                 try { CloudbaseStore.set(k, cleaned); } catch (e) {}
-                try {
-                    if (typeof window.flushKeyUpload === 'function') await window.flushKeyUpload(k, cleaned);
-                    else scheduleKeyUpload(k, cleaned);
-                } catch (e) {}
+                // 不调用上传：打开/刷新页面绝不覆盖云端
             }
         }
         async function refreshAndPurge() {
             try { if (window.CloudbaseStore && typeof CloudbaseStore.refreshFromCloud === 'function') await CloudbaseStore.refreshFromCloud(); } catch (e) {}
             try { await purgeDeletedFromCache(); } catch (e) {}
-            // 上次保存若没成功上传（登录态失效、网络抖动等），这里自动补传
-            try { await retryPendingLocalUploads(); } catch (e) {}
+            // 不再在定时刷新里自动补传本地数据：上传只由用户的保存/新增/编辑/删除操作发起
         }
 
         // 定时刷新云端数据（10 秒一次，与 wage 主应用一致）
