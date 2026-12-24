@@ -24,6 +24,9 @@
   var PASSWORD = window.OFFICE_BACKUP_PASSWORD || '2601'; // 与云端数据管理工具一致，可被全局变量覆盖
   var PAGE = 200;
   var TIMEOUT = 30000;
+  var PART_BYTES = 3 * 1024 * 1024; // 单个分片字节数（云存储单文件默认上限 5MB，留足余量）
+
+  function pad3(n) { return n < 10 ? '00' + n : (n < 100 ? '0' + n : String(n)); }
 
   // ===== 基础工具 =====
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -147,17 +150,45 @@
       rows: rows
     };
     var json = JSON.stringify(obj);
-    var name = BACKUP_DIR + '/office-backup-' + stamp() + '.json';
-    onProgress && onProgress({ phase: 'upload', count: rows.length });
-    var blob = new Blob([json], { type: 'application/json' });
-    var res;
-    try {
-      res = await withTimeout(storageRef().upload(name, blob, { contentType: 'application/json', upsert: true }), 180000, '上传备份超时');
-    } catch (e) {
-      throw new Error('上传备份失败：' + (e && e.message ? e.message : e));
+    var bytes = new TextEncoder().encode(json);
+    var base = BACKUP_DIR + '/office-backup-' + stamp();
+    var ref = storageRef();
+    // 云存储单文件有大小上限（默认 5MB），整表备份通常远超，所以切成多个分片，
+    // 再写一个清单（.json）记录分片顺序；列表只显示清单，分片对用户不可见。
+    var totalParts = Math.max(1, Math.ceil(bytes.byteLength / PART_BYTES));
+    var parts = [];
+    for (var i = 0; i < totalParts; i++) {
+      var start = i * PART_BYTES;
+      var end = Math.min(bytes.byteLength, start + PART_BYTES);
+      var partPath = base + '.part' + pad3(i + 1) + '.bin';
+      onProgress && onProgress({ phase: 'upload', part: i + 1, parts: totalParts, count: rows.length });
+      var blob = new Blob([bytes.subarray(start, end)], { type: 'application/octet-stream' });
+      var r;
+      try {
+        r = await withTimeout(ref.upload(partPath, blob, { contentType: 'application/octet-stream', upsert: true }), 180000, '上传分片超时');
+      } catch (e) {
+        throw new Error('上传第 ' + (i + 1) + ' 个分片失败：' + (e && e.message ? e.message : e));
+      }
+      if (r && r.error) throw new Error('上传第 ' + (i + 1) + ' 个分片失败：' + (r.error.message || r.error));
+      parts.push(partPath);
     }
-    if (res && res.error) throw new Error('上传备份失败：' + (res.error.message || res.error));
-    return { name: name, rowCount: rows.length, bytes: json.length, at: obj.createdAt, stats: appStats(rows) };
+    var manifest = {
+      schema: SCHEMA,
+      version: 2,
+      createdAt: obj.createdAt,
+      env: env(),
+      rowCount: rows.length,
+      totalBytes: bytes.byteLength,
+      parts: parts
+    };
+    var mres;
+    try {
+      mres = await withTimeout(ref.upload(base + '.json', new Blob([JSON.stringify(manifest)], { type: 'application/json' }), { contentType: 'application/json', upsert: true }), 60000, '上传备份清单超时');
+    } catch (e) {
+      throw new Error('上传备份清单失败：' + (e && e.message ? e.message : e));
+    }
+    if (mres && mres.error) throw new Error('上传备份清单失败：' + (mres.error.message || mres.error));
+    return { name: base + '.json', rowCount: rows.length, bytes: bytes.byteLength, at: obj.createdAt, stats: appStats(rows), parts: totalParts };
   }
 
   async function listBackups() {
@@ -182,26 +213,44 @@
     return out;
   }
 
-  async function downloadBackup(path) {
+  async function readFileBlob(path) {
     var ref = storageRef();
     var signed = await withTimeout(ref.createSignedUrl(path, 600), 30000, '获取下载地址超时');
     var d = signed && signed.data;
     var url = (d && (d.signedUrl || d.url)) || (signed && (signed.signedUrl || signed.url)) ||
       (Array.isArray(d) && d[0] && (d[0].signedUrl || d[0].url));
-    var text = null;
     if (url) {
-      var res = await withTimeout(fetch(url), 120000, '下载备份超时');
-      if (!res.ok) throw new Error('下载备份失败 HTTP ' + res.status);
-      text = await res.text();
-    } else {
-      var r = await ref.download(path);
-      var blob = (r && r.data) || r;
-      if (!blob || typeof blob.text !== 'function') throw new Error('下载备份失败');
-      text = await blob.text();
+      var res = await withTimeout(fetch(url), 120000, '下载超时');
+      if (!res.ok) throw new Error('下载失败 HTTP ' + res.status);
+      return await res.blob();
     }
+    var r = await ref.download(path);
+    var blob = (r && r.data) || r;
+    if (!blob || typeof blob.arrayBuffer !== 'function') throw new Error('下载失败');
+    return blob;
+  }
+
+  async function downloadBackup(path) {
+    var manifestText = await (await readFileBlob(path)).text();
+    var manifest;
+    try { manifest = JSON.parse(manifestText); } catch (e) { throw new Error('备份文件已损坏（不是合法 JSON）'); }
+    if (!manifest || manifest.schema !== SCHEMA) throw new Error('备份文件格式不正确');
+    // 旧格式：整个备份就是这一个文件
+    if (Array.isArray(manifest.rows)) return manifest;
+    if (!Array.isArray(manifest.parts) || !manifest.parts.length) throw new Error('备份清单缺少分片信息');
+    // 分片格式：逐片下载 → 拼字节 → 整体按 UTF-8 解码（避免在字符中间切断）
+    var chunks = [], total = 0;
+    for (var i = 0; i < manifest.parts.length; i++) {
+      var blob = await readFileBlob(manifest.parts[i]);
+      var buf = new Uint8Array(await blob.arrayBuffer());
+      chunks.push(buf);
+      total += buf.byteLength;
+    }
+    var all = new Uint8Array(total), off = 0;
+    for (var j = 0; j < chunks.length; j++) { all.set(chunks[j], off); off += chunks[j].byteLength; }
     var obj;
-    try { obj = JSON.parse(text); } catch (e) { throw new Error('备份文件已损坏（不是合法 JSON）'); }
-    if (!obj || obj.schema !== SCHEMA || !Array.isArray(obj.rows)) throw new Error('备份文件格式不正确');
+    try { obj = JSON.parse(new TextDecoder('utf-8').decode(all)); } catch (e) { throw new Error('备份内容已损坏（分片不完整）'); }
+    if (!obj || obj.schema !== SCHEMA || !Array.isArray(obj.rows)) throw new Error('备份内容格式不正确');
     return obj;
   }
 
@@ -384,7 +433,7 @@
         return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid #eef2f7;border-radius:8px;margin-bottom:6px;">'
           + '<div style="min-width:0;">'
           +   '<div style="color:#111827;font-weight:500;">' + esc(t) + '</div>'
-          +   '<div style="color:#9ca3af;font-size:12px;">' + fmtSize(it.size) + '</div>'
+          +   '<div style="color:#9ca3af;font-size:12px;">' + (it.size < 4096 ? '分片备份（数据在分片文件中）' : fmtSize(it.size)) + '</div>'
           + '</div>'
           + '<button data-i="' + i + '" class="brRestore" style="flex:none;padding:6px 12px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#b91c1c;font-size:12px;cursor:pointer;">恢复到此刻</button>'
           + '</div>';
@@ -404,9 +453,9 @@
       setProgress('brBakProg', 0, 100, '正在读取云端数据…');
       var r = await createBackup(function (p) {
         if (p.phase === 'read') setProgress('brBakProg', p.count, 600, '已读取 ' + p.count + ' 个数据集…');
-        else if (p.phase === 'upload') setProgress('brBakProg', 1, 2, '正在上传备份文件…');
+        else if (p.phase === 'upload') setProgress('brBakProg', p.part, p.parts, '正在上传第 ' + p.part + ' / ' + p.parts + ' 个分片…');
       });
-      setProgress('brBakProg', 1, 1, '✅ 备份完成：' + r.name.replace(/^.*\//, '') + '（' + r.rowCount + ' 个数据集，' + fmtSize(r.bytes) + '）');
+      setProgress('brBakProg', 1, 1, '✅ 备份完成：' + r.name.replace(/^.*\//, '') + '（' + r.rowCount + ' 个数据集，' + fmtSize(r.bytes) + (r.parts > 1 ? '，' + r.parts + ' 个分片' : '') + '）');
       toast('✅ 备份完成，共 ' + r.rowCount + ' 个数据集');
       loadList();
     } catch (e) {
