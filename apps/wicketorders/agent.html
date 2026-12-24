@@ -168,6 +168,18 @@ tfoot td{background:#f8fafc;font-weight:650;border-top:1px solid var(--border);p
 .tfoot-num{text-align:right;font-variant-numeric:tabular-nums;font-size:11.5px}
 .addrow{margin-top:6px;background:#fff;border:1px dashed #cbd5e1;color:var(--primary);padding:5px 10px;border-radius:5px;cursor:pointer;font-size:10.5px;width:100%}
 .addrow:hover{border-color:var(--primary);background:var(--primary-soft)}
+/* 卡片标题区的新增按钮：紧凑胶囊形，比整行虚线按钮更醒目 */
+.btn-add{padding:5px 13px;border:1px solid #1d4ed8;border-radius:999px;background:linear-gradient(180deg,#3b82f6,#2563eb);color:#fff;font-size:10.5px;font-weight:650;cursor:pointer;white-space:nowrap;box-shadow:0 1px 3px rgba(37,99,235,.28);transition:transform .12s,box-shadow .12s,filter .12s}
+.btn-add:hover{filter:brightness(1.07);box-shadow:0 3px 9px rgba(37,99,235,.34);transform:translateY(-1px)}
+.btn-add:active{transform:translateY(0);box-shadow:0 1px 2px rgba(37,99,235,.28)}
+.btn-add.exp{border-color:#d97706;background:linear-gradient(180deg,#f59e0b,#d97706);box-shadow:0 1px 3px rgba(217,119,6,.28)}
+.btn-add.exp:hover{box-shadow:0 3px 9px rgba(217,119,6,.34)}
+.btn-add.pay{border-color:#059669;background:linear-gradient(180deg,#10b981,#059669);box-shadow:0 1px 3px rgba(5,150,105,.28)}
+.btn-add.pay:hover{box-shadow:0 3px 9px rgba(5,150,105,.34)}
+/* 卡片标题旁的跳转按钮（如「收汇流水」） */
+.head-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn-jump{padding:4px 11px;border:1px solid #93c5fd;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:10.5px;font-weight:650;cursor:pointer;white-space:nowrap}
+.btn-jump:hover{background:#dbeafe;border-color:#60a5fa}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .mini-title{font-size:10.5px;font-weight:650;color:#374151;margin-bottom:5px;display:flex;justify-content:space-between}
 .mini-title span{font-size:9px;color:#9ca3af;font-weight:400}
@@ -207,6 +219,15 @@ table.min{width:100%;min-width:0}
 .pf-detail tr.hl td:first-child{font-weight:700;color:#047857}
 .pf-detail .r{text-align:right;font-variant-numeric:tabular-nums}
 .pf-detail tfoot td{background:#f1f5f9!important;font-weight:700}
+/* 货款流水按日折叠：每日一行的合计、当天明细表 */
+.pf-day-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:10.5px;font-weight:600;color:#334155;margin-bottom:7px}
+.pf-day-head b{color:var(--primary);font-variant-numeric:tabular-nums}
+.pf-day-count{margin-left:6px;padding:0 7px;border-radius:999px;background:#eef2ff;color:#4338ca;font-size:9.5px;font-weight:650}
+.pf-sub{cursor:pointer}
+.pf-sub:hover td{background:#f8fafc}
+.pf-sub.open td{background:#eff6ff}
+.pf-sub-caret{display:inline-block;margin-right:4px;color:#94a3b8;transition:transform .15s}
+.pf-sub.open .pf-sub-caret{transform:rotate(90deg);color:var(--primary)}
 .pf-bar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:7px 11px;margin-bottom:8px;font-size:11px;color:#334155}
 .pf-bar b{color:var(--primary);font-variant-numeric:tabular-nums}
 .pf-tip{margin:0 18px 10px;padding:8px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:7px;font-size:11px;color:#92400e}
@@ -709,7 +730,10 @@ textarea:focus {
       <!-- 收汇记录 -->
       <div class="card">
         <div class="card-head">
-          <h3>收汇记录 <small>Foreign Exchange Receipts · 可多次</small></h3>
+          <div class="head-title">
+            <h3>收汇记录 <small>Foreign Exchange Receipts · 可多次</small></h3>
+            <button class="btn-jump" id="btnGoReceiptFlow" title="收汇统一在「记录中心 → ② 收汇流水」登记，本表按订单号只读返填">💳 收汇流水</button>
+          </div>
           <div class="head-tools">
             <div class="inline-rate">收汇币种 <select data-info="currency"><option value="USD">USD</option><option value="EUR" selected>EUR</option><option value="CNY">CNY</option></select></div>
             <div class="inline-rate">业务员 <input class="txt" type="text" data-info="sales" title="业务员"></div>
@@ -744,7 +768,6 @@ textarea:focus {
               <td class="tfoot-num" id="sumNet" style="color:var(--primary)">0.00</td><td></td>
             </tr></tfoot>
           </table></div>
-          <button class="addrow" data-add="receipts">＋ 添加一笔收汇</button>
         </div>
       </div>
 
@@ -754,6 +777,7 @@ textarea:focus {
           <h3>支出费用 <small>Expenses · 独立列支</small></h3>
           <div class="head-tools">
             <span class="hinttxt">从净收汇中扣减</span>
+            <button class="btn-add exp" data-add="expenses" title="新增一笔支出费用">＋ 添加一笔支出费用</button>
             <button class="btn" id="btnManageExpTypes" style="padding:4px 9px;font-size:10.5px">⚙ 管理类型</button>
           </div>
         </div>
@@ -769,7 +793,6 @@ textarea:focus {
             <tbody id="bodyExp"></tbody>
             <tfoot><tr><td colspan="2">支出费用合计 Total</td><td class="tfoot-num" id="sumExp" style="color:var(--accent)">0.00</td><td colspan="2"></td></tr></tfoot>
           </table></div>
-          <button class="addrow" data-add="expenses">＋ 添加一项支出费用</button>
         </div>
       </div>
 
@@ -779,6 +802,7 @@ textarea:focus {
           <h3>开票明细 <small>Invoice Items · 可多项</small></h3>
           <div class="head-tools">
             <span class="hinttxt">小计 = 数量 × 单价，开票总额为各项小计之和</span>
+            <button class="btn-add" data-add="invoices" title="新增一项开票品名；数量按所选订单号自动带出，可手工修改">＋ 添加一项开票品名</button>
             <button class="btn" id="btnManageInvUnits" style="padding:4px 9px;font-size:10.5px">⚙ 单位管理</button>
           </div>
         </div>
@@ -827,7 +851,6 @@ textarea:focus {
             <tbody id="bodyInv"></tbody>
             <tfoot><tr><td colspan="4">开票总计 Total</td><td></td><td></td><td class="tfoot-num" id="sumInv" style="color:var(--primary)">0.00</td><td colspan="2"></td></tr></tfoot>
           </table></div>
-          <button class="addrow" data-add="invoices">＋ 添加一项开票品名</button>
         </div>
       </div>
 
@@ -858,7 +881,10 @@ textarea:focus {
       <div class="card">
         <div class="card-head">
           <h3>货款收付记录 <small>Advance · Progress · Balance</small></h3>
-          <span class="hinttxt">预付款 / 进度款 / 尾款统一在「记录中心 → ⑤ 货款流水」登记，此处只读返填</span>
+          <div class="head-tools">
+            <span class="hinttxt">预付款 / 进度款 / 尾款统一在「记录中心 → ⑤ 货款流水」登记，此处只读返填</span>
+            <button class="btn-add pay" id="btnAddPay" title="登记预付款 / 进度款 / 尾款">＋ 登记货款</button>
+          </div>
         </div>
         <div class="card-body">
           <div class="owe-box">
@@ -886,7 +912,6 @@ textarea:focus {
               <td class="tfoot-num" id="sumPay">0.00</td><td></td>
             </tr></tfoot>
           </table></div>
-          <button class="addrow" id="btnAddPay">＋ 登记货款（预付款 / 进度款 / 尾款）</button>
           <div class="note">💡 付款按业务顺序登记：<b>预付款 →（可多次）进度款 → 开票后一次性尾款</b>。欠款 = 开票总额 −（预付款＋进度款＋尾款）。本表与「收汇记录」同机制，由「记录中心 → ⑤ 货款流水」按订单号只读返填，如需修改请到流水中编辑。</div>
         </div>
       </div>
@@ -930,7 +955,7 @@ textarea:focus {
     <button class="cv-tab" data-tab="notes">⑥ 记事本</button>
   </div>
   <div class="cv-body">
-    <div class="pf-tip" id="cvFlowTip" style="display:none">💡 货款在此登记（唯一入口）：付款发生在出运之前，所以<b>预付款</b>可先于运编号档案登记，后续可再登记多笔<b>进度款</b>；<b>尾款</b>在开票之后登记，且每个订单号最多一笔。登记后按订单号<b>只读返填</b>到对应运编号档案的「货款收付记录」（与收汇记录同机制），并参与欠款计算。点击任意一行可展开明细。</div>
+    <div class="pf-tip" id="cvFlowTip" style="display:none">💡 货款在此登记（唯一入口）：付款发生在出运之前，所以<b>预付款</b>可先于运编号档案登记，后续可再登记多笔<b>进度款</b>；<b>尾款</b>在开票之后登记，且每个订单号最多一笔。下表<b>按付款日期折叠</b>：每天一行，直接显示当天<b>预付款 / 进度款 / 尾款 / 全款与当日合计</b>；点某一天展开当天各笔明细，再点某一笔可看该单的票款差额。登记后按订单号<b>只读返填</b>到运编号档案的「货款收付记录」。</div>
     <div class="cv-stats" id="cvStats"></div>
     <div class="cv-toolbar">
       <input id="cvSearch" class="cv-search" placeholder="🔍 搜索">
@@ -2638,7 +2663,7 @@ function renderRows(){
       <td><select data-t="invoices" data-i="${i}" data-k="orderNo" title="选项实时来自收汇记录中的订单号">${invOrderOptsHTML(x.orderNo||'')}</select></td>
       <td><input data-t="invoices" data-i="${i}" data-k="name" value="${esc(x.name)}" placeholder="品名"></td>
       <td><select data-t="invoices" data-i="${i}" data-k="unit">${[...new Set([...(x.unit?[x.unit]:[firstInvUnit()]),...invUnits()])].map(u=>`<option ${u===(x.unit||firstInvUnit())?'selected':''}>${esc(u)}</option>`).join('')}</select></td>
-      <td class="r"><input class="num" type="number" step="any" data-t="invoices" data-i="${i}" data-k="qty" value="${esc(x.qty)}"></td>
+      <td class="r"><input class="num" type="number" step="any" data-t="invoices" data-i="${i}" data-k="qty" value="${esc(x.qty)}" title="按所选订单号自动带出订单数量，可手工修改"></td>
       <td class="r"><input class="num" type="number" step="any" data-t="invoices" data-i="${i}" data-k="price" value="${esc(x.price)}"></td>
       <td class="calc-cell" id="ivSub${i}">0.00</td>
       <td><input data-t="invoices" data-i="${i}" data-k="note" value="${esc(x.note)}"></td>
@@ -3274,8 +3299,11 @@ document.addEventListener('click',e=>{
     const k=add.dataset.add,r=active();
     if(!r){toast('请先从「组包出运」生成运编号档案');return}
     const item=k==='receipts'?newReceipt():k==='expenses'?newExpense():newInvoice();
-    /* 新增开票明细时，若该票只有一个订单号则自动带入 */
-    if(k==='invoices'){const nos=receiptOrderNos();if(nos.length===1)item.orderNo=nos[0]}
+    /* 新增开票明细：订单号自动带入（仅一个订单号时），数量按该订单号自动带出，仍可手工修改 */
+    if(k==='invoices'){
+      const nos=receiptOrderNos();if(nos.length===1)item.orderNo=nos[0];
+      const q=orderQtyFor(item.orderNo);if(q)item.qty=q;
+    }
     r[k].push(item);renderRows();calc();scheduleSave();return
   }
   const ds=e.target.closest('[data-del-src]');
@@ -3463,7 +3491,7 @@ const CV_DEFAULT_SORT={
   payflow:{k:'date',dir:-1}
 };
 const CV_DATE_COLS=new Set(['orderDate','deliveryDate','date','shipDate','exportDate']);
-const cv={tab:'orders',page:1,size:20,search:'',status:'',payee:'',sort:'orderDate',dir:-1,selected:new Set(),expanded:new Set(),
+const cv={tab:'orders',page:1,size:20,search:'',status:'',payee:'',sort:'orderDate',dir:-1,selected:new Set(),expanded:new Set(),payExpanded:new Set(),
   archivePages:{other:1,paidUninv:1,paidInv:1}};
 function resetArchivePages(){cv.archivePages={other:1,paidUninv:1,paidInv:1}}
 /* 运编号档案分组（从上到下：③其他 → ②已付清未开票 → ①已付清已开票） */
@@ -4136,17 +4164,59 @@ function startYunEdit(el){
   inp.focus();inp.select();
 }
 /* ⑤ 货款流水：货款唯一登记入口（预付款 / 进度款可多笔，尾款开票后每单最多一笔），
-   逐笔一行、可展开订单号明细；登记后按订单号只读返填到运编号档案 */
+   按付款日期折叠——默认每天一行合计，展开后看当天逐笔；登记后按订单号只读返填到运编号档案 */
+/* 货款流水筛选：按笔过滤，再按付款日期分组，保证每日合计与筛选结果一致 */
+function cvPayflowFilteredItems(){
+  let list=payflowRows();
+  const q=cv.search.trim().toLowerCase();
+  if(q)list=list.filter(x=>[x.date,x.yunNo,x.customer,x.orderNo,x.payee,x.kindName,x.note].join(' ').toLowerCase().includes(q));
+  if(cv.status)list=list.filter(x=>x.kindName===cv.status);
+  if(cv.payee)list=list.filter(x=>String(x.payee||'').indexOf(cv.payee)>=0);
+  return list;
+}
+function payKindSums(items){
+  const s={pre:0,prog:0,bal:0,quan:0,total:0};
+  (items||[]).forEach(x=>{
+    s.total+=x.amount;
+    if(x.kind==='尾款')s.bal+=x.amount;
+    else if(x.kind==='进度款')s.prog+=x.amount;
+    else if(x.kind==='全款')s.quan+=x.amount;
+    else s.pre+=x.amount;
+  });
+  return s;
+}
+/* 展开某一天：当天各笔货款 + 每笔可再展开订单号级别的票款差额 */
+function payDayDetailHTML(day,items){
+  const s=payKindSums(items);
+  const rows=items.map((x,i)=>{
+    const open=cv.payExpanded.has(x.id);
+    let out='<tr class="pf-sub'+(open?' open':'')+'" data-pfpay="'+esc(x.id)+'">'+
+      '<td><span class="pf-sub-caret">▸</span>'+(i+1)+'</td>'+
+      '<td>'+esc(x.yunNo||'—')+'</td>'+
+      '<td>'+esc(x.customer||'—')+'</td>'+
+      '<td>'+cvBadge(x.kindName,x.kind==='尾款'?'done':(x.kind==='进度款'?'wait':''))+'</td>'+
+      '<td><b>'+esc(x.orderNo||'—')+'</b></td>'+
+      '<td>'+esc(x.payee)+'</td>'+
+      '<td class="r">'+fmt(x.amount)+'</td>'+
+      '<td>'+cvNote(x.note)+'</td>'+
+      '<td>'+cvOps('payments',x.id)+'</td>'+
+    '</tr>';
+    if(open)out+='<tr class="pf-detail-row"><td colspan="9">'+payDetailHTML(x.pay)+'</td></tr>';
+    return out;
+  }).join('');
+  return '<div class="pf-day-head">📅 '+esc(day?fmtDate(day):'未填日期')+' · 共 <b>'+items.length+'</b> 笔 · 当日合计 <b>'+fmt(s.total)+'</b>'+
+      (s.pre>0.005?'　预付款 '+fmt(s.pre):'')+(s.prog>0.005?'　进度款 '+fmt(s.prog):'')+
+      (s.bal>0.005?'　尾款 '+fmt(s.bal):'')+(s.quan>0.005?'　全款 '+fmt(s.quan):'')+'</div>'+
+    '<table class="pf-detail"><thead><tr><th>#</th><th>运编号</th><th>客户</th><th>类型</th><th>订单号</th><th>收款抬头</th><th class="r">付款金额</th><th>备注</th><th>操作</th></tr></thead>'+
+    '<tbody>'+rows+'</tbody>'+
+    '<tfoot><tr><td colspan="6">当日合计</td><td class="r">'+fmt(s.total)+'</td><td colspan="2"></td></tr></tfoot></table>';
+}
 function cvPayflowData(){
-  const list=payflowRows();
-  let total=0,pre=0,prog=0,bal=0,quan=0,unk=0;
+  const all=payflowRows();
+  const sAll=payKindSums(all);
+  let unk=0;
   const yuns=new Set();
-  list.forEach(x=>{
-    total+=x.amount;
-    if(x.kind==='尾款')bal+=x.amount;
-    else if(x.kind==='进度款')prog+=x.amount;
-    else if(x.kind==='全款')quan+=x.amount;
-    else pre+=x.amount;
+  all.forEach(x=>{
     if(x.payee==='待指定')unk+=x.amount;
     if(x.yunNo)yuns.add(x.yunNo);
   });
@@ -4157,34 +4227,46 @@ function cvPayflowData(){
     if(agg.bal>0.005||(agg.inv>0.005&&agg.paid>=agg.inv-0.005))clearCnt++;
     else if(orderInvState(no)==='done')waitCnt++;
   });
-  const rows=list.map(x=>({
-    raw:{date:x.date,yunNo:x.yunNo,customer:x.customer,kindName:x.kindName,orderNo:x.orderNo,
-      payee:x.payee,amount:x.amount,note:x.note},
-    key:x.key,
-    cells:[
-      '<span class="pf-caret">▸</span>'+fmtDate(x.date),
-      esc(x.yunNo||'—'),esc(x.customer||'—'),
-      cvBadge(x.kindName,x.kind==='尾款'?'done':(x.kind==='进度款'?'wait':'')),
-      '<b>'+esc(x.orderNo||'—')+'</b>',esc(x.payee),fmt(x.amount),cvNote(x.note),
-      cvOps('payments',x.id)
-    ],
-    detailHTML:payDetailHTML(x.pay),
-    vals:{date:x.date,yunNo:x.yunNo,customer:x.customer,orderNo:x.orderNo,payee:x.payee,
-      amount:x.amount,status:x.kindName,
-      search:[x.date,x.yunNo,x.customer,x.orderNo,x.payee,x.kindName,x.note].join(' ')}
-  }));
+  // 按付款日期分组：默认每天只显示一行合计（预付款 / 进度款 / 尾款 / 全款 + 当日合计）
+  const groups=new Map();
+  cvPayflowFilteredItems().forEach(x=>{
+    const d=String(x.date||'');
+    let g=groups.get(d);if(!g){g={date:d,items:[]};groups.set(d,g)}
+    g.items.push(x);
+  });
+  const rows=[...groups.values()].map(g=>{
+    const s=payKindSums(g.items);
+    return {
+      key:'payday__'+(g.date||'none'),
+      group:g,
+      raw:{date:g.date},
+      cells:[
+        '<span class="pf-caret">▸</span>'+esc(g.date?fmtDate(g.date):'—')+'<span class="pf-day-count">'+g.items.length+' 笔</span>',
+        g.items.length,
+        s.pre>0.005?fmt(s.pre):'—',
+        s.prog>0.005?fmt(s.prog):'—',
+        s.bal>0.005?fmt(s.bal):'—',
+        s.quan>0.005?fmt(s.quan):'—',
+        '<b style="color:var(--primary)">'+fmt(s.total)+'</b>'
+      ],
+      detailHTML:payDayDetailHTML(g.date,g.items),
+      vals:{date:g.date,amount:s.total,status:g.items.map(x=>x.kindName),
+        payee:g.items.map(x=>x.payee).join(' '),
+        search:g.items.map(x=>[x.date,x.yunNo,x.customer,x.orderNo,x.payee,x.kindName,x.note].join(' ')).join(' ')}
+    };
+  });
   return {
     lead:'num',
-    head:[{t:'付款日期',k:'date'},{t:'运编号',k:'yunNo'},{t:'客户',k:'customer'},{t:'类型'},
-      {t:'订单号',k:'orderNo'},{t:'收款抬头',k:'payee'},{t:'付款金额',k:'amount',r:1},{t:'备注'},{t:'操作',w:100}],
+    head:[{t:'付款日期',k:'date'},{t:'笔数',r:1},{t:'预付款',r:1},{t:'进度款',r:1},
+      {t:'尾款',r:1},{t:'全款',r:1},{t:'当日合计',k:'amount',r:1}],
     rows:rows,
-    stats:[{l:'货款流水笔数',v:list.length},{l:'付款总额',v:fmt(total)},
-      {l:'预付款合计',v:fmt(pre)},{l:'进度款合计',v:fmt(prog),color:'#b45309'},
-      {l:'尾款合计',v:fmt(bal),color:'#059669'},{l:'全款合计',v:fmt(quan),color:'#2563eb'},{l:'涉及运编号',v:yuns.size},
+    stats:[{l:'货款流水笔数',v:all.length},{l:'付款总额',v:fmt(sAll.total)},
+      {l:'预付款合计',v:fmt(sAll.pre)},{l:'进度款合计',v:fmt(sAll.prog),color:'#b45309'},
+      {l:'尾款合计',v:fmt(sAll.bal),color:'#059669'},{l:'全款合计',v:fmt(sAll.quan),color:'#2563eb'},{l:'涉及运编号',v:yuns.size},
       {l:'已付清订单',v:clearCnt,color:'var(--green)'},
       {l:'待付尾款订单',v:waitCnt,color:waitCnt?'var(--accent)':''},
       {l:'抬头待指定',v:fmt(unk),color:unk>0?'var(--accent)':''}],
-    foot:['合计','','','','','',fmt(total),'','']
+    foot:['合计',all.length,fmt(sAll.pre),fmt(sAll.prog),fmt(sAll.bal),fmt(sAll.quan),fmt(sAll.total)]
   };
 }
 function cvData(){
@@ -4196,10 +4278,13 @@ function cvData(){
 }
 function cvFilteredRows(){
   let rows=cvData().rows.slice();
-  const q=cv.search.trim().toLowerCase();
-  if(q)rows=rows.filter(r=>String(r.vals.search||'').toLowerCase().includes(q));
-  if(cv.status)rows=rows.filter(r=>cvStatusMatch(r));
-  if(cv.payee)rows=rows.filter(r=>String(r.vals.payee||'').indexOf(cv.payee)>=0);
+  // 货款流水已在分组前按笔过滤（每日合计需与筛选结果一致），此处不再二次过滤
+  if(cv.tab!=='payflow'){
+    const q=cv.search.trim().toLowerCase();
+    if(q)rows=rows.filter(r=>String(r.vals.search||'').toLowerCase().includes(q));
+    if(cv.status)rows=rows.filter(r=>cvStatusMatch(r));
+    if(cv.payee)rows=rows.filter(r=>String(r.vals.payee||'').indexOf(cv.payee)>=0);
+  }
   if(cv.sort)rows.sort((a,b)=>{
     const va=a.vals[cv.sort],vb=b.vals[cv.sort];
     // 日期列：归一化为时间戳比较（与「订单管理」一致），空值固定排到最后，不受排序方向影响
@@ -4214,13 +4299,22 @@ function cvFilteredRows(){
   });
   return rows;
 }
+/* 切换记录中心标签页：重置分页 / 筛选 / 排序，并重新渲染 */
+function applyTabState(tab){
+  cv.tab=tab;cv.page=1;cv.status='';cv.payee='';cv.search='';cv.expanded.clear();cv.payExpanded.clear();resetArchivePages();
+  const _def=CV_DEFAULT_SORT[tab];cv.sort=_def?_def.k:'';cv.dir=_def?_def.dir:-1;
+  const se=$('#cvSearch');if(se)se.value='';
+}
 function switchTab(tab){
   if(!['orders','receipts','group','archive','payflow','notes'].includes(tab))return;
   autoSyncBusinessData(); // 打开任意 tab 前先同步云端业务数据，避免人工忘记点「同步业务数据」导致口径错误
-  cv.tab=tab;cv.page=1;cv.status='';cv.payee='';cv.search='';cv.expanded.clear();resetArchivePages();
-  const _def=CV_DEFAULT_SORT[tab];cv.sort=_def?_def.k:'';cv.dir=_def?_def.dir:-1;
-  const se=$('#cvSearch');if(se)se.value='';
+  applyTabState(tab);
   renderCenter();
+}
+/* 从编辑页直接跳到记录中心的指定标签页（如「收汇记录 → 收汇流水」） */
+function openCenterTab(tab){
+  if(['orders','receipts','group','archive','payflow','notes'].includes(tab))applyTabState(tab);
+  openCenter();
 }
 /* 自动同步：打开记录中心 / 切换任意 tab 时先按云端业务数据同步一遍（等同点击「同步业务数据」，
    只是不弹确认框）；父页面业务数据尚未就绪时跳过，避免把已同步的数据误清掉。 */
@@ -4572,7 +4666,8 @@ function renderCenter(){
   $('#cvFoot').innerHTML=(d.foot&&d.foot.length)
     ?(d.lead?'<td></td>':'')+d.foot.map((c,j)=>'<td class="'+(d.head[j]&&d.head[j].r?'tfoot-num':'')+((hasOp&&j===d.foot.length-1)?' sticky-op':'')+'">'+c+'</td>').join('')
     :'';
-  $('#cvCount').innerHTML='显示 '+(total?start+1:0)+'–'+Math.min(start+cv.size,total)+' 条 / 共 <b>'+total+'</b> 条 · 第 '+cv.page+'/'+pages+' 页';
+  const _unit=cv.tab==='payflow'?' 天':' 条';
+  $('#cvCount').innerHTML='显示 '+(total?start+1:0)+'–'+Math.min(start+cv.size,total)+_unit+' / 共 <b>'+total+'</b>'+_unit+' · 第 '+cv.page+'/'+pages+' 页';
   let ph='<button data-cvpage="prev"'+(cv.page===1?' disabled':'')+'>‹ 上一页</button>';
   let s=Math.max(1,cv.page-3),e=Math.min(pages,s+6);s=Math.max(1,e-6);
   for(let i=s;i<=e;i++)ph+='<button data-cvpage="'+i+'" class="'+(i===cv.page?'cur':'')+'">'+i+'</button>';
@@ -4588,6 +4683,7 @@ function syncTopbarTools(){
 }
 function openCenter(){autoSyncBusinessData();renderCenter();$('#invoiceStatsView').style.display='none';const _rv=$('#receivableView');if(_rv)_rv.style.display='none';$('#centerView').style.display='flex';syncTopbarTools()}
 $('#btnOpenCenter').onclick=openCenter;
+$('#btnGoReceiptFlow').onclick=()=>openCenterTab('receipts');
 $('#btnAddPay').onclick=()=>openLedgerForm('payments',null,true);
 $('#btnCloseCenter').onclick=()=>{$('#centerView').style.display='none';renderAll();syncTopbarTools()};
 $('#cvTabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab)});
@@ -4773,6 +4869,13 @@ function unlinkOrder(id){
   renderCenter();renderAll();scheduleSave();toast('已退回并删除档案');
 }
 document.addEventListener('click',e=>{
+  // 货款流水：展开某一天后，点击其中一笔可再看该单的票款差额明细
+  const pfp=e.target.closest('[data-pfpay]');
+  if(pfp&&!e.target.closest('button')){
+    const id=pfp.dataset.pfpay;
+    if(cv.payExpanded.has(id))cv.payExpanded.delete(id);else cv.payExpanded.add(id);
+    renderCenter();return;
+  }
   // 货款流水：点击行展开 / 收起该运编号下各订单号金额明细
   const pf=e.target.closest('[data-pfkey]');
   if(pf&&!e.target.closest('button')){
@@ -4914,7 +5017,11 @@ function cvListExportData(tab){
     sums=['订单金额','已收汇','欠款'];
   }else if(tab==='payflow'){
     head=CV_EXPORT_HEAD.payflow.slice();
-    rows=list.map(row=>{const x=row.raw;return [cvExportDate(x.date),x.yunNo||'',x.customer||'',x.kindName||'',x.orderNo||'',x.payee||'',cvExportNumber(x.amount),x.note||'']});
+    // 流水页按日折叠成一行，导出时展开为逐笔明细
+    rows=list.flatMap(row=>{
+      const items=row.group?row.group.items:(row.raw&&row.raw.kindName?[row.raw]:[]);
+      return items.map(x=>[cvExportDate(x.date),x.yunNo||'',x.customer||'',x.kindName||'',x.orderNo||'',x.payee||'',cvExportNumber(x.amount),x.note||'']);
+    });
     sums=['付款金额'];
   }else throw new Error('当前标签页不支持导出');
   return {name:CV_TAB_NAMES[tab],head,rows,total:cvExportTotal(head,rows,sums),count:rows.length};
@@ -5437,12 +5544,11 @@ $('#rcvExport').onclick=exportReceivableCsv;
 
 /* 暴露给父页面调用 */
 window.AgentApp={ reload:reloadFromStorage, refresh:function(){ renderAll(); const cv=$('#centerView'); if(cv&&cv.style.display==='flex') renderCenter(); const isv=$('#invoiceStatsView'); if(isv&&isv.style.display==='flex') renderInvoiceStats(); const rcv=$('#receivableView'); if(rcv&&rcv.style.display==='flex') renderReceivable(); }, getState:function(){ return state; },
-  showCenter:function(tab){ if(tab&&['orders','receipts','group','archive','payflow','notes'].indexOf(tab)>=0){ cv.tab=tab; cv.page=1; } openCenter(); } };
+  showCenter:function(tab){ openCenterTab(tab); } };
 
 renderAll();
-// 打开 / 刷新后默认进入「记录中心 → 订单台账」（操作员主视图）
-cv.tab='orders';
-openCenter();
+// 打开 / 刷新后默认进入「记录中心 → ④ 运编号档案」（操作员主视图）
+openCenterTab('archive');
 </script>
 </body>
 </html>

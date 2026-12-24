@@ -29,7 +29,7 @@
     <div class="t">外贸开票核算<small id="syncState">正在连接云端…</small></div>
     <button id="btnLogout">退出登录</button>
   </div>
-  <iframe id="agentFrame" src="agent.html?v=20261223c" title="开票核算"></iframe>
+  <iframe id="agentFrame" src="agent.html?v=20261224b" title="开票核算"></iframe>
 <script>
 'use strict';
 (function(){
@@ -177,7 +177,7 @@
     if(e&&(e.key==='orderRecords'||e.key==='invoice_calc_v4'))scheduleSync();
   });
 
-  // iframe 加载完成后：默认打开「记录中心 → 订单台账」（操作员的主入口），再跑一次台账同步
+  // iframe 加载完成后：默认打开「记录中心 → 运编号档案」（操作员的主入口），再跑一次台账同步
   var _centerShown=false;
   function tryShowCenter(){
     if(_centerShown)return;
@@ -185,7 +185,7 @@
       var af=document.getElementById('agentFrame');
       if(af&&af.contentWindow&&af.contentWindow.AgentApp&&typeof af.contentWindow.AgentApp.showCenter==='function'){
         _centerShown=true;
-        af.contentWindow.AgentApp.showCenter('orders');
+        af.contentWindow.AgentApp.showCenter('archive');
         return;
       }
     }catch(e){/* iframe 未就绪 */}
