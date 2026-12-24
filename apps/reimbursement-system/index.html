@@ -784,14 +784,22 @@ async function cbRemove(path){
 /* 云端 PDF 归档路径：按 公司（龙力/普利美）× 进项/销项 自动分目录 */
 function cloudPdfKey(companyShort,direction,invoiceNo){
   const safe=s=>String(s==null?'':s).replace(/[\\/:*?"<>|]/g,'_').trim()||'_';
-  if(!companyShort||!direction)return `PDF/未分类/待分类/${safe(invoiceNo)}.pdf`;
+  // 号码缺失时用唯一后缀，避免多张未识别号码的发票都写到同一个 _.pdf 上互相覆盖
+  const no=String(invoiceNo||'').trim()||('未识别_'+Date.now()+'_'+Math.random().toString(36).slice(2,6));
+  if(!companyShort||!direction)return `PDF/未分类/待分类/${safe(no)}.pdf`;
   const folder=direction==='销项'?'销项发票':'进项发票';
-  return `PDF/${safe(companyShort)}/${folder}/${safe(invoiceNo)}.pdf`;
+  return `PDF/${safe(companyShort)}/${folder}/${safe(no)}.pdf`;
 }
-async function registerCloudPath(id,path){
-  const invoices=await ReimStore.getInvoices();
-  const inv=invoices.find(x=>x.id===id);
-  if(inv){inv.cloud_path=path;await ReimStore.saveInvoices(invoices);}
+/* 回写云路径用串行队列：批量录入多张发票时多个上传会并发，
+   原来"读整表→改一条→写回整表"会互相覆盖，导致只有最后一张保留 cloud_path。 */
+let _regPathQueue=Promise.resolve();
+function registerCloudPath(id,path){
+  _regPathQueue=_regPathQueue.then(async()=>{
+    const invoices=await ReimStore.getInvoices();
+    const inv=invoices.find(x=>x.id===id);
+    if(inv){inv.cloud_path=path;await ReimStore.saveInvoices(invoices);}
+  }).catch(()=>{});
+  return _regPathQueue;
 }
 /* 历史记录 cloud_path 丢失（如上传后回写被并发同步覆盖）时，
  * 按发票号到归档目录探测原件，命中即回写，避免导出 PDF/查看原件时漏票。 */
@@ -1234,7 +1242,8 @@ async function uploadFiles(files){
       });
       if(inv){
         box.innerHTML=`✅ <b>${f.name}</b> → 发票号 <b class="mono">${inv.invoice_no}</b> 已入库，状态：<b>${inv.status}</b>，归类：<b>${inv.subject_name||'-'}</b>`;
-        archivePdfToCloud(f,inv,box);
+        // 逐个 await：批量录入时并发上传/回写会互相覆盖，导致只有一张保留云端原件
+        await archivePdfToCloud(f,inv,box);
       }else{
         box.innerHTML=`❌ <b>${f.name}</b>：发票号可能已存在`;
       }
