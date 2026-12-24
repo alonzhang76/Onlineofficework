@@ -5403,6 +5403,36 @@
         });
     </script>
 
+    <script>
+    /* 本地数据在 IndexedDB 里是异步读取的：首屏可能早于数据就绪。
+       数据到达后重绘当前视图（幂等），避免表格一直停留在空白状态。 */
+    (function () {
+        var last = 0;
+        function redraw() {
+            var ae = document.activeElement;
+            if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return;
+            last = Date.now();
+            var active = document.querySelector('.content-section.active');
+            var sectionId = active ? active.id : 'orders';
+            try { renderCalendar(); } catch (e) {}
+            try { renderMemos(); } catch (e) {}
+            try {
+                if (sectionId === 'dashboard') renderDashboard();
+                else if (sectionId === 'production') renderProduction();
+                else if (sectionId === 'finance') renderFinance();
+                else if (sectionId === 'summary') renderSummary();
+                else renderOrders();
+            } catch (e2) {}
+        }
+        window.addEventListener('cloud-data-updated', function (e) {
+            var keys = (e && e.detail && e.detail.keys) || [];
+            if (!keys.length) return;
+            if (Date.now() - last < 600) return; // 多个事件（水合/DOMContentLoaded/load）合并成一次
+            redraw();
+        });
+    })();
+    </script>
+
     <!-- 云存储文件中心（共享模块，三应用通用）：全局搜索 + 跨应用同步 -->
     <script>
     window.CFB_CONFIG = { app: 'orderschedule', root: '炉架业务' };

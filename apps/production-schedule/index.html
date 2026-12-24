@@ -1604,6 +1604,11 @@ window.CLOUDBASE_APP_KEYS=['pds_draft_v2','pds_records_v2'];
 
   /* ================= init ================= */
   (function init(){
+    reloadFromLocal(false);
+  })();
+
+  // 用本地（IndexedDB 水合后的）草稿重建视图；keepTab=true 时保留当前标签页
+  function reloadFromLocal(keepTab){
     var draft=null;
     var raw=lsGet(DRAFT_KEY);
     if (raw){ try{ draft=JSON.parse(raw); }catch(e){ draft=null; } }
@@ -1616,8 +1621,29 @@ window.CLOUDBASE_APP_KEYS=['pds_draft_v2','pds_records_v2'];
     pushToForm();
     buildDoc();
     updateRecCount();
-    setTab(location.hash==="#records" ? "recs" : "edit");
-  })();
+    if (keepTab) { renderRecords(); }
+    else { setTab(location.hash==="#records" ? "recs" : "edit"); }
+  }
+  window.__pdsReloadFromLocal = function(){ reloadFromLocal(true); };
+})();
+</script>
+<script>
+/* 本地数据在 IndexedDB 里是异步读取的：页面首次初始化可能早于数据就绪，
+   数据到达后（且用户还没开始编辑）用本地草稿重建一次视图，避免一直显示空表单/空列表。 */
+(function () {
+  var done = false;
+  var t0 = Date.now();
+  window.addEventListener('cloud-data-updated', function (e) {
+    if (done) return;
+    var d = e && e.detail;
+    if (!d || d.initial !== true || !d.keys || !d.keys.length) return;
+    var ae = document.activeElement;
+    var editing = !!(ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable));
+    // 3 秒内即使焦点在输入框也重建（此时用户几乎不可能已经输入内容）
+    if (editing && (Date.now() - t0) > 3000) return;
+    done = true;
+    try { if (window.__pdsReloadFromLocal) window.__pdsReloadFromLocal(); } catch (err) {}
+  });
 })();
 </script>
 </body>
