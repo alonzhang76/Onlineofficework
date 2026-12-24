@@ -22,7 +22,7 @@
   'use strict';
 
   // ===== 版本守卫：防止旧版 cloudbase-sync.js 在新版之后重新初始化 =====
-  var SYNC_VERSION = '20261225a'; // 20261225a：本地持久化改用 IndexedDB，解除 localStorage 5MB 配额
+  var SYNC_VERSION = '20261225b'; // 20261225b：水合事件带键名（页面按 keys 重绘）+ 本地为空时允许云端回灌
   if (window.__CLOUDBASE_SYNC_VERSION__) {
     console.warn('[CloudbaseSync] 检测到已加载版本 ' + window.__CLOUDBASE_SYNC_VERSION__ +
       '，当前版本 ' + SYNC_VERSION + ' 跳过初始化');
@@ -430,10 +430,13 @@
   // 本地为空（或只剩墓碑）时，不应以"本地版本更新"阻止云端数据下载
   function isLocalEffectivelyEmpty(origKey) {
     try {
-      var raw = localRawValue(origKey);
-      if (raw === null || raw === undefined || raw === '') return true;
-      var val;
-      try { val = JSON.parse(raw); } catch (e) { return false; }
+      // 优先用内存值判断（避免对大体积数据反复 JSON.stringify）
+      var val = cache[origKey];
+      if (val === undefined) {
+        var raw = nativeGet(toLocalKey(origKey));
+        if (raw === null || raw === undefined || raw === '') return true;
+        try { val = JSON.parse(raw); } catch (e) { return false; }
+      }
       if (isEmptyValue(val)) return true;
       if (origKey === 'container_loading_records_v1' && Array.isArray(val)) {
         return val.length === 0 || val.every(function (r) { return r && r._deleted; });
@@ -442,12 +445,10 @@
     } catch (e) { return false; }
   }
   function effectiveLocalVersion(origKey) {
-    // 仅对装柜档案启用"本地为空/只剩墓碑视为版本 0"，
-    // 避免影响其它应用的正常版本比较逻辑。
-    if (origKey === 'container_loading_records_v1') {
-      return isLocalEffectivelyEmpty(origKey) ? 0 : (localVersions[origKey] || 0);
-    }
-    return localVersions[origKey] || 0;
+    // 本地实际为空（或只剩墓碑）时视为版本 0：此时"本地版本号更新"没有内容支撑，
+    // 说明本机这份数据已经不在了（如换浏览器、清缓存、本地持久化异常），
+    // 必须允许云端数据回灌，否则表格会一直是空白且永远等不到数据。
+    return isLocalEffectivelyEmpty(origKey) ? 0 : (localVersions[origKey] || 0);
   }
 
   function prefixKey(key) { return APP_ID + '__' + key; }
@@ -756,6 +757,12 @@
   // 因此在 DOMContentLoaded / load 时点再补发一次（重绘是幂等的）。
   function notifyLocalHydrated() {
     var detail = { initial: true, source: 'idb-hydrate' };
+    // 必须带上键名：页面的事件处理器（如 wicketorders/app.js）是按 detail.keys
+    // 决定重绘哪张表的，没有 keys 就什么都不做，表现为"本地数据已恢复但表格仍空白"。
+    try {
+      var keys = Object.keys(cache).filter(function (k) { return isAppKey(k) && !shouldSkip(k); });
+      if (keys.length > 0) detail.keys = keys;
+    } catch (e) {}
     function fire() {
       try { window.dispatchEvent(new CustomEvent('cloud-data-updated', { detail: detail })); } catch (e) {}
     }
@@ -769,12 +776,16 @@
   }
 
   // 本机缓存占用（字符数）与明细，供页面工具条展示
+  // 优先用已落盘的原始字符串长度，避免每次统计都对几 MB 的数据做 JSON.stringify
   function getLocalCacheSize() {
     var total = 0, per = [];
     Object.keys(cache).forEach(function (k) {
       if (shouldSkip(k)) return;
-      var raw = rawString(cache[k]);
-      var n = (k ? k.length : 0) + (raw ? raw.length : 0);
+      var len = 0;
+      var shadow = _persistShadow[k];
+      if (typeof shadow === 'string') len = shadow.length;
+      else len = rawString(cache[k]).length;
+      var n = (k ? k.length : 0) + len;
       total += n;
       per.push([k, n]);
     });
