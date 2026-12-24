@@ -221,6 +221,8 @@
     for (var i = 0; i < total; i++) {
       var r = obj.rows[i];
       if (!r || !r.store_key) { fail++; continue; }
+      // 系统恢复标记：不能照搬备份里的旧值，最后统一写成当前时间（让小程序等端重新丢弃旧缓存）
+      if (r.store_key === 'system__restore_at') continue;
       var body = JSON.stringify([{
         id: r.store_key,
         data: { store_key: r.store_key, payload: r.payload, updated_at: r.updated_at || new Date().toISOString() }
@@ -258,6 +260,25 @@
     }
     // 4) 通知各应用：下次打开时丢弃本机缓存与版本号，强制以云端为准
     try { localStorage.setItem('__cb_restore_at__', new Date().toISOString()); } catch (e) {}
+    // 5) 云端写一条系统恢复标记：小程序（电镀/采购/工资等）启动时据此丢弃本地旧缓存与待推队列，
+    //    否则它们会把恢复前的数据推回云端，覆盖刚恢复的内容
+    var flagAt = new Date().toISOString();
+    try {
+      await withTimeout(fetch(restBase(), {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + token,
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify([{
+          id: 'system__restore_at',
+          data: { store_key: 'system__restore_at', payload: { at: flagAt }, updated_at: flagAt }
+        }])
+      }), TIMEOUT, '写入恢复标记超时');
+    } catch (e) {
+      console.warn('[BackupRestore] 写入云端恢复标记失败（小程序端可能仍保留旧缓存）', e);
+    }
     return { done: done, fail: fail, total: total, snapshot: snapshot, stats: appStats(obj.rows) };
   }
 
