@@ -1868,6 +1868,17 @@
         }
 
         if (isChanged) {
+          // 空值保护：云端这一行是空的，而本机刚下载/刚写入过非空数据时，不要用空值把界面清空
+          // （表现为"云端下载后记录闪一下又没了"）。
+          try {
+            var localNow = cache[origKey];
+            var localHasData = Array.isArray(localNow) ? localNow.length > 0
+              : (localNow && typeof localNow === 'object' && Array.isArray(localNow.records) ? localNow.records.length > 0 : false);
+            if (localHasData && isCollectionEmpty(newVal)) {
+              console.warn('[CloudbaseSync] 跳过空值回灌（云端为空、本机有数据，避免界面被清空）:', origKey);
+              return;
+            }
+          } catch (e6) {}
           // === 诊断日志：追踪云端覆盖 ===
           try {
             var _valPreview = JSON.stringify(newVal);
