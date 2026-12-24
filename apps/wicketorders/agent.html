@@ -2226,13 +2226,6 @@ function receiptOrderNos(){
   if(!r)return [];
   return [...new Set((r.receipts||[]).map(x=>(x.orderNo||'').trim()).filter(Boolean))];
 }
-/* 新增货款的可选订单号：
-   从运编号档案编辑页点「新增货款」→ 只列本档案「收汇记录」里出现过的订单号（已发生收汇结算的订单）；
-   从记录中心「⑤ 货款流水」直接新增 → 保持原样，列出订单台账里的全部订单号。 */
-function paymentOrderNoOpts(){
-  if(lmCtx&&lmCtx.fromArchive)return receiptOrderNos();
-  return [...new Set(state.orderLedger.map(o=>String(o.orderNo||'').trim()).filter(Boolean))];
-}
 function invOrderOptsHTML(cur){
   const list=[...new Set([...(cur?[cur]:[]),...receiptOrderNos()])];
   return `<option value="" ${!cur?'selected':''}>— 选择订单号 —</option>`+
@@ -3531,7 +3524,7 @@ const LEDGER_FIELDS={
   ],
   payments:[
     {k:'date',l:'付款日期',type:'date'},
-    {k:'orderNo',l:'订单号',type:'select',opts:()=>paymentOrderNoOpts(),empty:'— 选择订单号 —'},
+    {k:'orderNo',l:'订单号',type:'text',list:'ledgerOrderNos',ph:'输入或点选，下拉显示客户/规格/数量/金额/已收/欠款'},
     {k:'kind',l:'款项类型（尾款需先开票，每单仅一次）',type:'select',opts:PAY_KINDS},
     {k:'amount',l:'付款金额',type:'number'},
     {k:'payee',l:'收款抬头（选「自动推断」按开票明细带出）',type:'select',opts:payAutoPayeeOpts},
@@ -4684,7 +4677,7 @@ function syncTopbarTools(){
 function openCenter(){autoSyncBusinessData();renderCenter();$('#invoiceStatsView').style.display='none';const _rv=$('#receivableView');if(_rv)_rv.style.display='none';$('#centerView').style.display='flex';syncTopbarTools()}
 $('#btnOpenCenter').onclick=openCenter;
 $('#btnGoReceiptFlow').onclick=()=>openCenterTab('receipts');
-$('#btnAddPay').onclick=()=>openLedgerForm('payments',null,true);
+$('#btnAddPay').onclick=()=>openLedgerForm('payments',null);
 $('#btnCloseCenter').onclick=()=>{$('#centerView').style.display='none';renderAll();syncTopbarTools()};
 $('#cvTabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab)});
 $('#cvHead').addEventListener('click',e=>{
@@ -4723,12 +4716,12 @@ function ledgerArr(kind){
   return kind==='orders'?state.orderLedger:kind==='payments'?state.payLedger:state.receiptLedger;
 }
 function newLedgerPayment(){return {id:uid(),date:today(),orderNo:'',kind:PAY_KINDS[0],amount:'',payee:'',note:'',yunNo:''}}
-function openLedgerForm(kind,id,fromArchive){
+function openLedgerForm(kind,id){
   const isNew=!id;
   const arr=ledgerArr(kind);
   const obj=isNew?(kind==='orders'?newLedgerOrder():kind==='payments'?newLedgerPayment():newLedgerReceipt()):arr.find(x=>x.id===id);
   if(!obj)return;
-  lmCtx={kind:kind,id:id,obj:isNew?obj:null,fromArchive:!!fromArchive};
+  lmCtx={kind:kind,id:id,obj:isNew?obj:null};
   $('#lmTitle').textContent=(isNew?'新增':'编辑')+(kind==='orders'?'订单':kind==='payments'?'货款':'收汇');
   let dl=$('#ledgerOrderNos');
   if(!dl){dl=document.createElement('datalist');dl.id='ledgerOrderNos';document.body.appendChild(dl)}
