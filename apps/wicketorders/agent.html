@@ -2413,8 +2413,9 @@ function invDocNoDuplicated(rec,payee,no){
   return state.records.some(r=>(r.invoiceDocs||[]).some(d=>{
     // 同一条档案、同一抬头 → 就是自己这条，不算重复（id 统一按字符串比较）
     if(String(r.id)===myId&&String(d.payee||'').trim()===myPayee)return false;
-    // 同一运编号、同一抬头 → 同步产生的重复档案副本，视为同一处登记
-    if(myYun&&String((r.info&&r.info.yunNo)||'').trim()===myYun&&String(d.payee||'').trim()===myPayee)return false;
+    // 同一运编号档案内 → 一张发票只能属于一个抬头，抬头间重复属于本档案内的登记错位，
+    // 录入时由 change 事件自动把号码迁到当前抬头，不在这里判为"跨档案重复"
+    if(myYun&&String((r.info&&r.info.yunNo)||'').trim()===myYun)return false;
     return String(d.no||'').trim().toUpperCase()===key;
   }));
 }
@@ -2430,7 +2431,7 @@ function invDocDupWhere(rec,payee,no){
     (r.invoiceDocs||[]).forEach(d=>{
       if(where)return;
       if(String(r.id)===myId&&String(d.payee||'').trim()===myPayee)return;
-      if(myYun&&String((r.info&&r.info.yunNo)||'').trim()===myYun&&String(d.payee||'').trim()===myPayee)return;
+      if(myYun&&String((r.info&&r.info.yunNo)||'').trim()===myYun)return;
       if(String(d.no||'').trim().toUpperCase()!==key)return;
       const yun=String((r.info&&r.info.yunNo)||'').trim()||'（无运编号）';
       where='运编号 '+yun+' · 抬头 '+String(d.payee||'').trim();
@@ -2486,6 +2487,14 @@ function refreshInvDocStatus(r){
     const el=document.getElementById('docSt_'+p);
     if(el){el.textContent=m[0];el.style.color=m[1]}
     const ea=document.getElementById('docAmt_'+p);if(ea)ea.textContent=fmt(totals[p]);
+    // 发票号可能在抬头之间被迁移（同档案内一个号只挂一个抬头），输入框也要同步
+    const inputs=document.querySelectorAll('#bodyInvDoc input[data-k="no"]');
+    for(let i=0;i<inputs.length;i++){
+      if(inputs[i].dataset.doc!==p)continue;
+      const dd=invDocFor(r,p)||{},v=String(dd.no||'');
+      if(inputs[i].value!==v)inputs[i].value=v;
+      break;
+    }
   });
 }
 /* 档案的「收汇记录」以「收汇流水」为准：按订单号把流水带进来，只保留「调整金额」由本页填写。
@@ -2862,7 +2871,23 @@ document.addEventListener('change',e=>{
     let d=invDocFor(r,t.dataset.doc);
     if(!d){d={id:uid(),payee:t.dataset.doc,no:'',date:''};if(!Array.isArray(r.invoiceDocs))r.invoiceDocs=[];r.invoiceDocs.push(d)}
     d[t.dataset.k]=t.value;
-    if(t.dataset.k==='no'&&invDocNoDuplicated(r,t.dataset.doc,d.no))toast('发票号码「'+String(d.no||'').trim()+'」已在其它档案/抬头使用');
+    if(t.dataset.k==='no'){
+      const no=String(d.no||'').trim().toUpperCase();
+      if(no){
+        // 同一运编号档案内，一个发票号只能挂在一个抬头下：
+        // 从其它抬头自动移除同号（否则两个抬头会同时显示"已开票"）
+        const moved=[];
+        (r.invoiceDocs||[]).forEach(x=>{
+          if(x===d)return;
+          if(String(x.payee||'').trim()===String(d.payee||'').trim())return;
+          if(String(x.no||'').trim().toUpperCase()!==no)return;
+          x.no='';
+          moved.push(String(x.payee||'').trim());
+        });
+        if(moved.length)toast('发票号「'+String(d.no||'').trim()+'」已从「'+moved.join('、')+'」移到「'+String(d.payee||'').trim()+'」');
+        else if(invDocNoDuplicated(r,t.dataset.doc,d.no))toast('发票号码「'+String(d.no||'').trim()+'」已在其它运编号档案使用');
+      }
+    }
     refreshInvDocStatus(r);scheduleSave();return;
   }
   if(t.name==='rebateBase'&&r){r.info.rebateBase=t.value;calc();scheduleSave()}
