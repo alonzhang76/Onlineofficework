@@ -1172,13 +1172,16 @@ const SUBJECT_RULES=[
   ["660210","维修费",["维修","修理","保养","维护"]],
   ["1403","原材料",["钢材","水泥","原料","材料","五金","配件","零部件","螺栓","圆钢","钢管","钢板","钢坯","黑色金属","有色金属","不锈钢","铝材","铜材","金属"]],
   ["1601","固定资产",["设备","机器","计算机设备","电脑","服务器","空调","机床"]],
+  ["6001","货款",[]],
   ["660299","其他费用",[]],
 ];
-function classifySubject(itemName,sellerName){
+/* 自动归类：进项按费用关键词；销项（我方开给客户）未命中时默认归「货款」 */
+function classifySubject(itemName,sellerName,direction){
   const text=(itemName||'')+' '+(sellerName||'');
   for(const [code,name,kws] of SUBJECT_RULES){
     for(const kw of kws){ if(kw&&text.indexOf(kw)>=0)return {code,name}; }
   }
+  if(direction==='销项')return {code:'6001',name:'货款'};
   return {code:'660299',name:'其他费用'};
 }
 async function loadSubjects(){
@@ -1221,8 +1224,8 @@ async function uploadFiles(files){
           continue;
         }
       }
-      // 自动归类科目
-      const subj=classifySubject(parsed.item_name,parsed.seller_name);
+      // 自动归类科目（销项发票归「货款」）
+      const subj=classifySubject(parsed.item_name,parsed.seller_name,mDir.direction);
       // 保存到云端
       const inv=await saveInvoice({...parsed,
         subject_code:subj.code,subject_name:subj.name,
@@ -1313,7 +1316,15 @@ async function manualSave(submit){
   const v=id=>$('#m_'+id).value.trim();
   if(!v('invoice_no'))return toast('发票号码必填','err');
   const s=$('#m_subject').value;
-  const subj=s?{code:s,name:(SUBJECTS.find(x=>x.code===s)||{}).name||''}:classifySubject(v('item_name'),v('seller_name'));
+  let subj;
+  if(s){
+    subj={code:s,name:(SUBJECTS.find(x=>x.code===s)||{}).name||''};
+  }else{
+    // 销项发票（我方为销售方）自动归「货款」
+    let dir=null;
+    try{ dir=ReimStore.matchCompany(await ReimStore.getCompanies(),v('buyer_name'),v('seller_name')).direction; }catch(e){}
+    subj=classifySubject(v('item_name'),v('seller_name'),dir);
+  }
   const inv=await saveInvoice({
     invoice_no:v('invoice_no'),
     invoice_type:v('invoice_type'),
