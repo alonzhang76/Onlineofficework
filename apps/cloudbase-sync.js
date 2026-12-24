@@ -123,6 +123,31 @@
     } catch (e) {}
   }
 
+  // ===== 云端基线（保存前冲突检测）=====
+  // baselines[key] = 本机上次"读到或写入云端"的 updated_at。
+  // 点「保存」时若云端 updated_at 比基线新，说明另一台电脑保存过，必须让用户选择合并/覆盖/取消，
+  // 避免本机拿着过期副本直接覆盖云端导致不可恢复的数据丢失。
+  var baselines = {};
+  var BASELINES_KEY = '__cb_cloud_baselines__';
+  function loadBaselines() {
+    try {
+      var raw = _origGetItem.call(_lsInstance, BASELINES_KEY);
+      baselines = raw ? JSON.parse(raw) : {};
+    } catch (e) { baselines = {}; }
+  }
+  function saveBaselines() {
+    try {
+      _origSetItem.call(_lsInstance, BASELINES_KEY, JSON.stringify(baselines));
+    } catch (e) {}
+  }
+  function setBaseline(key, ts) {
+    if (!key || !ts) return;
+    var t = (ts instanceof Date) ? ts.toISOString() : String(ts);
+    if (!t) return;
+    baselines[key] = t;
+    saveBaselines();
+  }
+
   // ===== 手机端可见的云端同步状态徽标 =====
   var badgeEl = null;
   function ensureBadge() {
@@ -743,6 +768,7 @@
     // 多标签页/多窗口共用同一 localStorage：每次处理云端数据前重新读取版本号，
     // 否则另一个标签页刚新增的记录会被本标签页用旧版本号判断成"更旧"而覆盖掉。
     loadLocalVersions();
+    loadBaselines();
     // === 诊断日志：processCloudRows 被调用 ===
     console.warn('[CloudbaseSync] 🔍 processCloudRows 被调用, rows=' + (rows ? rows.length : 0) +
       ' paused=' + isCloudWritePaused() + ' importProtected=' + isImportProtected() +
@@ -847,6 +873,7 @@
       }
       cache[origKey] = val;
       cacheTs[origKey] = row.updated_at;
+      setBaseline(origKey, row.updated_at);
       try {
         var raw = typeof val === 'string' ? val : JSON.stringify(val);
         nativeSet(toLocalKey(origKey), raw);
@@ -1029,6 +1056,7 @@
 
     // ---- ① 本地段：纯 localStorage，无任何网络 ----
     loadLocalVersions();
+    loadBaselines();
     try { migrateLocalStorage(); } catch (e) {}
 
     // 从 sessionStorage/cookie/localStorage 恢复导入保护期（跨 reload 存活）
@@ -1328,8 +1356,8 @@
   }
   function getMergeHook(key) { return mergeHooks[key] || null; }
 
-  // 读取云端某个键的最新 payload；null = 云端无该键或读取失败（调用方按原值上传）
-  async function fetchCloudValueForKey(origKey) {
+  // 读取云端某个键的最新物理行（payload + updated_at）；null = 云端无该键或读取失败
+  async function fetchCloudRowForKey(origKey) {
     try {
       var rows = await fetchAppRows();
       if (!rows) return null;
@@ -1340,11 +1368,64 @@
         if (rw.store_key !== want && rw.store_key.slice(-(origKey.length + 2)) !== ('__' + origKey)) continue;
         if (!target || new Date(rw.updated_at).getTime() > new Date(target.updated_at).getTime()) target = rw;
       }
-      return target ? target.payload : null;
+      return target || null;
     } catch (e) {
       return null;
     }
   }
+
+  // 读取云端某个键的最新 payload；null = 云端无该键或读取失败（调用方按原值上传）
+  async function fetchCloudValueForKey(origKey) {
+    var row = await fetchCloudRowForKey(origKey);
+    return row ? row.payload : null;
+  }
+
+  // 键名的中文说明，用于冲突提示
+  var KEY_LABELS = {
+    orderRecords: '订单管理', customerRecords: '客户信息', exportRecords: '出口管理',
+    invoiceRecords: '发票管理', receiptRecords: '收汇管理', indexPaymentRecords: '账务管理',
+    memoRecords: '备忘录', businessRecords: '业务跟踪', deliveryNoticeRecords: '交货通知',
+    container_loading_records_v1: '装柜记录', invoice_calc_v4: '开票核算',
+    deliveriesData: '收发货', ordersData: '订单汇总', dyf_invoices: '电镀发票',
+    dyf_payments: '电镀付款', wage_records: '计件工资'
+  };
+  function keyLabel(k) { return KEY_LABELS[k] || k; }
+
+  // 通用并集合并：数组按内容签名去重；{records:[...]} 结构按 records 合并
+  function genericMergeValues(localVal, cloudVal) {
+    function uniq(list, idOf) {
+      var out = [], seen = {};
+      list.forEach(function (it) {
+        var id;
+        try { id = idOf(it); } catch (e) { id = null; }
+        if (id === null || id === undefined) id = JSON.stringify(it);
+        if (seen[id]) return;
+        seen[id] = true; out.push(it);
+      });
+      return out;
+    }
+    var idOfRecord = function (it) {
+      if (it && typeof it === 'object') {
+        if (it.id !== undefined && it.id !== null) return String(it.id);
+        try { return JSON.stringify(it); } catch (e) { return null; }
+      }
+      return String(it);
+    };
+    if (Array.isArray(localVal) && Array.isArray(cloudVal)) {
+      return uniq(cloudVal.concat(localVal), idOfRecord);
+    }
+    if (localVal && cloudVal && typeof localVal === 'object' && typeof cloudVal === 'object'
+        && Array.isArray(localVal.records) && Array.isArray(cloudVal.records)) {
+      var merged = {};
+      Object.keys(cloudVal).forEach(function (k) { merged[k] = cloudVal[k]; });
+      Object.keys(localVal).forEach(function (k) { if (merged[k] === undefined) merged[k] = localVal[k]; });
+      merged.records = uniq(cloudVal.records.concat(localVal.records), idOfRecord);
+      return merged;
+    }
+    return localVal;
+  }
+
+  var _forceMergeOnce = {};
 
   // ===== 上传前安全检查：防止用"空数据/明显变少的数据"覆盖云端 =====
   // 历史事故：某台电脑打开时本地是空的（缓存满/初始化），点「上传」把云端整表写成空/极少几条。
@@ -1392,16 +1473,45 @@
     return true;
   }
 
+  // 保存前冲突检测：云端 updated_at 比本机基线新 → 说明别的电脑保存过，弹窗让用户选择
+  async function resolveUploadConflict(key) {
+    if (shouldSkip(key)) return true;
+    var row = await fetchCloudRowForKey(key);
+    if (!row || !row.updated_at) return true;
+    var cloudTime = new Date(row.updated_at).getTime();
+    if (!cloudTime) return true;
+    var base = baselines[key] ? new Date(baselines[key]).getTime() : 0;
+    if (!base) return true;              // 本机从未读过/写过云端：交给空覆盖检查
+    if (cloudTime <= base + 2000) return true;
+    if (typeof window.confirm !== 'function') return true;
+    var ask = '「' + keyLabel(key) + '」云端有一条比本机更新的版本（可能是在另一台电脑上保存的）。\n\n'
+      + '点「确定」= 先与云端合并再保存（推荐，两边记录都保留）\n'
+      + '点「取消」= 暂停本次上传，请先点「云端下载」查看最新数据';
+    if (window.confirm(ask)) {
+      _forceMergeOnce[key] = true;
+      return true;
+    }
+    console.warn('[CloudbaseSync] 用户取消上传（云端有更新版本）:', key);
+    return false;
+  }
+
   // 上传前调用：有合并钩子则与云端当前值合并，并把合并结果写回本地
   async function mergeValueBeforeUpload(key, value) {
     var hook = getMergeHook(key);
-    if (!hook || isEmptyValue(value)) return value;
+    var forceMerge = !!_forceMergeOnce[key];
+    if ((!hook && !forceMerge) || isEmptyValue(value)) return value;
     var cloudVal = await fetchCloudValueForKey(key);
     if (cloudVal === null || cloudVal === undefined || isEmptyValue(cloudVal)) return value;
     if (typeof cloudVal === 'string') { try { cloudVal = JSON.parse(cloudVal); } catch (e) { return value; } }
     try {
-      var res = hook(value, cloudVal);
-      var merged = (res && res.value !== undefined) ? res.value : res;
+      var merged;
+      if (hook) {
+        var res = hook(value, cloudVal);
+        merged = (res && res.value !== undefined) ? res.value : res;
+      } else {
+        merged = genericMergeValues(value, cloudVal);
+      }
+      delete _forceMergeOnce[key];
       if (merged === undefined || merged === null) return value;
       nativeSet(toLocalKey(key), JSON.stringify(merged));
       cache[key] = merged;
@@ -1434,9 +1544,11 @@
     var hasNewer = _uploadQueue.some(function (it) { return it.key === key; });
 
     withTimeout((async function () {
+      var allowed = true;
+      try { allowed = await resolveUploadConflict(key); } catch (e) { allowed = true; }
+      if (!allowed) return { skipped: true, conflict: true };
       var uploadVal = value;
       try { uploadVal = await mergeValueBeforeUpload(key, value); } catch (e) {}
-      var allowed = true;
       try { allowed = await guardUploadValue(key, uploadVal); } catch (e) { allowed = true; }
       if (!allowed) return { skipped: true };
       return doUpload(key, uploadVal);
@@ -1454,6 +1566,8 @@
       // 上传成功后更新 cacheTs 为当前时间，代表本地与云端已同步，
       // 后续 refreshFromCloud 不会用同一时刻的云端数据重复覆盖。
       cacheTs[key] = new Date().toISOString();
+      // 上传成功即成为本机基线，下次保存前据此判断"云端是否被别的电脑改过"
+      setBaseline(key, cacheTs[key]);
       // 上传成功后仍刷新 recentWrites，确保下一轮 refreshFromCloud 不会覆盖
       recentWrites[key] = Date.now();
       // 之前因配额满没写进原生存储的键，上传成功后尝试补写回原生存储
@@ -1766,6 +1880,8 @@
           } catch (e) {}
           cache[origKey] = newVal;
           cacheTs[origKey] = row.updated_at;
+          // 读到云端最新版本即更新基线：之后本机保存时若云端更新，会触发冲突提示
+          setBaseline(origKey, row.updated_at);
           var raw = typeof newVal === 'string' ? newVal : JSON.stringify(newVal);
           nativeSet(toLocalKey(origKey), raw);
           changedKeys.push(origKey);
@@ -1992,9 +2108,12 @@
             var rawLocal = origK ? localRawValue(origK) : null;
             if (rawLocal !== null && rawLocal !== undefined && isEmptyValue(rawLocal)) stale.push(sk);
           }
-          for (var d = 0; d < stale.length; d++) {
-            try { await withTimeout(sb.from(TABLE).delete().eq('store_key', stale[d]), _uploadTimeoutMs); } catch (e) {}
-            emit({ phase: 'cleanup', current: d + 1, total: stale.length });
+          // ⚠️ 不再删除这些行：本机为空往往只是"这台电脑还没加载到云端数据"（缓存满、新浏览器、
+          // 初始化未完成），删掉云端整行会导致数据在无任何人工删除的情况下凭空消失。
+          // 用户在界面上真正删除记录时，会走各自的上传路径把过滤后的数组写回云端。
+          if (stale.length > 0) {
+            console.warn('[CloudbaseSync] 检出 ' + stale.length + ' 个云端键在本机为空，已跳过删除保护云端：' +
+              stale.join(', '));
           }
 
           // 清理同一 store_key 的历史重复行：
