@@ -22,7 +22,7 @@
   'use strict';
 
   // ===== 版本守卫：防止旧版 cloudbase-sync.js 在新版之后重新初始化 =====
-  var SYNC_VERSION = '20261225b'; // 20261225b：水合事件带键名（页面按 keys 重绘）+ 本地为空时允许云端回灌
+  var SYNC_VERSION = '20261226a'; // 20261226a：支持门户"全站恢复"标记（丢弃本机缓存，强制以云端为准）
   if (window.__CLOUDBASE_SYNC_VERSION__) {
     console.warn('[CloudbaseSync] 检测到已加载版本 ' + window.__CLOUDBASE_SYNC_VERSION__ +
       '，当前版本 ' + SYNC_VERSION + ' 跳过初始化');
@@ -500,6 +500,12 @@
   var _idbDirtyTimer = null;
   var _persistShadow = {};      // key → 已落盘的原始字符串
   var _touchedKeys = {};        // 本次会话已写入过的 key（水合时不被 IDB 旧值覆盖）
+  // ===== 全站恢复标记 =====
+  // 门户首页的备份/恢复功能恢复完云端数据后会写 __cb_restore_at__，
+  // 各应用看到"自己还没应用过这个标记"时，必须丢弃本机缓存与版本号，
+  // 否则本地版本号比恢复后的云端数据"更新"，LWW 会把刚恢复的数据顶回旧值。
+  var RESTORE_FLAG = '__cb_restore_at__';
+  var _restoreMode = false;
 
   function rawString(v) {
     if (typeof v === 'string') return v;
@@ -537,8 +543,22 @@
     return _idbPromise;
   }
 
-  function idbReadAll(db) {
-    return new Promise(function (resolve) {
+  // 清空整个 kv 表（全站恢复时使用）
+  function idbClearAll() {
+    return idbOpen().then(function (db) {
+      if (!db) return false;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).clear();
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = tx.onabort = function () { resolve(false); };
+        } catch (e) { resolve(false); }
+      });
+    });
+  }
+
+  function idbReadAll(db) {    return new Promise(function (resolve) {
       var out = {};
       try {
         var tx = db.transaction(IDB_STORE, 'readonly');
@@ -668,6 +688,18 @@
   // 启动水合：IDB → cache，并把 localStorage 里残留的业务数据迁入 IDB 后删除（释放配额）
   function hydrateFromIdb() {
     if (_hydrateDone) return Promise.resolve();
+    // 全站恢复后的首次启动：本机缓存一律作废，直接清空 IndexedDB 与内存，等云端回灌
+    if (_restoreMode) {
+      try { clearLocalData(); } catch (e) {}
+      return idbClearAll().then(function () {
+        _persistShadow = {};
+        _hydrateDone = true;
+        console.log('[CloudbaseSync] 全站恢复：已清空本机缓存，等待云端数据');
+        try {
+          window.dispatchEvent(new CustomEvent('cloud-data-updated', { detail: { initial: true, source: 'restore-reset' } }));
+        } catch (e) {}
+      }, function () { _hydrateDone = true; });
+    }
     var changed = false, moved = 0;
     return idbOpen().then(function (db) {
       if (!db) return null;
@@ -1391,9 +1423,25 @@
     console.log('[CloudbaseSync] 初始化（本地即时就绪），应用前缀:', APP_ID);
 
     // ---- ① 本地段：版本号 + 键名迁移 + IndexedDB 水合，无任何网络 ----
+    // 全站恢复：门户首页的备份/恢复功能恢复完云端数据后写入了标记，
+    // 本应用若还没应用过这个标记，就丢弃本机缓存与版本号，强制以云端为准。
+    try {
+      var _restoreAt = _origGetItem.call(_lsInstance, RESTORE_FLAG);
+      if (_restoreAt) {
+        var _appliedKey = '__cb_restore_applied__' + APP_ID;
+        var _applied = _origGetItem.call(_lsInstance, _appliedKey);
+        if (_applied !== _restoreAt) {
+          _restoreMode = true;
+          console.log('[CloudbaseSync] 检测到全站恢复标记（' + _restoreAt + '），将丢弃本机缓存');
+          try { _origSetItem.call(_lsInstance, _appliedKey, _restoreAt); } catch (e) {}
+          try { _origRemoveItem.call(_lsInstance, LOCAL_VERSIONS_KEY); } catch (e) {}
+          try { _origRemoveItem.call(_lsInstance, BASELINES_KEY); } catch (e) {}
+        }
+      }
+    } catch (e) {}
     loadLocalVersions();
     loadBaselines();
-    try { migrateLocalStorage(); } catch (e) {}
+    if (!_restoreMode) { try { migrateLocalStorage(); } catch (e) {} }
     // 业务数据存在 IndexedDB 里，异步读入内存 cache（通常几十毫秒，远早于云端引导）。
     // 读完派发 cloud-data-updated，页面按事件重绘即可显示本地数据。
     hydrateFromIdb();
