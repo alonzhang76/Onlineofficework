@@ -1495,6 +1495,7 @@
                                 <table class="min-w-full divide-y divide-gray-200" id="invoicesTable">
                                     <thead class="bg-gray-50">
                                         <tr>
+                                            <th scope="col" class="table-header w-10"><input type="checkbox" id="invoicesSelectAll" class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary" title="全选本页"></th>
                                             <th scope="col" class="table-header">订单号</th>
                                             <th scope="col" class="table-header">电镀厂</th>
                                             <th scope="col" class="table-header">开票日期</th>
@@ -1553,6 +1554,7 @@
                                 <table class="min-w-full divide-y divide-gray-200" id="paymentsTable">
                                     <thead class="bg-gray-50">
                                         <tr>
+                                            <th scope="col" class="table-header w-10"><input type="checkbox" id="paymentsSelectAll" class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary" title="全选本页"></th>
                                             <th scope="col" class="table-header">订单号</th>
                                             <th scope="col" class="table-header">付款日期</th>
                                             <th scope="col" class="table-header">付款金额</th>
@@ -3872,6 +3874,107 @@
             return normalized;
         }
 
+        // ======== 记录去重 ========
+        // 发票：同一张发票（发票号相同）被多次回流时只保留一条，并补齐缺失字段
+        function dedupeInvoiceRecords(records) {
+            const out = [];
+            const idxByKey = Object.create(null);
+            (records || []).forEach(rec => {
+                if (!rec) return;
+                const no = String(rec.number || '').replace(/\s+/g, '').toUpperCase();
+                const key = no
+                    ? 'no:' + no
+                    : 'k:' + (rec.orderIds || [rec.orderId]).filter(Boolean).join(',')
+                        + '|' + (rec.date || '') + '|' + (Math.round(Number(rec.amount || 0) * 100) / 100)
+                        + '|' + (rec.prepaid ? 'P' : '');
+                if (key in idxByKey) {
+                    const exist = out[idxByKey[key]];
+                    if (!exist.allocations && rec.allocations) exist.allocations = rec.allocations;
+                    if (!(exist.orderIds || []).length && (rec.orderIds || []).length) exist.orderIds = rec.orderIds;
+                    if (!exist.cloudId && rec.cloudId) exist.cloudId = rec.cloudId;
+                    ['vendor', 'buyer', 'date', 'remarks', 'invoiceType', 'orderId'].forEach(f => {
+                        if (!exist[f] && rec[f]) exist[f] = rec[f];
+                    });
+                    if (!exist.amount && rec.amount) exist.amount = rec.amount;
+                    if (!exist.number && rec.number) exist.number = rec.number;
+                    return;
+                }
+                idxByKey[key] = out.length;
+                out.push(rec);
+            });
+            return out;
+        }
+
+        // 付款：① 发票付款拆分到各订单后，删除残留的“整张发票汇总”旧行；
+        //       ② 业务字段完全相同的记录只保留一条（优先保留报销系统真实付款单）
+        function dedupePaymentRecords(records) {
+            const list = (records || []).filter(Boolean);
+            const splitInvoiceIds = Object.create(null);
+            list.forEach(r => {
+                const cid = String(r.cloudId || '');
+                if (cid.indexOf('invpay_') !== 0) return;
+                const parts = cid.split('_');
+                if (parts.length > 2 && parts[1]) splitInvoiceIds[parts[1]] = true;
+            });
+            const kept = list.filter(r => {
+                const cid = String(r.cloudId || '');
+                if (cid.indexOf('invpay_') !== 0) return true;
+                const parts = cid.split('_');
+                if (parts.length > 2) return true;   // 订单拆分行，保留
+                return !splitInvoiceIds[parts[1]];   // 已有拆分行时，丢弃旧汇总行
+            });
+            const isInvPay = s => String(s || '').indexOf('invpay_') === 0;
+            const out = [];
+            const idxByKey = Object.create(null);
+            kept.forEach(rec => {
+                // 无任何可识别字段的记录不参与去重（避免误删手工登记的行）
+                if (!rec.orderId && !rec.invoiceNo && !rec.vendor) { out.push(rec); return; }
+                const amount = (Math.round(Number(rec.amount || 0) * 100) / 100).toFixed(2);
+                const strictKey = 's:' + [rec.orderId || '', rec.date || '', amount, rec.invoiceNo || '', rec.vendor || ''].join('|');
+                const looseKey = 'l:' + [rec.orderId || '', rec.date || '', amount, rec.vendor || ''].join('|');
+                const fromCloud = r => isInvPay(r.cloudId) || r.syncedAt === 'cloud';
+                // 完全相同且来自云端/回流的记录视为重复；手工登记的两条相同记录保留
+                let dupIdx = -1;
+                if (strictKey in idxByKey) {
+                    const si = idxByKey[strictKey];
+                    if (fromCloud(out[si]) || fromCloud(rec)) dupIdx = si;
+                }
+                // 发票已付金额回流的派生行 与 报销系统真实付款单 指向同一笔款项时也合并
+                if (dupIdx < 0 && (looseKey in idxByKey)) {
+                    const looseIdx = idxByKey[looseKey];
+                    if (isInvPay(out[looseIdx].cloudId) !== isInvPay(rec.cloudId)) dupIdx = looseIdx;
+                }
+                if (dupIdx >= 0) {
+                    const exist = out[dupIdx];
+                    // 保留报销系统真实付款单，丢弃发票回流的派生行
+                    if (isInvPay(exist.cloudId) && !isInvPay(rec.cloudId)) out[dupIdx] = rec;
+                    else if (!exist.method && rec.method) exist.method = rec.method;
+                    if (rec.invoiceNo && !out[dupIdx].invoiceNo) out[dupIdx].invoiceNo = rec.invoiceNo;
+                    return;
+                }
+                idxByKey[strictKey] = out.length;
+                idxByKey[looseKey] = out.length;
+                out.push(rec);
+            });
+            return out;
+        }
+
+        // 清理历史重复数据并刷新视图，返回清理条数
+        function cleanupDuplicatePlatingRecords(silent) {
+            const beforeInvoices = getInvoiceRecords();
+            const beforePayments = getPaymentRecords();
+            const invoices = dedupeInvoiceRecords(beforeInvoices);
+            const payments = dedupePaymentRecords(beforePayments);
+            const removed = (beforeInvoices.length - invoices.length) + (beforePayments.length - payments.length);
+            if (removed > 0) {
+                saveInvoiceRecords(invoices);
+                savePaymentRecords(payments);
+                if (typeof refreshInvoicePaymentViews === 'function') refreshInvoicePaymentViews();
+                if (!silent) showToast('已清理 ' + removed + ' 条重复记录', 'success');
+            }
+            return removed;
+        }
+
         // 根据订单号获取客户名称（订单表优先，其次最近一条收发货）
         function getOrderCustomerName(orderId) {
             if (!orderId) return '';
@@ -5724,6 +5827,11 @@
                 if (tableName === 'deliveries') {
                     rowHTML += '<td class="table-cell"><input type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary deliveries-select-row"></td>';
                 }
+
+                // 开票 / 付款记录：复选框列，用于勾选部分记录汇总金额
+                if (tableName === 'invoices' || tableName === 'payments') {
+                    rowHTML += '<td class="table-cell"><input type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary ledger-select-row" data-record-index="' + originalIndex + '"></td>';
+                }
                 
 
                 
@@ -6410,6 +6518,20 @@
                         renderTotalRow(tableName);
                     });
                 });
+
+                // 开票 / 付款记录：全选本页（重新渲染后勾选状态会清空）
+                if (tableName === 'invoices' || tableName === 'payments') {
+                    const selectAll = document.getElementById(tableName === 'invoices' ? 'invoicesSelectAll' : 'paymentsSelectAll');
+                    if (selectAll) {
+                        selectAll.checked = false;
+                        selectAll.onchange = function() {
+                            document.querySelectorAll(`#${config.tableBodyId} input.ledger-select-row`).forEach(cb => {
+                                cb.checked = selectAll.checked;
+                            });
+                            renderTotalRow(tableName);
+                        };
+                    }
+                }
             }
         }
         
@@ -6431,10 +6553,25 @@
             const selectedRows = Array.from(checkboxes).filter(checkbox => checkbox.checked).map(checkbox => checkbox.closest('.table-row'));
             
             let dataToSum = [];
+            let selectedCount = 0;
             
             if (tableName === 'invoices' || tableName === 'payments') {
-                // 开票 / 付款记录：合计行统计当前筛选结果的全部页，不受分页影响
-                dataToSum = config.data.map(item => item.cells);
+                // 开票 / 付款记录：合计行统计当前筛选结果的全部页，不受分页影响；
+                // 若勾选了记录，则只汇总勾选的记录
+                const checkedBoxes = Array.from(document.querySelectorAll(`#${config.tableBodyId} input.ledger-select-row`)).filter(b => b.checked);
+                const sourceRecords = tableName === 'invoices' ? getInvoiceRecords() : getPaymentRecords();
+                if (checkedBoxes.length) {
+                    selectedCount = checkedBoxes.length;
+                    dataToSum = checkedBoxes.map(box => {
+                        const rec = sourceRecords[Number(box.dataset.recordIndex)];
+                        const amount = formatNumber(rec ? (rec.amount || 0) : 0, 2);
+                        return tableName === 'invoices'
+                            ? ['', '', '', '', amount, '', '']
+                            : ['', '', amount, '', '', ''];
+                    });
+                } else {
+                    dataToSum = config.data.map(item => item.cells);
+                }
             } else if (selectedRows.length > 0) {
                 // 如果有选中的行，只计算选中行的合计
                 dataToSum = selectedRows.map(row => {
@@ -6497,10 +6634,12 @@
                     '<td class="table-cell"></td>' // 操作列
                 ];
             } else if (tableName === 'invoices') {
-                // 开票记录表格的合计行：订单号, 客户, 开票日期, 发票号, 开票金额, 备注, 操作
+                // 开票记录表格的合计行：勾选, 订单号, 电镀厂, 开票日期, 发票号, 开票金额, 备注, 操作
+                const label = selectedCount ? `已选 ${selectedCount} 条合计：` : '合计：';
                 totalCells = [
-                    '<td class="table-cell font-semibold">合计：</td>', // 订单号列
-                    '<td class="table-cell"></td>', // 客户列
+                    '<td class="table-cell"></td>', // 复选框列
+                    `<td class="table-cell font-semibold">${label}</td>`, // 订单号列
+                    '<td class="table-cell"></td>', // 电镀厂列
                     '<td class="table-cell"></td>', // 开票日期列
                     '<td class="table-cell"></td>', // 发票号列
                     `<td class="table-cell font-semibold">¥${totals.amount}</td>`, // 开票金额列
@@ -6508,13 +6647,15 @@
                     '<td class="table-cell"></td>' // 操作列
                 ];
             } else if (tableName === 'payments') {
-                // 付款记录表格的合计行：订单号, 付款日期, 付款金额, 付款方式, 备注, 操作
+                // 付款记录表格的合计行：勾选, 订单号, 付款日期, 付款金额, 付款方式, 电镀厂/备注, 操作
+                const label = selectedCount ? `已选 ${selectedCount} 条合计：` : '合计：';
                 totalCells = [
-                    '<td class="table-cell font-semibold">合计：</td>', // 订单号列
+                    '<td class="table-cell"></td>', // 复选框列
+                    `<td class="table-cell font-semibold">${label}</td>`, // 订单号列
                     '<td class="table-cell"></td>', // 付款日期列
                     `<td class="table-cell font-semibold">¥${totals.amount}</td>`, // 付款金额列
                     '<td class="table-cell"></td>', // 付款方式列
-                    '<td class="table-cell"></td>', // 备注列
+                    '<td class="table-cell"></td>', // 电镀厂/备注列
                     '<td class="table-cell"></td>' // 操作列
                 ];
             } else {
@@ -8011,7 +8152,7 @@
                 const cloudPayments = payments.filter(r => isPlatingCloudPayment(r)
                     || (r.direction === '进项' && isPlatingVendor(r.seller_name)));
                 const localInvoices = getInvoiceRecords();
-                const localPayments = getPaymentRecords();
+                let localPayments = getPaymentRecords();
 
                 cloudInvoices.forEach(c => {
                     // 电镀侧 project 存的是订单号（多订单以「，」分隔），拆成 orderIds 便于逐单分摊
@@ -8034,6 +8175,12 @@
 
                     // 报销系统登记的发票付款（累计已付）回流到电镀付款记录，并驱动订单「已付款」状态
                     const paidAmount = Number(c.paid_amount || 0);
+                    // 先清掉这张发票上次回流生成的付款行，避免分摊方式变化后（整张 → 按订单拆分）残留重复行
+                    const invPayPrefix = 'invpay_' + c.id;
+                    localPayments = localPayments.filter(r => {
+                        const cid = String(r.cloudId || '');
+                        return cid !== invPayPrefix && cid.indexOf(invPayPrefix + '_') !== 0;
+                    });
                     if (paidAmount > 0.004) {
                         const basePay = {
                             date: c.payment_date || c.invoice_date || '',
@@ -8097,8 +8244,8 @@
                     r.allocations = deriveInvoiceAllocations(r, repairStats, repairSettings);
                 });
 
-                saveInvoiceRecords(localInvoices);
-                savePaymentRecords(localPayments);
+                saveInvoiceRecords(dedupeInvoiceRecords(localInvoices));
+                savePaymentRecords(dedupePaymentRecords(localPayments));
                 syncInvoiceTableData();
                 syncPaymentTableData();
                 renderTable('invoices');
@@ -10260,6 +10407,9 @@
                 reimSyncAll().catch(e => showToast('同步失败：' + e.message, 'danger'))
                     .finally(() => { syncAllBtn.disabled = false; });
             });
+
+            // 历史重复数据（发票被多次回流、同一笔付款被重复写入）在首次进入时清理一次
+            try { if (typeof cleanupDuplicatePlatingRecords === 'function') cleanupDuplicatePlatingRecords(true); } catch (e) {}
 
             // 首次进入静默拉取报销系统电镀台账；切换回开票付款页时再刷新
             setTimeout(function() { reimRefreshRecords(true); }, 1200);
