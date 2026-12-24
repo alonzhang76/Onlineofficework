@@ -614,6 +614,18 @@ table.cv tfoot td.sticky-op{position:sticky;right:0;background:#f8fafc;z-index:3
 .sheet-cmp .bad{color:var(--accent);font-weight:650}
 .sheet-sign{display:flex;gap:26px;padding:8px 18px 14px;font-size:10px;color:#6b7280}
 .sheet-sign span{flex:1;border-bottom:1px solid #9ca3af;padding-bottom:14px}
+/* 可人工输入的地方统一淡蓝底：搜索框、文本框、日期、下拉、多行文本
+   （勾选/单选/按钮/文件选择除外，避免把按钮也染成蓝色） */
+input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]):not([type=range]),
+select,
+textarea {
+  background-color: #f0f7ff !important;
+}
+input:not([type=checkbox]):not([type=radio]):focus,
+select:focus,
+textarea:focus {
+  background-color: #e3f0fe !important;
+}
 </style>
 </head>
 <body>
@@ -2395,10 +2407,36 @@ function invDocFor(r,payee){return (r.invoiceDocs||[]).find(d=>d.payee===payee)}
 /* 发票号是否在其它档案/其它抬头中重复 */
 function invDocNoDuplicated(rec,payee,no){
   const key=String(no||'').trim().toUpperCase();if(!key)return false;
+  const myId=String(rec&&rec.id);
+  const myPayee=String(payee||'').trim();
+  const myYun=String((rec&&rec.info&&rec.info.yunNo)||'').trim();
   return state.records.some(r=>(r.invoiceDocs||[]).some(d=>{
-    if(r.id===rec.id&&d.payee===payee)return false;
+    // 同一条档案、同一抬头 → 就是自己这条，不算重复（id 统一按字符串比较）
+    if(String(r.id)===myId&&String(d.payee||'').trim()===myPayee)return false;
+    // 同一运编号、同一抬头 → 同步产生的重复档案副本，视为同一处登记
+    if(myYun&&String((r.info&&r.info.yunNo)||'').trim()===myYun&&String(d.payee||'').trim()===myPayee)return false;
     return String(d.no||'').trim().toUpperCase()===key;
   }));
+}
+/* 重复发票号具体登记在哪：返回「运编号 X · 抬头 Y」，用于提示核对 */
+function invDocDupWhere(rec,payee,no){
+  const key=String(no||'').trim().toUpperCase();if(!key)return '';
+  const myId=String(rec&&rec.id);
+  const myPayee=String(payee||'').trim();
+  const myYun=String((rec&&rec.info&&rec.info.yunNo)||'').trim();
+  let where='';
+  state.records.forEach(r=>{
+    if(where)return;
+    (r.invoiceDocs||[]).forEach(d=>{
+      if(where)return;
+      if(String(r.id)===myId&&String(d.payee||'').trim()===myPayee)return;
+      if(myYun&&String((r.info&&r.info.yunNo)||'').trim()===myYun&&String(d.payee||'').trim()===myPayee)return;
+      if(String(d.no||'').trim().toUpperCase()!==key)return;
+      const yun=String((r.info&&r.info.yunNo)||'').trim()||'（无运编号）';
+      where='运编号 '+yun+' · 抬头 '+String(d.payee||'').trim();
+    });
+  });
+  return where;
 }
 /* 单抬头发票状态：na 无需开票 / wait 未登记 / info 信息不全 / dup 号码重复 / done 已开票 */
 function invDocStatus(r,payee){
@@ -2603,6 +2641,7 @@ function renderRows(){
   const docPayees=Object.keys(docTotals).filter(p=>docTotals[p]>0);
   $('#bodyInvDoc').innerHTML=docPayees.length?docPayees.map(p=>{
     const d=invDocFor(r,p)||{},st=invDocStatus(r,p),m=INV_DOC_TEXT[st]||INV_DOC_TEXT.wait;
+    const dupTip=st==='dup'?('发票号 '+String(d.no||'').trim()+' 已登记在 '+invDocDupWhere(r,p,d.no)+'；若确认是同一张发票，请删掉另一处的登记'):'';
     return `<tr>
       <td><b>${esc(p)}</b></td>
       <td><input data-doc="${esc(p)}" data-k="no" value="${esc(d.no||'')}" placeholder="发票号码"></td>
@@ -2610,7 +2649,7 @@ function renderRows(){
       <td class="calc-cell" id="docAmt_${esc(p)}">${fmt(docTotals[p])}</td>
       <td class="calc-cell">${fmt(docTotals[p])}</td>
       <td class="calc-cell" style="color:var(--green)">0.00</td>
-      <td id="docSt_${esc(p)}" style="color:${m[1]};font-weight:600">${m[0]}</td>
+      <td id="docSt_${esc(p)}" title="${esc(dupTip)}" style="color:${m[1]};font-weight:600">${m[0]}</td>
     </tr>`;
   }).join(''):'<tr><td colspan="7" style="text-align:center;color:#9ca3af">暂无开票明细，无需发票登记</td></tr>';
 
