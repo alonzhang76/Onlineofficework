@@ -247,18 +247,41 @@
                     }
                 } catch (e) { /* 读不到云端就按原值上传，不阻断保存 */ }
                 value = filterDeletedRecords(value, ledger);
+                var prevCloud = null;
+                var cloudReadOk = false;
                 try {
                     var cur = await withTimeout(
                         sb.from('app_data_store').select('store_key,payload,updated_at').eq('id', key),
                         10000, '云端读取超时');
                     var rows = (cur && (cur.data || cur.rows)) || [];
                     var row = (rows && rows[0]) || {};
-                    if ((!cur || !cur.error) && Array.isArray(row.payload)) {
-                        payload = _unionArrayRecords(value, filterDeletedRecords(row.payload, ledger));
-                    } else {
-                        payload = value;
+                    if (!cur || !cur.error) {
+                        cloudReadOk = true;
+                        if (Array.isArray(row.payload)) prevCloud = row.payload;
                     }
-                } catch (e) { payload = value; }
+                } catch (e) { cloudReadOk = false; }
+
+                // 读不到云端现状时一律不写：本机可能只加载到很少几条（或缓存不全），
+                // 直接写会把云端整表覆盖成极少数记录（历史事故就是 119 条被写成 1 条）。
+                if (!cloudReadOk) {
+                    console.warn('[CloudBase] 跳过上传（无法读取云端现状，避免覆盖云端数据）:', key);
+                    return false;
+                }
+                if (prevCloud) {
+                    payload = _unionArrayRecords(value, filterDeletedRecords(prevCloud, ledger));
+                    // 覆盖前留一份上一版快照：记录数骤降时保存，误覆盖可回滚
+                    if (prevCloud.length >= 20 && payload.length < prevCloud.length * 0.7) {
+                        try {
+                            await sb.from('app_data_store').upsert({
+                                store_key: key + '__prev',
+                                payload: prevCloud,
+                                updated_at: new Date().toISOString()
+                            }, { onConflict: 'store_key' });
+                        } catch (e) {}
+                    }
+                } else {
+                    payload = value;
+                }
             }
             await upsertWithReauth(key, payload);
             // 上传成功：清除持久化的本地保存时间戳，恢复正常接受云端刷新
@@ -1416,6 +1439,7 @@
                         <span id="reim-sync-status" class="text-xs px-2 py-1 rounded bg-gray-100 text-gray-500">未连接</span>
                         <div class="flex-1"></div>
                         <button type="button" id="reim-refresh-btn" class="btn-secondary"><i class="fa fa-refresh mr-2"></i>刷新</button>
+                        <button type="button" id="reim-audit-btn" class="btn-secondary" title="检查报销台账是否缺发票，缺失的一键补录"><i class="fa fa-search mr-2"></i>核对补录</button>
                         <button type="button" id="reim-sync-all-btn" class="btn-primary"><i class="fa fa-cloud-upload mr-2"></i>同步未同步</button>
                     </div>
 
@@ -4262,7 +4286,9 @@
                 : String(netRough);
             return '订单 ' + orderNumber + ' 产品「' + productName + '」累计发货净毛坯 ' + roughText
                 + '，已超过订单数量 ' + orderQty + ' 的千分之四（允许上限 ' + Number(limit.toFixed(2))
-                + '，超出 ' + Number(over.toFixed(2)) + '，约 ' + permille + '‰）。\n\n请确认是否继续保存？';
+                + '，超出 ' + Number(over.toFixed(2)) + '，约 ' + permille + '‰）。\n\n'
+                + '这只是超量提醒（订单数量 ' + orderQty + '，本次累计 ' + roughText + '），'
+                + '实际发货确实多于订单数量时点「确定」即可照常保存。';
         }
 
         // 按订单号汇总收发货流水
@@ -8294,6 +8320,46 @@
             setTimeout(function() { reimRefreshRecords(true); }, 100);
         }
 
+        // 核对电镀台账与报销台账：报销云端已缺失（被覆盖或删除）的发票一键补录回去。
+        // 背景：报销台账保存时是整表覆盖，任何一端用旧列表写一次就可能冲掉别处新增的发票；
+        // 而这类记录本地 syncedAt 仍是 'cloud'，「同步未同步」按钮会跳过它们，导致再也补不回来。
+        async function reimAuditAndRepair(silent) {
+            const cloudInvoices = await reimCloudGet(REIM_KEYS.invoices);
+            const norm = v => String(v || '').replace(/\s+/g, '').toUpperCase();
+            const cloudNos = new Set(cloudInvoices.map(r => norm(r.invoice_no)).filter(Boolean));
+            const local = getInvoiceRecords();
+            const missing = local.filter(r => {
+                const no = norm(r.number);
+                return no && !cloudNos.has(no);
+            });
+            if (!missing.length) {
+                if (!silent) showToast('报销台账已包含本地全部发票', 'success');
+                return 0;
+            }
+            let ok = 0, fail = 0;
+            const failedNos = [];
+            for (const rec of missing) {
+                try {
+                    const res = await reimSyncInvoiceRecord(rec);
+                    rec.cloudId = res.cloudId;
+                    rec.cloudStatus = res.status;
+                    rec.syncedAt = 'cloud';
+                    ok++;
+                } catch (e) {
+                    fail++;
+                    failedNos.push((rec.number || '') + '（' + (e.message || '失败') + '）');
+                    console.warn('发票补录失败', rec.number, e.message);
+                }
+            }
+            if (ok) saveInvoiceRecords(local);
+            if (typeof refreshInvoicePaymentViews === 'function') refreshInvoicePaymentViews();
+            if (!silent) {
+                showToast('补录完成：成功 ' + ok + ' 条' + (fail ? '，失败 ' + fail + ' 条：' + failedNos.join('；') : ''),
+                    fail ? 'warning' : 'success');
+            }
+            return ok;
+        }
+
         // 新建收发货单模态框处理
         document.addEventListener('DOMContentLoaded', function() {
             // 获取模态框元素
@@ -10402,6 +10468,13 @@
             const refreshBtn = document.getElementById('reim-refresh-btn');
             const syncAllBtn = document.getElementById('reim-sync-all-btn');
             if (refreshBtn) refreshBtn.addEventListener('click', function() { reimRefreshRecords(false); });
+            const auditBtn = document.getElementById('reim-audit-btn');
+            if (auditBtn) auditBtn.addEventListener('click', function() {
+                auditBtn.disabled = true;
+                reimAuditAndRepair(false)
+                    .catch(e => showToast('核对失败：' + e.message, 'danger'))
+                    .finally(() => { auditBtn.disabled = false; });
+            });
             if (syncAllBtn) syncAllBtn.addEventListener('click', function() {
                 syncAllBtn.disabled = true;
                 reimSyncAll().catch(e => showToast('同步失败：' + e.message, 'danger'))
