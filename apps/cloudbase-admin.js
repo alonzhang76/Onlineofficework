@@ -693,6 +693,26 @@
     if ((m = /^(contracts|receipts|returns|purchaseOrders)_(.+)$/.exec(k))) return m[1] + '（' + (COMPANY_LABELS[m[2]] || m[2]) + '）';
     return String(k).replace(/^(orderschedule|wicketorders|wage|purchase|incomeexpense|stainlessbusiness|saintysys)_+/, '');
   }
+  // ===== 本机浏览器缓存占用 =====
+  // localStorage 各浏览器上限约 5MB（同源共享）。写满后 setItem 抛 QuotaExceededError，
+  // 各处的 try-catch 会把它吞掉，表现为"保存了但刷新就没了/表格一片空白"。
+  // 这里在页首工具条常显占用，快满时变黄/变红，方便提前发现。
+  var LOCAL_LIMIT_BYTES = 5 * 1048576;
+  function localStorageUsage() {
+    try {
+      var proto = Object.getPrototypeOf(localStorage);
+      var total = 0;
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        var v = null;
+        try { v = proto.getItem.call(localStorage, k); } catch (e) { v = null; }
+        total += (k ? k.length : 0) + (v ? v.length : 0);
+      }
+      return total * 2; // UTF-16：每字符 2 字节
+    } catch (e) { return 0; }
+  }
+  function fmtMB(b) { return (b / 1048576).toFixed(1) + 'MB'; }
+
   function getCounts() {
     try {
       if (window.CloudbaseSync && typeof window.CloudbaseSync.getRecordCounts === 'function') {
@@ -1026,19 +1046,30 @@
     if (!_bar) return;
     var c = getCounts();
     if (!c) return;
+    var used = localStorageUsage();
+    var ratio = used / LOCAL_LIMIT_BYTES;
     var text = document.getElementById('cloudCountText');
     if (text) {
-      text.textContent = c.cloudLoaded
+      text.textContent = (c.cloudLoaded
         ? ('本地 ' + c.localTotal + ' · 云端 ' + c.cloudTotal)
-        : ('本地 ' + c.localTotal + ' · 云端 …');
+        : ('本地 ' + c.localTotal + ' · 云端 …')) + ' · 缓存 ' + fmtMB(used);
     }
     var bg = 'rgba(156,163,175,.95)';
     if (c.cloudLoaded) bg = (c.localTotal === c.cloudTotal) ? 'rgba(16,185,129,.95)' : 'rgba(245,158,11,.96)';
+    if (ratio >= 0.95) bg = 'rgba(239,68,68,.96)';
+    else if (ratio >= 0.8 && bg === 'rgba(16,185,129,.95)') bg = 'rgba(245,158,11,.96)';
     _cntPill.style.background = bg;
+    _cntPill.title = '本机浏览器缓存占用 ' + fmtMB(used) + ' / 上限约 ' + fmtMB(LOCAL_LIMIT_BYTES) +
+      (ratio >= 0.8 ? '（已接近上限，保存可能失败，请先点「保存」上传再清理浏览器缓存）' : '');
 
     if (_cntOpen && _cntPanel) {
       var html = '<div style="padding:2px 14px 8px;color:#6b7280;line-height:1.5;">'
         + '当前应用各数据集的记录条数。<br>云端明显多于本地时，用下方按钮把云端数据覆盖到本机；确认本机数据更全时才点页首「保存」上传。</div>'
+        + '<div style="padding:0 14px 8px;color:' + (ratio >= 0.8 ? '#dc2626' : '#6b7280') + ';line-height:1.5;">'
+        + '本机浏览器缓存占用：<b>' + fmtMB(used) + '</b> / 上限约 ' + fmtMB(LOCAL_LIMIT_BYTES)
+        + '（' + Math.round(ratio * 100) + '%）'
+        + (ratio >= 0.8 ? '<br>已接近上限：继续保存会写入失败（表现为保存了但刷新就没了）。请先点「保存」上传，再清理浏览器缓存。' : '')
+        + '</div>'
         + '<table style="width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;">'
         + '<tr style="color:#9ca3af;"><td style="padding:3px 14px;">数据集</td><td style="padding:3px 6px;text-align:right;">本地</td><td style="padding:3px 14px 3px 6px;text-align:right;">云端</td></tr>';
       (c.perKey || []).forEach(function (r) {

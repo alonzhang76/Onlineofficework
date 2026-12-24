@@ -22,7 +22,7 @@
   'use strict';
 
   // ===== 版本守卫：防止旧版 cloudbase-sync.js 在新版之后重新初始化 =====
-  var SYNC_VERSION = '20261223a';
+  var SYNC_VERSION = '20261224a';
   if (window.__CLOUDBASE_SYNC_VERSION__) {
     console.warn('[CloudbaseSync] 检测到已加载版本 ' + window.__CLOUDBASE_SYNC_VERSION__ +
       '，当前版本 ' + SYNC_VERSION + ' 跳过初始化');
@@ -370,6 +370,23 @@
   })();
   function toLocalKey(key) { return LOCAL_KEY_REMAP[key] || key; }
 
+  // ===== 大体积键：只留内存 + 云端，不写浏览器 localStorage =====
+  // 页面可用 window.CLOUDBASE_NO_LOCAL_CACHE_KEYS = ['xxx'] 覆盖；
+  // 未声明时按应用取下面的默认值（该应用的所有页面必须一致，否则换个页面又会把大文件写回本地）。
+  // 背景：同源 localStorage 上限约 5MB，wicketorders 的到货通知照片就占 1.1MB，
+  // 写满后 setItem 抛 QuotaExceededError 被各处 try-catch 吞掉 → "保存成功"但刷新即丢。
+  // 这些键的数据仍从云端加载到内存 cache，页面读写照常（只是不落盘、断网时看不到）。
+  var DEFAULT_NO_LOCAL_CACHE = {
+    wicketorders: ['deliveryNoticePhotos']
+  };
+  var NO_LOCAL_CACHE_KEYS = window.CLOUDBASE_NO_LOCAL_CACHE_KEYS || DEFAULT_NO_LOCAL_CACHE[APP_ID] || [];
+  function isNoLocalCache(key) {
+    if (!key) return false;
+    var orig = (REMAP_REVERSE[key] !== undefined) ? REMAP_REVERSE[key] : key;
+    if (NO_LOCAL_CACHE_KEYS.indexOf(orig) >= 0) return true;
+    return NO_LOCAL_CACHE_KEYS.indexOf(key) >= 0;
+  }
+
   // 应用自定义"永不同步"键（如端侧加密应用的明文数据键）：
   // window.CLOUDBASE_EXCLUDE_KEYS = ['exactKey', 'prefix*']（'*' 结尾表示前缀匹配）
   var EXCLUDE_KEYS = window.CLOUDBASE_EXCLUDE_KEYS || [];
@@ -460,12 +477,16 @@
     catch (e) { return null; }
   }
   function nativeSet(k, v) {
-    try { return _origSetItem.call(_lsInstance, k, v); }
-    catch (e) {}
+    // 大体积键不写本地：顺手清掉历史遗留的本地副本，把配额腾出来
+    if (isNoLocalCache(k)) {
+      try { _origRemoveItem.call(_lsInstance, k); } catch (e) {}
+      return;
+    }
+    try { return _origSetItem.call(_lsInstance, k, v); } catch (e) {}
   }
   // 读取某业务键的"当前本地值"原始字符串：原生写入失败过的键以内存 cache 为准
   function localRawValue(origKey) {
-    if (nativeStale[origKey] && cache[origKey] !== undefined) {
+    if ((nativeStale[origKey] || isNoLocalCache(origKey)) && cache[origKey] !== undefined) {
       try { return typeof cache[origKey] === 'string' ? cache[origKey] : JSON.stringify(cache[origKey]); }
       catch (e) {}
     }
@@ -732,11 +753,18 @@
         else if (REMAP_ORIGINALS[nk]) continue;
         else ok = nk;
         if (!isAppKey(ok) || shouldSkip(ok)) continue;
-        var raw = nativeGet(toLocalKey(ok));
+        var raw = localRawValue(ok);
         if (raw === null || raw === undefined || raw === '') { local[ok] = 0; continue; }
         try { local[ok] = countValue(JSON.parse(raw)); }
         catch (e) { local[ok] = 0; }
       }
+    } catch (e) {}
+    // 大体积键不落盘，不在上面的遍历结果里，改为从内存 cache 统计（否则条数面板会显示本地 0）
+    try {
+      NO_LOCAL_CACHE_KEYS.forEach(function (k) {
+        if (!k || !isAppKey(k) || shouldSkip(k)) return;
+        if (cache[k] !== undefined) local[k] = countValue(cache[k]);
+      });
     } catch (e) {}
 
     var union = {};
@@ -1571,7 +1599,8 @@
       // 上传成功后仍刷新 recentWrites，确保下一轮 refreshFromCloud 不会覆盖
       recentWrites[key] = Date.now();
       // 之前因配额满没写进原生存储的键，上传成功后尝试补写回原生存储
-      if (nativeStale[key] && cache[key] !== undefined) {
+      // （大体积键除外：它们本来就不落盘）
+      if (nativeStale[key] && cache[key] !== undefined && !isNoLocalCache(key)) {
         try {
           _origSetItem.call(_lsInstance, toLocalKey(key), typeof cache[key] === 'string' ? cache[key] : JSON.stringify(cache[key]));
           delete nativeStale[key];
@@ -1931,10 +1960,16 @@
   _StorageProto.setItem = function (key, value) {
     if (this === _lsInstance) {
       var _nativeOk = false;
-      try { _origSetItem.call(this, toLocalKey(key), value); _nativeOk = true; } catch (e) {
-        console.warn('[CloudbaseSync] 本机缓存写入失败（可能已超出浏览器 localStorage 配额），修改已保留在内存并将通过云端保存：', key, e && e.name ? e.name : e);
+      if (isNoLocalCache(key)) {
+        // 大体积键（照片/装柜档案）：只进内存 cache，不落盘，避免撑爆 5MB 配额
+        try { _origRemoveItem.call(this, toLocalKey(key)); } catch (e) {}
+        nativeStale[key] = true; // 读取/上传一律以 cache 为准
+      } else {
+        try { _origSetItem.call(this, toLocalKey(key), value); _nativeOk = true; } catch (e) {
+          console.warn('[CloudbaseSync] 本机缓存写入失败（可能已超出浏览器 localStorage 配额），修改已保留在内存并将通过云端保存：', key, e && e.name ? e.name : e);
+        }
+        if (_nativeOk) delete nativeStale[key]; else nativeStale[key] = true;
       }
-      if (_nativeOk) delete nativeStale[key]; else nativeStale[key] = true;
 
       var _prevCacheVal = cache[key];
       var _prevHadData = _prevCacheVal !== undefined && !isEmptyValue(_prevCacheVal);
@@ -2019,6 +2054,29 @@
     } catch (e) {
       // localStorage 不可用（不透明源文档），跳过本地遍历
     }
+
+    // 大体积键只存在于内存 cache（不落盘），上面按 localStorage 遍历不到，这里单独补进来，
+    // 否则「保存」永远推不上这些键的改动。
+    try {
+      NO_LOCAL_CACHE_KEYS.forEach(function (k) {
+        if (!k || shouldSkip(k) || !isAppKey(k)) return;
+        if (cache[k] === undefined) return;
+        for (var qi2 = 0; qi2 < keysToUpload.length; qi2++) {
+          if (keysToUpload[qi2].key === k) return;
+        }
+        var rawCache;
+        try { rawCache = typeof cache[k] === 'string' ? cache[k] : JSON.stringify(cache[k]); } catch (e) { return; }
+        if (rawCache === null || rawCache === undefined || rawCache === '') return;
+        var valCache;
+        try { valCache = JSON.parse(rawCache); } catch (e) { valCache = rawCache; }
+        if (isEmptyValue(valCache) && cloudCounts && (cloudCounts[k] || 0) > 0) {
+          console.warn('[CloudbaseSync] 跳过空值上传（云端已有 ' + cloudCounts[k] + ' 条，防止误清空）:', k);
+          emptySkipped.push(k);
+          return;
+        }
+        keysToUpload.push({ key: k, raw: rawCache });
+      });
+    } catch (e) {}
 
     if (keysToUpload.length === 0) {
       return { ok: false, msg: '本地无数据可上传（空库保护，避免清空云端）' };
