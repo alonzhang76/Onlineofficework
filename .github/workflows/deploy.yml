@@ -21,8 +21,17 @@ jobs:
         shell: bash
     timeout-minutes: 45
     steps:
+      - name: Harden git network
+        # 国内直连 github.com 偶发"传输一半被重置"，git 默认会一直挂着不返回（曾卡 62 分钟）。
+        # 这里设置低速阈值：速度低于 1KB/s 持续 60 秒即断开，让 Checkout 快速失败而不是占住并发槽。
+        run: |
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 60
+          echo "✅ 已设置 git 低速断流阈值（1KB/s / 60s）"
+
       - name: Checkout
         uses: actions/checkout@v5
+        timeout-minutes: 10
         with:
           # 需要拿到上一次提交做 diff，用来判断哪些子应用发生了变化
           fetch-depth: 2
