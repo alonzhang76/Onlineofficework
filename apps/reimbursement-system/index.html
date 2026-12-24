@@ -810,9 +810,6 @@ async function recoverCloudPath(r){
   const cands=[cloudPdfKey(r.company_short,r.direction,no)];
   const fallback=cloudPdfKey('','',no);
   if(!cands.includes(fallback))cands.push(fallback);
-  // 小程序上传的文件落在应用分区下（reimbursement/PDF/...），一并探测
-  const withPrefix=cands.map(p=>'reimbursement/'+p);
-  withPrefix.forEach(p=>{if(!cands.includes(p))cands.push(p)});
   for(const p of cands){
     try{
       await cbDownload(p);
@@ -855,20 +852,23 @@ async function relocateCloudPdf(rec,oldKey,newKey){
 }
 /* 台账中打开云端原件 */
 async function openCloudOriginal(encPath){
-  const p=decodeURIComponent(encPath);
-  // 小程序上传的原件在应用分区下（reimbursement/PDF/...），
-  // 旧记录里的路径可能少了这个前缀，逐个候选尝试
-  const cands=[p];
-  const bare=p.replace(/^\/+/,'');
-  if(!/^reimbursement\//.test(bare))cands.push('reimbursement/'+bare);
-  for(const c of cands){
-    try{
-      const url=await cbSignedUrl(c,300);
-      window.open(url,'_blank');
-      return;
-    }catch(e){/* 试下一个候选 */}
-  }
-  toast('云端原件打开失败：文件不存在或已被移动（可在录入页点「补传历史发票到云端」重试）','err');
+  try{
+    const url=await cbSignedUrl(decodeURIComponent(encPath),300);
+    window.open(url,'_blank');
+  }catch(e){toast('云端原件打开失败：'+(e.message||'文件不存在'),'err');}
+}
+/* 打开原件：没有 cloud_path 时按发票号到云端 PDF/ 目录现场查找并回写，
+   这样小程序上传、但记录里云路径丢失（同步覆盖等）的发票也能看到原件 */
+async function openOriginalFor(id){
+  try{
+    const list=await ReimStore.getInvoices();
+    const r=list.find(x=>x.id===id);
+    if(!r)return toast('发票不存在','err');
+    let p=r.cloud_path;
+    if(!p)p=await recoverCloudPath(r);
+    if(!p)return toast('云端找不到这张发票的原件，请在小程序重新上传或点「补传历史发票到云端」','err');
+    await openCloudOriginal(encodeURIComponent(p));
+  }catch(e){toast('打开原件失败：'+(e&&e.message||e),'err')}
 }
 /* 管理员：把历史发票 PDF 批量补传到云端四象限目录 */
 async function backfillCloud(){
@@ -1475,8 +1475,8 @@ async function loadLedger(page){
       btns.push(`<button class="btn btn-sm btn-success" onclick="wf(${r.id},'post')">入账</button>`);
     if(mine&&CAN.edit&&(ME.role==='admin'||['草稿','已驳回'].includes(r.status)))
       btns.push(`<button class="btn btn-sm btn-outline" onclick="openEdit(${r.id})">编辑</button>`);
-    if(r.cloud_path&&(ME.role!=='claimant'||mine))
-      btns.push(`<button class="btn btn-sm btn-outline" title="云端原件：${esc(r.cloud_path)}" onclick="openCloudOriginal('${encodeURIComponent(r.cloud_path)}')">☁ 原件</button>`);
+    if(ME.role!=='claimant'||mine)
+      btns.push(`<button class="btn btn-sm btn-outline" title="${r.cloud_path?'云端原件：'+esc(r.cloud_path):'点开时按发票号在云端 PDF 目录自动查找原件'}" onclick="openOriginalFor(${r.id})">☁ 原件</button>`);
     if(mine&&CAN.del&&(ME.role==='admin'||['草稿','已驳回'].includes(r.status)))
       btns.push(`<button class="btn btn-sm btn-danger" onclick="del(${r.id})">删</button>`);
     btns.push(`<button class="btn btn-sm btn-outline" onclick="openLogs(${r.id},'${r.invoice_no}')">记录</button>`);
