@@ -865,8 +865,11 @@ class PageController {
                     dataToUse = latestRecords;
                     shouldResetPage = true;
                 } else {
-                    // 否则使用当前的数据
-                    dataToUse = paginations.order.data;
+                    // 分页缓存里的数组可能因「删除/导入/云端更新」落后于 storage，
+                    // 表现为"点了删除、那条记录还在"。非筛选状态下始终以 storage 为准重新读取。
+                    const latestRecords = storage.getOrderRecords();
+                    paginations.order.data = latestRecords;
+                    dataToUse = latestRecords;
                 }
             }
         }
@@ -1351,8 +1354,10 @@ class PageController {
                     dataToUse = latestRecords;
                     shouldResetPage = true;
                 } else {
-                    // 否则使用当前的数据
-                    dataToUse = paginations.export.data;
+                    // 非筛选状态：始终以 storage 为准，避免删除后仍渲染分页缓存里的旧数组
+                    const latestRecords = storage.getExportRecords();
+                    paginations.export.data = latestRecords;
+                    dataToUse = latestRecords;
                 }
             }
         }
@@ -1595,8 +1600,10 @@ class PageController {
                     dataToUse = latestRecords;
                     shouldResetPage = true;
                 } else {
-                    // 否则使用当前的数据
-                    dataToUse = paginations.receipt.data;
+                    // 非筛选状态：始终以 storage 为准，避免删除后仍渲染分页缓存里的旧数组
+                    const latestRecords = storage.getReceiptRecords();
+                    paginations.receipt.data = latestRecords;
+                    dataToUse = latestRecords;
                 }
             }
         }
@@ -1901,8 +1908,10 @@ class PageController {
                     dataToUse = latestRecords;
                     shouldResetPage = true;
                 } else {
-                    // 否则使用当前的数据
-                    dataToUse = paginations.invoice.data;
+                    // 非筛选状态：始终以 storage 为准（latestRecords 已在函数开头读取），
+                    // 避免删除后仍渲染分页缓存里的旧数组
+                    paginations.invoice.data = latestRecords;
+                    dataToUse = latestRecords;
                 }
             }
         }
@@ -2370,8 +2379,10 @@ class PageController {
                     dataToUse = latestRecords;
                     shouldResetPage = true;
                 } else {
-                    // 否则使用当前的数据
-                    dataToUse = paginations.payment.data;
+                    // 非筛选状态：始终以 storage 为准，避免删除后仍渲染分页缓存里的旧数组
+                    const latestRecords = storage.getPaymentRecords();
+                    paginations.payment.data = latestRecords;
+                    dataToUse = latestRecords;
                 }
             }
         }
@@ -7361,10 +7372,15 @@ function editOrder(id) {
 // 删除订单
 function deleteOrder(id) {
     if (confirm('确定要删除这条订单记录吗？')) {
+        const beforeCount = storage.getOrderRecords().length;
         const success = storage.deleteOrderRecord(id);
         if (success) {
-            pageController.showNotification('订单记录删除成功', 'success');
+            const afterCount = storage.getOrderRecords().length;
+            console.log('[订单管理] 已删除 id=' + id + '，记录数 ' + beforeCount + ' → ' + afterCount);
+            // 分页缓存同步为最新数据，避免表格仍显示刚删掉的那条
+            paginations.order.setData(storage.getOrderRecords());
             pageController.renderOrderTable();
+            pageController.showNotification('订单记录删除成功', 'success');
         } else {
             pageController.showNotification('订单记录不存在', 'error');
         }
