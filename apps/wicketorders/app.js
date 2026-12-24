@@ -845,8 +845,11 @@ class PageController {
             // preservePage 为 true 时（如编辑记录后刷新）保持当前页码，不跳回第一页
             shouldResetPage = !preservePage;
         } else {
-            // 检查是否处于过滤状态（当filteredData和data长度不同时，说明经过了筛选）
-            isFiltered = paginations.order.filteredData.length !== paginations.order.data.length;
+            // 检查是否处于过滤状态（filteredData 与 data 长度不同说明经过了筛选）
+            // ⚠️ 筛选结果为 0 条时不能算"处于筛选状态"：否则一次搜不到东西之后，
+            // 所有不带参数的渲染都会永远走 filteredData=[] 这条分支，表现为"订单全部消失"（数据其实还在 storage）。
+            isFiltered = paginations.order.filteredData.length > 0 &&
+                paginations.order.filteredData.length !== paginations.order.data.length;
             // 没有传入过滤数据时
             if (isFiltered) {
                 // 如果处于过滤状态，继续使用过滤后的数据
@@ -917,6 +920,19 @@ class PageController {
             
             // 始终显示筛选后的订单数量、数量合计和金额合计
             orderCountWrapper.innerHTML = `订单数量: <strong>${pagination.totalItems}</strong> <span class="text-gray-500">|</span> 数量合计: <strong>${totalQuantity.toFixed(2)}</strong> <span class="text-gray-500">|</span> 金额合计: <strong>${totalAmount.toFixed(2)}</strong>` + (selectedAmount > 0 ? ` <span class="text-gray-500">|</span> 已勾选金额合计: <strong style="color: #059669;">${selectedAmount.toFixed(2)}</strong>` : '');
+        }
+        
+        // 自愈：算出来要显示 0 行，但 storage 里明明还有记录 → 说明分页/筛选状态错乱，
+        // 直接用 storage 全量重绘一次，避免用户看到"订单全部消失"（数据其实都在）。
+        if (currentPageData.length === 0 && !filteredData) {
+            try {
+                const _allNow = storage.getOrderRecords();
+                if (_allNow.length > 0) {
+                    console.warn('[订单管理] 表格算出 0 行但 storage 有 ' + _allNow.length + ' 条，已自动改为显示全部');
+                    this.renderOrderTable(_allNow);
+                    return;
+                }
+            } catch (e) {}
         }
         
         if (currentPageData.length === 0) {
@@ -1333,8 +1349,8 @@ class PageController {
         let dataToUse;
         let shouldResetPage = false;
         
-        // 检查是否处于过滤状态
-        const isFiltered = JSON.stringify(paginations.export.filteredData) !== JSON.stringify(paginations.export.data);
+        // 检查是否处于过滤状态（筛选结果为 0 条不算，否则会把表格永久锁成空表）
+        const isFiltered = paginations.export.filteredData.length > 0 && JSON.stringify(paginations.export.filteredData) !== JSON.stringify(paginations.export.data);
         
         // 如果传入了过滤后的数据，使用它并重置页码
         if (filteredData) {
@@ -1579,8 +1595,8 @@ class PageController {
         let dataToUse;
         let shouldResetPage = false;
         
-        // 检查是否处于过滤状态
-        const isFiltered = JSON.stringify(paginations.receipt.filteredData) !== JSON.stringify(paginations.receipt.data);
+        // 检查是否处于过滤状态（筛选结果为 0 条不算，否则会把表格永久锁成空表）
+        const isFiltered = paginations.receipt.filteredData.length > 0 && JSON.stringify(paginations.receipt.filteredData) !== JSON.stringify(paginations.receipt.data);
         
         // 如果传入了过滤后的数据，使用它并重置页码
         if (filteredData) {
@@ -1889,8 +1905,9 @@ class PageController {
             dataToUse = filteredData;
             shouldResetPage = true;
         } else {
-            // 检查是否处于过滤状态（当filteredData和data长度不同时，说明经过了筛选）
-            isFiltered = paginations.invoice.filteredData.length !== paginations.invoice.data.length;
+            // 检查是否处于过滤状态（筛选结果为 0 条不算，否则会把表格永久锁成空表）
+            isFiltered = paginations.invoice.filteredData.length > 0 &&
+                paginations.invoice.filteredData.length !== paginations.invoice.data.length;
             // 没有传入过滤数据时
             if (isFiltered) {
                 // 如果处于过滤状态，继续使用过滤后的数据
@@ -2358,8 +2375,8 @@ class PageController {
         let dataToUse;
         let shouldResetPage = false;
         
-        // 检查是否处于过滤状态
-        const isFiltered = JSON.stringify(paginations.payment.filteredData) !== JSON.stringify(paginations.payment.data);
+        // 检查是否处于过滤状态（筛选结果为 0 条不算，否则会把表格永久锁成空表）
+        const isFiltered = paginations.payment.filteredData.length > 0 && JSON.stringify(paginations.payment.filteredData) !== JSON.stringify(paginations.payment.data);
         
         // 如果传入了过滤后的数据，使用它并重置页码
         if (filteredData) {
