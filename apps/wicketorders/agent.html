@@ -174,9 +174,7 @@ tfoot td{background:#f8fafc;font-weight:650;border-top:1px solid var(--border);p
 .btn-add:active{transform:translateY(0);box-shadow:0 1px 2px rgba(37,99,235,.28)}
 .btn-add.exp{border-color:#d97706;background:linear-gradient(180deg,#f59e0b,#d97706);box-shadow:0 1px 3px rgba(217,119,6,.28)}
 .btn-add.exp:hover{box-shadow:0 3px 9px rgba(217,119,6,.34)}
-.btn-add.pay{border-color:#059669;background:linear-gradient(180deg,#10b981,#059669);box-shadow:0 1px 3px rgba(5,150,105,.28)}
-.btn-add.pay:hover{box-shadow:0 3px 9px rgba(5,150,105,.34)}
-/* 卡片标题旁的跳转按钮（如「收汇流水」） */
+/* 卡片标题旁的跳转按钮（如「收汇流水」「货款流水」） */
 .head-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .btn-jump{padding:4px 11px;border:1px solid #93c5fd;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:10.5px;font-weight:650;cursor:pointer;white-space:nowrap}
 .btn-jump:hover{background:#dbeafe;border-color:#60a5fa}
@@ -880,11 +878,11 @@ textarea:focus {
       <!-- 货款收付记录：来源「记录中心 → ⑤ 货款流水」，只读返填 -->
       <div class="card">
         <div class="card-head">
-          <h3>货款收付记录 <small>Advance · Progress · Balance</small></h3>
-          <div class="head-tools">
-            <span class="hinttxt">预付款 / 进度款 / 尾款统一在「记录中心 → ⑤ 货款流水」登记，此处只读返填</span>
-            <button class="btn-add pay" id="btnAddPay" title="登记预付款 / 进度款 / 尾款">＋ 登记货款</button>
+          <div class="head-title">
+            <h3>货款收付记录 <small>Advance · Progress · Balance</small></h3>
+            <button class="btn-jump" id="btnGoPayFlow" title="货款统一在「记录中心 → ⑤ 货款流水」登记，本表按订单号只读返填">💳 货款流水</button>
           </div>
+          <span class="hinttxt">预付款 / 进度款 / 尾款统一在「记录中心 → ⑤ 货款流水」登记，此处只读返填</span>
         </div>
         <div class="card-body">
           <div class="owe-box">
@@ -4677,7 +4675,7 @@ function syncTopbarTools(){
 function openCenter(){autoSyncBusinessData();renderCenter();$('#invoiceStatsView').style.display='none';const _rv=$('#receivableView');if(_rv)_rv.style.display='none';$('#centerView').style.display='flex';syncTopbarTools()}
 $('#btnOpenCenter').onclick=openCenter;
 $('#btnGoReceiptFlow').onclick=()=>openCenterTab('receipts');
-$('#btnAddPay').onclick=()=>openLedgerForm('payments',null);
+$('#btnGoPayFlow').onclick=()=>openCenterTab('payflow');
 $('#btnCloseCenter').onclick=()=>{$('#centerView').style.display='none';renderAll();syncTopbarTools()};
 $('#cvTabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab)});
 $('#cvHead').addEventListener('click',e=>{
