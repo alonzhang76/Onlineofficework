@@ -1091,7 +1091,7 @@ function boot(user){
   // 路径相对本 HTML 所在目录解析（apps/reimbursement-system/ 及其 static/ 副本深度不同）
   if((user.role==='admin'||(user.username||'').toLowerCase()==='alonzhang')&&!window.CloudAdmin){
     const s=document.createElement('script');
-    s.src=new URL('../cloudbase-admin.js?v=20261224a',location.href).href;
+    s.src=new URL('../cloudbase-admin.js?v=20261224b',location.href).href;
     document.head.appendChild(s);
     // 非管理员（alonzhang）隐藏「清空云端」按钮，仅保留备份/恢复等安全操作
     if(user.role!=='admin')document.documentElement.classList.add('reim-non-admin');
