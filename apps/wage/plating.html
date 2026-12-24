@@ -1447,6 +1447,7 @@
                         <div class="flex-1"></div>
                         <button type="button" id="reim-refresh-btn" class="btn-secondary"><i class="fa fa-refresh mr-2"></i>刷新</button>
                         <button type="button" id="reim-audit-btn" class="btn-secondary" title="检查报销台账是否缺发票，缺失的一键补录"><i class="fa fa-search mr-2"></i>核对补录</button>
+                        <button type="button" id="reim-dedupe-btn" class="btn-secondary" title="合并本地多余的重复发票/付款记录，并同步到云端"><i class="fa fa-clone mr-2"></i>清理重复</button>
                         <button type="button" id="reim-sync-all-btn" class="btn-primary"><i class="fa fa-cloud-upload mr-2"></i>同步未同步</button>
                     </div>
 
@@ -3906,13 +3907,19 @@
         }
 
         // ======== 记录去重 ========
+        // 发票号归一化：去掉空格、连字符等非字母数字字符后再比较，
+        // 避免“2632 2000 0098 2492 6891”和“26322000009824926891”被当成两张发票
+        function normInvoiceNo(v) {
+            return String(v == null ? '' : v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        }
+
         // 发票：同一张发票（发票号相同）被多次回流时只保留一条，并补齐缺失字段
         function dedupeInvoiceRecords(records) {
             const out = [];
             const idxByKey = Object.create(null);
             (records || []).forEach(rec => {
                 if (!rec) return;
-                const no = String(rec.number || '').replace(/\s+/g, '').toUpperCase();
+                const no = normInvoiceNo(rec.number);
                 const key = no
                     ? 'no:' + no
                     : 'k:' + (rec.orderIds || [rec.orderId]).filter(Boolean).join(',')
@@ -3991,6 +3998,27 @@
         }
 
         // 清理历史重复数据并刷新视图，返回清理条数
+        let _invoicePaymentDedupeTimer = null;
+        function scheduleInvoicePaymentDedupe() {
+            clearTimeout(_invoicePaymentDedupeTimer);
+            _invoicePaymentDedupeTimer = setTimeout(async function () {
+                let removed = 0;
+                try { removed = cleanupDuplicatePlatingRecords(true); } catch (e) { return; }
+                if (!removed) return;
+                try {
+                    if (typeof window.flushKeyUpload === 'function') {
+                        await window.flushKeyUpload('dyf_invoices', getInvoiceRecords());
+                        await window.flushKeyUpload('dyf_payments', getPaymentRecords());
+                    }
+                    if (typeof window.__flushLocalCache === 'function') { try { window.__flushLocalCache(); } catch (e) {} }
+                } catch (e) {
+                    console.warn('[电镀管理] 重复记录合并后上传失败:', e && e.message);
+                }
+                showToast('已自动合并 ' + removed + ' 条重复记录', 'success');
+            }, 1200);
+        }
+        window.scheduleInvoicePaymentDedupe = scheduleInvoicePaymentDedupe;
+
         function cleanupDuplicatePlatingRecords(silent) {
             const beforeInvoices = getInvoiceRecords();
             const beforePayments = getPaymentRecords();
@@ -8228,8 +8256,9 @@
                         syncedAt: 'cloud'
                     };
                     if (projOrders.length) mapped.orderIds = projOrders;
+                    const mappedNo = normInvoiceNo(mapped.number);
                     const idx = localInvoices.findIndex(r => (r.cloudId && String(r.cloudId) === String(c.id))
-                        || (r.number && r.number === mapped.number));
+                        || (mappedNo && normInvoiceNo(r.number) === mappedNo));
                     if (idx >= 0) localInvoices[idx] = Object.assign({}, localInvoices[idx], mapped);
                     else localInvoices.push(mapped);
 
@@ -8268,7 +8297,7 @@
                         rows.forEach(payRow => {
                             const pIdx = localPayments.findIndex(r =>
                                 (r.cloudId && String(r.cloudId) === String(payRow.cloudId))
-                                || (r.invoiceNo && r.invoiceNo === payRow.invoiceNo && r.orderId === payRow.orderId));
+                                || (normInvoiceNo(r.invoiceNo) && normInvoiceNo(r.invoiceNo) === normInvoiceNo(payRow.invoiceNo) && r.orderId === payRow.orderId));
                             if (pIdx >= 0) localPayments[pIdx] = Object.assign({}, localPayments[pIdx], payRow);
                             else localPayments.push(payRow);
                         });
@@ -8284,7 +8313,7 @@
                     const idx = localPayments.findIndex(r => (r.cloudId && String(r.cloudId) === String(p.id))
                         || (r.orderId === mapped.orderId && r.date === mapped.date
                             && Math.abs(Number(r.amount || 0) - mapped.amount) < 0.01
-                            && String(r.invoiceNo || '') === mapped.invoiceNo));
+                            && normInvoiceNo(r.invoiceNo) === normInvoiceNo(mapped.invoiceNo)));
                     if (idx >= 0) localPayments[idx] = Object.assign({}, localPayments[idx], mapped);
                     else localPayments.push(mapped);
                 });
@@ -10583,6 +10612,27 @@
                     .finally(() => { syncAllBtn.disabled = false; });
             });
 
+            // 清理重复：合并本机的重复发票/付款，并把合并结果上传云端，让其它电脑看到一致数据
+            const dedupeBtn = document.getElementById('reim-dedupe-btn');
+            if (dedupeBtn) dedupeBtn.addEventListener('click', async function() {
+                dedupeBtn.disabled = true;
+                try {
+                    const removed = cleanupDuplicatePlatingRecords(true);
+                    if (!removed) { showToast('没有发现重复的发票或付款记录', 'success'); return; }
+                    let err = '';
+                    try {
+                        if (typeof window.flushKeyUpload === 'function') {
+                            await window.flushKeyUpload('dyf_invoices', getInvoiceRecords());
+                            await window.flushKeyUpload('dyf_payments', getPaymentRecords());
+                        }
+                        if (typeof window.__flushLocalCache === 'function') { try { window.__flushLocalCache(); } catch (e) {} }
+                    } catch (e) { err = (e && e.message) ? e.message : String(e); }
+                    showToast(err
+                        ? ('已清理 ' + removed + ' 条（仅本地），上传云端失败：' + err)
+                        : ('已清理 ' + removed + ' 条重复记录，并已同步到云端'), err ? 'warning' : 'success');
+                } finally { dedupeBtn.disabled = false; }
+            });
+
             // 历史重复数据（发票被多次回流、同一笔付款被重复写入）在首次进入时清理一次
             try { if (typeof cleanupDuplicatePlatingRecords === 'function') cleanupDuplicatePlatingRecords(true); } catch (e) {}
 
@@ -10596,6 +10646,8 @@
                 const keys = (e && e.detail && e.detail.keys) || [];
                 if (!keys.length || keys.indexOf('dyf_invoices') >= 0 || keys.indexOf('dyf_payments') >= 0) {
                     if (typeof refreshInvoicePaymentViews === 'function') refreshInvoicePaymentViews();
+                    // 云端发票/付款数据到位后自动合并重复（只在真发现重复时才写回并上传）
+                    if (typeof scheduleInvoicePaymentDedupe === 'function') scheduleInvoicePaymentDedupe();
                 }
                 // 订单/收发货/结算数据云端就绪后重算订单汇总：
                 // 独立打开的只读页首次渲染时 wage_orders 可能尚未拉取，完成状态和绿色行需在这里补上
