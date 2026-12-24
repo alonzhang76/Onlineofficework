@@ -1236,6 +1236,12 @@
                                         <i class="fa fa-file-excel-o mr-2"></i> 导出
                                     </button>
                                 </div>
+                                <div class="w-full md:w-auto">
+                                    <button id="deliveries-batch-delete-btn" class="btn-danger flex items-center"
+                                        title="永久删除勾选的收发货记录（不可恢复）">
+                                        <i class="fa fa-trash mr-2"></i> 批量删除
+                                    </button>
+                                </div>
 
                             </div>
                             <div class="overflow-x-auto">
@@ -1320,6 +1326,7 @@
                                     </div>
                                 </div>
                                 <span class="text-sm text-gray-500 order-summary-count" id="orderSummaryCount"></span>
+                                <span id="orderSummarySelectionBar" style="display:none"></span>
                             </div>
                             <div class="overflow-x-auto">
                                 <table class="min-w-full divide-y divide-gray-200" id="orderSummaryTable">
@@ -4920,6 +4927,7 @@
             renderOrderSummaryTotalRow(orderNums);
             updateOrderSummaryPagination(total, totalPages);
             syncOrderSummarySelectAll();
+            updateOrderSummarySelectionBar();
         }
 
         // 订单汇总：生成分页控件
@@ -4992,6 +5000,30 @@
             const checkboxes = Array.from(document.querySelectorAll('#orderSummaryTableBody .order-summary-checkbox'));
             selectAll.checked = checkboxes.length > 0 && checkboxes.every(cb => cb.checked);
         }
+
+        // 订单汇总：勾选记录的结算金额合计（绿底白字，显示在表格上方）
+        function updateOrderSummarySelectionBar() {
+            const bar = document.getElementById('orderSummarySelectionBar');
+            if (!bar) return;
+            const boxes = Array.from(document.querySelectorAll('#orderSummaryTableBody .order-summary-checkbox:checked'));
+            if (!boxes.length) {
+                bar.style.display = 'none';
+                bar.textContent = '';
+                return;
+            }
+            let sum = 0;
+            boxes.forEach(cb => {
+                const tr = cb.closest('tr');
+                if (!tr) return;
+                const cell = tr.querySelector('.order-settlement-amount');
+                if (cell) sum += parseFloat(String(cell.textContent).replace(/[^0-9.\-]/g, '')) || 0;
+            });
+            bar.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#059669;color:#fff;'
+                + 'padding:6px 12px;border-radius:6px;font-size:13px;font-weight:600;letter-spacing:.2px;';
+            bar.innerHTML = '已选 <span>' + boxes.length + '</span> 条 · 结算金额合计 '
+                + '<span style="font-size:15px;font-weight:700">¥' + formatNumber(sum, 2) + '</span>';
+        }
+        window.updateOrderSummarySelectionBar = updateOrderSummarySelectionBar;
 
         // 对账单：HTML 转义
         function escapeStatementHtml(value) {
@@ -5851,7 +5883,7 @@
                 
                 // 对于收发货表格，先添加复选框列
                 if (tableName === 'deliveries') {
-                    rowHTML += '<td class="table-cell"><input type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary deliveries-select-row"></td>';
+                    rowHTML += '<td class="table-cell"><input type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary deliveries-select-row" data-row-index="' + originalIndex + '"></td>';
                 }
 
                 // 开票 / 付款记录：复选框列，用于勾选部分记录汇总金额
@@ -7771,10 +7803,11 @@
                 orderSummaryTableBody.addEventListener('change', handleOrderSettlementChange);
                 orderSummaryTableBody.addEventListener('focusout', handleOrderSettlementChange);
 
-                // 单行勾选变化时同步表头全选框
+                // 单行勾选变化时同步表头全选框 + 勾选合计条
                 orderSummaryTableBody.addEventListener('change', function(event) {
                     if (event.target && event.target.classList.contains('order-summary-checkbox')) {
                         syncOrderSummarySelectAll();
+                        updateOrderSummarySelectionBar();
                     }
                 });
             }
@@ -7827,6 +7860,7 @@
                 orderSummarySelectAll.addEventListener('change', function() {
                     const checkboxes = document.querySelectorAll('#orderSummaryTableBody .order-summary-checkbox');
                     checkboxes.forEach(cb => { cb.checked = orderSummarySelectAll.checked; });
+                    updateOrderSummarySelectionBar();
                 });
             }
 
@@ -10326,6 +10360,17 @@
                     });
                 });
             }
+
+            // 收发货表格：批量删除
+            const deliveriesBatchDeleteBtn = document.getElementById('deliveries-batch-delete-btn');
+            if (deliveriesBatchDeleteBtn) {
+                deliveriesBatchDeleteBtn.addEventListener('click', function() {
+                    deliveriesBatchDeleteBtn.disabled = true;
+                    Promise.resolve(batchDeleteDeliveries())
+                        .catch(e => showToast('批量删除失败：' + (e && e.message ? e.message : e), 'danger'))
+                        .finally(() => { deliveriesBatchDeleteBtn.disabled = false; });
+                });
+            }
         }
         
         // 页面加载完成后初始化全选功能
@@ -10337,6 +10382,63 @@
             initExportExcelFeature();
         });
         
+        // 收发货：批量永久删除勾选的记录
+        async function batchDeleteDeliveries() {
+            const config = tableConfigs.deliveries;
+            if (!config) return;
+            const boxes = Array.from(document.querySelectorAll('#deliveriesTableBody .deliveries-select-row:checked'));
+            if (!boxes.length) {
+                alert('请先勾选要删除的收发货记录');
+                return;
+            }
+            const indexes = Array.from(new Set(boxes
+                .map(cb => parseInt(cb.getAttribute('data-row-index'), 10))
+                .filter(i => Number.isInteger(i) && i >= 0 && i < config.originalData.length)))
+                .sort((a, b) => b - a); // 从后往前删，避免索引错位
+            if (!indexes.length) {
+                alert('未找到勾选记录对应的数据，请刷新后重试');
+                return;
+            }
+            if (!confirm('确定要永久删除勾选的 ' + indexes.length + ' 条收发货记录吗？\n\n删除后不可恢复，并会同步删除云端数据。')) return;
+
+            let removed = 0;
+            indexes.forEach(i => {
+                const rec = config.originalData[i];
+                if (!rec) return;
+                // 登记删除签名，防止上传时被云端"并集"合并回来
+                if (typeof window.platingMarkDeleted === 'function') {
+                    window.platingMarkDeleted(rec);
+                }
+                config.originalData.splice(i, 1);
+                removed++;
+            });
+            if (!removed) return;
+
+            localStorage.setItem('deliveriesData', JSON.stringify(config.originalData));
+            config.data = [...config.originalData];
+            applyDefaultSort('deliveries');
+            if (config.currentFilters) applyFiltersToCurrentData('deliveries');
+            renderTable('deliveries');
+            updateOrderRetainQuantity();
+            renderOrderSummary();
+            const selectAll = document.getElementById('deliveries-select-all');
+            if (selectAll) selectAll.checked = false;
+
+            let cloudError = '';
+            try {
+                if (typeof window.platingFlushDeletedLedger === 'function') await window.platingFlushDeletedLedger();
+                if (typeof window.flushKeyUpload === 'function') await window.flushKeyUpload('deliveriesData', config.originalData);
+                if (typeof window.__flushLocalCache === 'function') { try { window.__flushLocalCache(); } catch (e) {} }
+            } catch (err) {
+                cloudError = (err && err.message) ? err.message : String(err);
+                console.warn('[电镀管理] 批量删除同步云端失败:', cloudError);
+            }
+            showToast(cloudError
+                ? '已删除 ' + removed + ' 条（本地），同步云端失败：' + cloudError
+                : '已永久删除 ' + removed + ' 条收发货记录', cloudError ? 'warning' : 'success');
+        }
+        window.batchDeleteDeliveries = batchDeleteDeliveries;
+
         // 显示Toast提示
         function showToast(message, type = 'success') {
             const toast = document.getElementById('toast');
