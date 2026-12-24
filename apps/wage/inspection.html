@@ -1342,7 +1342,7 @@ function delProductOf(id){
   if(products.length<=1)return alert('至少保留一个产品。');
   const p=products.find(x=>x.id===id);if(!p)return;
   if(!confirm(`确定删除产品「${p.model||'未命名'}」及其全部测量部位、标注和抽检记录？`))return;
-  products=products.filter(x=>x.id!==id);
+  products=products.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
   if(curId===id){ cur=products[0]; curId=cur.id; save('pis_cur_prod',curId); }
   save(LS,products); loadProductUI(); renderCat();
 }
@@ -1418,7 +1418,7 @@ function selectItem(kind,id){
 }
 function delItem(kind,id){
   const A=getAnn();
-  A[K2A[kind]]=A[K2A[kind]].filter(o=>o.id!==id);
+  A[K2A[kind]]=A[K2A[kind]].filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
   if(kind==='part')getAnn().points=getAnn().points;
   if(sel.id===id)sel={kind:null,id:null};
   persist();

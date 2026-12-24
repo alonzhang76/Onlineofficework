@@ -1,3 +1,49 @@
+// 按 id 安全删除：只删第一条匹配，绝不因为 id 重复/缺失而一次删掉多条
+// 按 id 安全删除：只删第一条匹配，绝不因为 id 重复/缺失而一次删掉多条
+function safeRemoveById(list, id) {
+    const arr = Array.isArray(list) ? list.slice() : [];
+    const idx = arr.findIndex(r => String(r && r.id) === String(id));
+    if (idx < 0) return arr;
+    const dup = arr.filter(r => String(r && r.id) === String(id)).length;
+    if (dup > 1) console.warn('[删除] 有 ' + dup + ' 条记录共用同一个 id（' + id + '），本次只删除其中一条');
+    arr.splice(idx, 1);
+    return arr;
+}
+
+// 修复历史数据里重复/缺失的 id：同 id 多条会导致"删一条删一片"、编辑改错行
+function repairDuplicateIds() {
+    const targets = ['orderRecords', 'exportRecords', 'receiptRecords', 'invoiceRecords',
+        'paymentRecords', 'customerRecords', 'memoRecords'];
+    let fixed = 0;
+    targets.forEach(prop => {
+        let list;
+        try { list = storage[prop]; } catch (e) { return; }
+        if (!Array.isArray(list) || !list.length) return;
+        const seen = Object.create(null);
+        let changed = false;
+        list.forEach((r, i) => {
+            if (!r || typeof r !== 'object') return;
+            const idStr = (r.id === undefined || r.id === null) ? '' : String(r.id);
+            if (!idStr || seen[idStr]) {
+                r.id = Date.now().toString() + '_' + i + Math.random().toString(36).substr(2, 6);
+                fixed++;
+                changed = true;
+            } else {
+                seen[idStr] = true;
+            }
+        });
+        if (changed) {
+            try { storage[prop] = list; } catch (e) {}
+        }
+    });
+    if (fixed > 0) {
+        console.warn('[订单管理] 已修复 ' + fixed + ' 条重复/缺失的记录 id');
+        try { pageController.showNotification('已自动修复 ' + fixed + ' 条重复的记录编号', 'success'); } catch (e) {}
+    }
+    return fixed;
+}
+window.repairDuplicateIds = repairDuplicateIds;
+
 // 存储管理对象
 const storage = {
     // 初始化存储结构
@@ -151,14 +197,19 @@ const storage = {
     },
     
     // 删除订单记录
+    // 注意：必须只删"第一条匹配"，不能 filter 掉所有相同 id 的记录。
+    // 历史导入/多端同步可能产生重复 id，用 filter 会把同 id 的几百条一起删掉。
     deleteOrderRecord(id) {
         const records = this.orderRecords;
-        const newRecords = records.filter(record => record.id !== id);
-        if (newRecords.length < records.length) {
-            this.orderRecords = newRecords;
-            return true;
+        const idx = records.findIndex(record => String(record.id) === String(id));
+        if (idx === -1) return false;
+        const dupCount = records.filter(record => String(record.id) === String(id)).length;
+        if (dupCount > 1) {
+            console.warn('[订单管理] 检测到 ' + dupCount + ' 条记录共用同一个 id（' + id + '），本次只删除其中一条');
         }
-        return false;
+        records.splice(idx, 1);
+        this.orderRecords = records;
+        return true;
     },
     
     // 添加出口记录
@@ -190,7 +241,7 @@ const storage = {
     // 删除收汇记录
     deleteReceiptRecord(id) {
         const records = this.receiptRecords;
-        const newRecords = records.filter(record => record.id !== id);
+        const newRecords = safeRemoveById(records, id);
         if (newRecords.length < records.length) {
             this.receiptRecords = newRecords;
             return true;
@@ -4440,7 +4491,7 @@ function deleteExport(id) {
         // 获取当前所有出口记录
         const exportRecords = storage.getExportRecords();
         // 过滤掉要删除的记录
-        const updatedRecords = exportRecords.filter(item => item.id !== id);
+        const updatedRecords = safeRemoveById(exportRecords, id);
         // 保存到存储
         storage.exportRecords = updatedRecords;
         
@@ -6946,6 +6997,8 @@ function updateInvoiceReceiptTotal(orderNo) {
 window.addEventListener('load', function() {
     // 初始化存储结构
     storage.init();
+    // 修复历史数据中重复/缺失的 id：同 id 多条会导致删除N条、编辑错行
+    try { repairDuplicateIds(); } catch (e) { console.warn('[订单管理] 修复重复 id 失败', e); }
     // 数据迁移：为历史订单补充默认业务模式（外贸代理）
     (function migrateBusinessMode() {
         const orders = storage.orderRecords;
@@ -7668,7 +7721,7 @@ function editReceipt(id) {
 function deleteReceipt(id) {
     if (confirm('确定要删除这条收汇记录吗？')) {
         const records = storage.receiptRecords;
-        const newRecords = records.filter(record => record.id !== id);
+        const newRecords = safeRemoveById(records, id);
         if (newRecords.length < records.length) {
             storage.receiptRecords = newRecords;
             pageController.showNotification('收汇记录删除成功', 'success');
@@ -9158,10 +9211,11 @@ function importPaymentExcel() {
                 const jsonData = XLSX.utils.sheet_to_json(worksheet);
                 
                 // 处理导入的数据
-                jsonData.forEach(row => {
+                jsonData.forEach((row, rowIndex) => {
                     // 转换数据格式
                     const paymentRecord = {
-                        id: Date.now().toString(),
+                        // 同一毫秒内导入多行时 Date.now() 会完全相同，必须拼行号+随机串保证唯一
+                        id: Date.now().toString() + '_' + rowIndex + Math.random().toString(36).substr(2, 6),
                         customer: row['客户'] || '',
                         orderNo: row['订单号'] || '',
                         paymentDate: row['付款日期'] || '',
@@ -9568,7 +9622,7 @@ function deleteInvoiceRecord(id) {
         const invoiceRecords = storage.getInvoiceRecords();
         
         // 过滤掉要删除的记录
-        const updatedRecords = invoiceRecords.filter(record => record.id !== id);
+        const updatedRecords = safeRemoveById(invoiceRecords, id);
         
         if (updatedRecords.length < invoiceRecords.length) {
             // 更新storage
@@ -9827,7 +9881,7 @@ function deletePayment(id) {
         const paymentRecords = storage.getPaymentRecords();
         
         // 过滤掉要删除的记录
-        const updatedRecords = paymentRecords.filter(record => record.id !== id);
+        const updatedRecords = safeRemoveById(paymentRecords, id);
         
         // 保存更新后的记录
         storage.paymentRecords = updatedRecords;
@@ -9974,7 +10028,8 @@ const LogoOptionStore = {
         this.save(list);
     },
     remove(id) {
-        this.save(this.getAll().filter(x => x.id !== id));
+        // 只删第一条匹配，避免 id 重复时一次删掉多条
+        this.save(safeRemoveById(this.getAll(), id));
     },
     findByName(name) {
         return this.getAll().find(x => x.name === name) || null;
@@ -12212,7 +12267,7 @@ function addMemo() {
 function deleteMemo(id) {
     if (confirm('确定要删除这条备忘录吗？')) {
         const memos = storage.getMemoRecords();
-        const updatedMemos = memos.filter(memo => memo.id !== id);
+        const updatedMemos = safeRemoveById(memos, id);
         storage.memoRecords = updatedMemos;
         renderMemoList(document.getElementById('memoSearch')?.value || '');
     }
@@ -13024,7 +13079,7 @@ function saveBusinessRecord() {
 function deleteBusinessRecord(id) {
     if (confirm('确定要删除这个客户记录吗？')) {
         const records = getBusinessRecords();
-        const updatedRecords = records.filter(r => r.id !== id);
+        const updatedRecords = safeRemoveById(records, id);
         saveBusinessRecords(updatedRecords);
         loadBusinessList();
     }

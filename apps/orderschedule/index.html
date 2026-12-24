@@ -4070,7 +4070,12 @@
 
         function deleteOrder(id) {
             if (!confirm('确定要删除这条订单吗？')) return;
-            const orders = getOrders().filter(o => o.id !== id);
+            const orders = (function () {
+                const list = (getOrders() || []).slice();
+                const idx = list.findIndex(x => String(x && x.id) === String(id));
+                if (idx >= 0) list.splice(idx, 1);
+                return list;
+            })();
             saveOrders(orders);
             showToast('订单已删除！');
             renderOrders();

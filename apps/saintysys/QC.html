@@ -772,7 +772,7 @@ function editRecord(id){
 }
 function deleteRecord(id){
   if(!confirm('确认删除该条记录？此操作不可撤销。')) return;
-  records = records.filter(r=>r.id!==id);
+  records = records.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
   saveData();
   renderQueryTable();
 }

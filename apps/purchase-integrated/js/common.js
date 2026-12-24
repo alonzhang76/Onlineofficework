@@ -415,7 +415,14 @@ const Data = {
   },
   add(coll, rec) { this.stamp(rec, 'add'); const arr = DB.get(coll, []); arr.unshift(rec); DB.set(coll, arr); cloudPushNow(coll); if (window.NC) NC.onAdd(coll, rec); },
   update(coll, id, patch) { this.stamp(patch, 'update'); const arr = DB.get(coll, []); const i = arr.findIndex(r => r.id === id); if (i > -1) { Object.assign(arr[i], patch, { updatedAt: new Date().toISOString() }); DB.set(coll, arr); cloudPushNow(coll); } },
-  remove(coll, id) { DB.set(coll, DB.get(coll, []).filter(r => r.id !== id)); cloudPushNow(coll); }
+  remove(coll, id) {
+    // 只删第一条匹配：id 重复时用 filter 会一次删掉多条
+    const list = (DB.get(coll, []) || []).slice();
+    const idx = list.findIndex(x => String(x && x.id) === String(id));
+    if (idx >= 0) list.splice(idx, 1);
+    DB.set(coll, list);
+    cloudPushNow(coll);
+  }
 };
 /* 经办人色标：按用户名稳定取色（同一人永远同色，多人一眼区分） */
 function userHue(s) { const str = String(s || 'x'); let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 360; return h; }

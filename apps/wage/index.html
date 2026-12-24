@@ -1538,22 +1538,22 @@ const DB = {
   // CRUD: Records
   addRecord(rec) { rec.id = this.uid(); rec.createdAt = new Date().toISOString(); this.records.push(rec); this.save('records'); },
   updateRecord(id, data) { const r = this.records.find(r => r.id === id); if (r) Object.assign(r, data); this.save('records'); },
-  deleteRecord(id) { this.records = this.records.filter(r => r.id !== id); this.save('records'); },
+  deleteRecord(id) { this.records = this.records.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id))); this.save('records'); },
 
   // CRUD: Employees
   addEmployee(emp) { emp.id = this.uid(); this.employees.push(emp); this.save('employees'); },
   updateEmployee(id, data) { const e = this.employees.find(e => e.id === id); if (e) Object.assign(e, data); this.save('employees'); },
-  deleteEmployee(id) { this.employees = this.employees.filter(e => e.id !== id); this.save('employees'); },
+  deleteEmployee(id) { this.employees = this.employees.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id))); this.save('employees'); },
 
   // CRUD: Processes
   addProcess(p) { p.id = this.uid(); this.processes.push(p); this.save('processes'); },
   updateProcess(id, data) { const p = this.processes.find(p => p.id === id); if (p) Object.assign(p, data); this.save('processes'); },
-  deleteProcess(id) { this.processes = this.processes.filter(p => p.id !== id); this.save('processes'); },
+  deleteProcess(id) { this.processes = this.processes.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id))); this.save('processes'); },
 
   // CRUD: Orders
   addOrder(o) { o.id = this.uid(); this.orders.push(o); this.save('orders'); },
   updateOrder(id, data) { const o = this.orders.find(o => o.id === id); if (o) Object.assign(o, data); this.save('orders'); },
-  deleteOrder(id) { this.orders = this.orders.filter(o => o.id !== id); this.save('orders'); },
+  deleteOrder(id) { this.orders = this.orders.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id))); this.save('orders'); },
 
   // Adjustments (bonus + housing allowance per employee per month)
   getAdjustment(employee, year, month) {
@@ -6349,7 +6349,7 @@ function saveCalEvent() {
 
 function deleteCalEvent(id) {
   if (!confirm('确认删除此事件？')) return;
-  DB.calendarEvents = DB.calendarEvents.filter(e => e.id !== id);
+  DB.calendarEvents = DB.calendarEvents.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
   DB.save('calendarEvents');
   renderCalendar();
   UI.toast('事件已删除');

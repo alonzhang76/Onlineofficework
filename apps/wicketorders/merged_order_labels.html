@@ -2224,8 +2224,8 @@
             function deleteLabel(id) {
                 if (confirm(`确定要删除这条记录吗？`)) {
                     // 在实际应用中，这里应该发送请求到服务器删除数据
-                    filteredData = filteredData.filter(item => item.id !== id);
-                    mockData = mockData.filter(item => item.id !== id);
+                    filteredData = filteredData.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
+                    mockData = mockData.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
                     
                     // 保存数据到localStorage
                     saveDataToLocalStorage();

@@ -2374,7 +2374,7 @@ function deleteSample(id) {
     // 从样衣计划数据源删除
     var records = [];
     try { var saved = localStorage.getItem('sht_sample_data_v2'); records = saved ? JSON.parse(saved) : []; } catch(e) { records = []; }
-    records = records.filter(r => r.id !== id);
+    records = records.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
     localStorage.setItem('sht_sample_data_v2', JSON.stringify(records));
     // 同步更新 SamplePlan 内部状态
     if (typeof SamplePlan !== 'undefined' && SamplePlan.state) {
@@ -3165,7 +3165,7 @@ window.addEventListener('cloud-data-updated', function(e) {
     const row = state.data.find(r => r.id === id);
     if (!row) return;
     if (!confirm(`确认删除款号「${row['款号']}」的${row['样衣类型']}记录？`)) return;
-    state.data = state.data.filter(r => r.id !== id);
+    state.data = state.data.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
     saveData();
     // 删除操作：立即写入云端，取消 scheduleSync 300ms 延迟，避免轮询期间覆盖
     if (_spSyncTimer) { clearTimeout(_spSyncTimer); _spSyncTimer = null; }
@@ -3531,7 +3531,7 @@ window.addEventListener('cloud-data-updated', function(e) {
   SP.deleteSizeTable = function(id) {
     const st = state.sizeTables.find(s => s.id === id); if (!st) return;
     if (!confirm(`确认删除款号「${st['款号']}」的尺寸表？`)) return;
-    state.sizeTables = state.sizeTables.filter(s => s.id !== id);
+    state.sizeTables = state.sizeTables.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
     state.expandedSizeTables.delete(id);
     saveSizeTables(); renderSizeTables(); showToast('删除成功', 'success');
   };

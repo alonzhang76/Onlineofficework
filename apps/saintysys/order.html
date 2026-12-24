@@ -1977,7 +1977,7 @@ function deleteOrder(id) {
         if (!stillReferenced) StyleImgCache.remove(order.styleNo);
       }
     }
-    orders = orders.filter(o => o.id !== id);
+    orders = orders.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
     App.store.set('orders', orders);
     App.toast('订单已删除', 'success');
     renderStats();

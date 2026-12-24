@@ -446,7 +446,7 @@ function addComment() {
 }
 
 function deleteComment(id) {
-  comments = comments.filter(c => c.id !== id);
+  comments = comments.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
   renderComments();
 }
 
@@ -1730,7 +1730,7 @@ function editRecord(id) {
 
 function deleteRecord(id) {
   if (!confirm('确认删除此记录？')) return;
-  records = records.filter(r => r.id !== id);
+  records = records.filter((it, i, arr) => i !== arr.findIndex(x => String(x && x.id) === String(id)));
   safeStorage.setItem('sampleReviewRecords', JSON.stringify(records));
   renderRecords();
   showToast('记录已删除', 'success');
