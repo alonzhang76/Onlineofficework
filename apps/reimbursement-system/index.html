@@ -810,6 +810,9 @@ async function recoverCloudPath(r){
   const cands=[cloudPdfKey(r.company_short,r.direction,no)];
   const fallback=cloudPdfKey('','',no);
   if(!cands.includes(fallback))cands.push(fallback);
+  // 小程序上传的文件落在应用分区下（reimbursement/PDF/...），一并探测
+  const withPrefix=cands.map(p=>'reimbursement/'+p);
+  withPrefix.forEach(p=>{if(!cands.includes(p))cands.push(p)});
   for(const p of cands){
     try{
       await cbDownload(p);
@@ -852,10 +855,20 @@ async function relocateCloudPdf(rec,oldKey,newKey){
 }
 /* 台账中打开云端原件 */
 async function openCloudOriginal(encPath){
-  try{
-    const url=await cbSignedUrl(decodeURIComponent(encPath),300);
-    window.open(url,'_blank');
-  }catch(e){toast('云端原件打开失败：'+e.message,'err');}
+  const p=decodeURIComponent(encPath);
+  // 小程序上传的原件在应用分区下（reimbursement/PDF/...），
+  // 旧记录里的路径可能少了这个前缀，逐个候选尝试
+  const cands=[p];
+  const bare=p.replace(/^\/+/,'');
+  if(!/^reimbursement\//.test(bare))cands.push('reimbursement/'+bare);
+  for(const c of cands){
+    try{
+      const url=await cbSignedUrl(c,300);
+      window.open(url,'_blank');
+      return;
+    }catch(e){/* 试下一个候选 */}
+  }
+  toast('云端原件打开失败：文件不存在或已被移动（可在录入页点「补传历史发票到云端」重试）','err');
 }
 /* 管理员：把历史发票 PDF 批量补传到云端四象限目录 */
 async function backfillCloud(){
