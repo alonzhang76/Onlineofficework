@@ -2155,13 +2155,22 @@ async function ieConfirm(){
       :(Array.isArray(localList)?localList.slice():[]);
     if(!base.some(t=>t.id===rec.id))base.push(rec);
     const now=Date.now();
-    localStorage.setItem(lsKey,JSON.stringify(base));
-    localStorage.setItem(`lastUpdated_${companyKey}`,new Date().toISOString().split('T')[0]);
-    lv[lsKey]=now;localStorage.setItem('__cb_local_versions__',JSON.stringify(lv));
+    // 本机缓存写入失败（localStorage 配额满 / 隐私模式 / 浏览器禁用存储）不得阻断云端上传：
+    // 以前这里一旦抛错就直接跳 catch 提示「收支表同步失败」，云端一条都没写进去
+    let localCached=true;
+    try{
+      localStorage.setItem(lsKey,JSON.stringify(base));
+      localStorage.setItem(`lastUpdated_${companyKey}`,new Date().toISOString().split('T')[0]);
+      lv[lsKey]=now;localStorage.setItem('__cb_local_versions__',JSON.stringify(lv));
+    }catch(eC){localCached=false;console.warn('[收支表同步]本机缓存写入失败，已跳过（云端照常上传）:',eC);}
     const up=await sb.from('app_data_store').upsert({store_key:storeKey,payload:base,updated_at:new Date(now).toISOString()},{onConflict:'store_key'});
     if(up&&up.error)throw up.error;
-    toast(`已写入收支表·${companyLabel}并上传云端`);
-  }catch(e){toast('收支表同步失败：'+(e&&e.message||e),'err');}
+    toast(localCached?`已写入收支表·${companyLabel}并上传云端`
+      :`已写入收支表·${companyLabel}并上传云端（本机缓存空间不足，已跳过本地缓存）`);
+  }catch(e){
+    console.error('[收支表同步]失败:',e);
+    toast('收支表同步失败：'+(e&&e.message||e),'err');
+  }
   IE_SYNC.busy=false;if(btn)btn.disabled=false;
   IE_SYNC.queue.shift();ieShowNext();
 }
