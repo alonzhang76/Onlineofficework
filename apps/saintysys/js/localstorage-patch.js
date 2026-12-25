@@ -114,9 +114,21 @@ function _isEmptyValue(val) {
 
 localStorage.setItem = function(key, value) {
   if (!shouldUseSupabase(key)) return _origSetItem(key, value);
+  // CloudbaseStore 自身落盘时的写入直接透传，避免"持久化 → 代理 → 再持久化"回环
+  if (window.SupabaseStore && typeof window.SupabaseStore.isPersisting === 'function' && window.SupabaseStore.isPersisting()) {
+    return _origSetItem(key, value);
+  }
 
-  // 先写入 localStorage 备份（绝对不能丢）
-  _origSetItem(key, value);
+  // 本机持久化交给 CloudbaseStore（IndexedDB 主存，localStorage 只留 ≤256KB 的小键副本）。
+  // 不再直写 localStorage：大键（styleImages / sizeSheets 等）会撞 5MB 配额，
+  // 写入失败又被静默吞掉，表现为"保存成功但刷新回滚"。
+  var parsedValue;
+  try { parsedValue = JSON.parse(value); } catch (e) { parsedValue = value; }
+  var persisted = false;
+  if (window.SupabaseStore && typeof window.SupabaseStore.persistLocal === 'function') {
+    try { window.SupabaseStore.persistLocal(key, parsedValue); persisted = true; } catch (e) {}
+  }
+  if (!persisted) { try { _origSetItem(key, value); } catch (e) {} }
 
   // 关键保护：记录持久化的本地保存时间戳。
   // 上传云端成功前（独立写入通道成功后会移除该时间戳），

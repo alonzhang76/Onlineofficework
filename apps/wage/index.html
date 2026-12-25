@@ -14,9 +14,9 @@ window.CLOUDBASE_SYNC = { email: 'sync@lori.app', password: 'LoriSync2026!' };
 </script>
 <script type="module" src="js/cloudbase.js?v=20260915l"></script>
 <!-- CloudBase 数据存储层（window.CloudbaseStore / window.SupabaseStore） -->
-<script src="js/cloudbase-store.js?v=20261216a"></script>
+<script src="js/cloudbase-store.js?v=20261227a"></script>
 <!-- 云端数据管理工具（同步 / 清空云端，window.CloudAdmin） -->
-<script src="../cloudbase-admin.js?v=20261225a"></script>
+<script src="../cloudbase-admin.js?v=20261227a"></script>
 <!-- 用户信息展示（不再跳转登录页） -->
 <script src="js/auth-guard.js?v=20260924a"></script>
 <!-- 云存储文件中心（共享模块，与 orderschedule / wicketorders 共用同一云端目录） -->
@@ -1472,17 +1472,21 @@ const DB = {
       var savedOpts = store.get(STORE_KEYS.dropdownOptions, null);
       if (savedOpts) { Object.keys(savedOpts).forEach(k => { this.dropdownOptions[k] = savedOpts[k]; }); }
     } else {
-      // 回退到 localStorage
-      this.records = JSON.parse(localStorage.getItem(STORE_KEYS.records) || '[]');
-      this.employees = JSON.parse(localStorage.getItem(STORE_KEYS.employees) || '[]');
-      this.processes = JSON.parse(localStorage.getItem(STORE_KEYS.processes) || '[]');
-      this.orders = JSON.parse(localStorage.getItem(STORE_KEYS.orders) || '[]');
-      this.adjustments = JSON.parse(localStorage.getItem(STORE_KEYS.adjustments) || '[]');
-      this.calendarEvents = JSON.parse(localStorage.getItem(STORE_KEYS.calendarEvents) || '[]');
-      const savedTypes = localStorage.getItem(STORE_KEYS.calendarEventTypes);
-      if (savedTypes) this.calendarEventTypes = JSON.parse(savedTypes);
-      const savedOpts = localStorage.getItem(STORE_KEYS.dropdownOptions);
-      if (savedOpts) { const parsed = JSON.parse(savedOpts); Object.keys(parsed).forEach(k => { this.dropdownOptions[k] = parsed[k]; }); }
+      // 回退：CloudbaseStore（IndexedDB 水合值，大键已不写 localStorage）→ localStorage 旧副本
+      const rd = (k, d) => {
+        if (store && store.get) { const v = store.get(k, undefined); if (v !== undefined && v !== null) return v; }
+        try { const raw = localStorage.getItem(k); return raw ? JSON.parse(raw) : d; } catch (e) { return d; }
+      };
+      this.records = rd(STORE_KEYS.records, []);
+      this.employees = rd(STORE_KEYS.employees, []);
+      this.processes = rd(STORE_KEYS.processes, []);
+      this.orders = rd(STORE_KEYS.orders, []);
+      this.adjustments = rd(STORE_KEYS.adjustments, []);
+      this.calendarEvents = rd(STORE_KEYS.calendarEvents, []);
+      const savedTypes = rd(STORE_KEYS.calendarEventTypes, null);
+      if (savedTypes) this.calendarEventTypes = savedTypes;
+      const savedOpts = rd(STORE_KEYS.dropdownOptions, null);
+      if (savedOpts) { Object.keys(savedOpts).forEach(k => { this.dropdownOptions[k] = savedOpts[k]; }); }
     }
     // 2026-10 社保基数调整为 5025.00：一次性把新扣款额 527.63 补进已保存的选项。
     // 云端/本地已存的 dropdownOptions 会整体覆盖代码默认值，故需补偿合并；
@@ -1519,11 +1523,12 @@ const DB = {
 
   save(key) {
     var storeKey = STORE_KEYS[key];
-    // 同步写 localStorage 作为本地缓存
-    try { localStorage.setItem(storeKey, JSON.stringify(this[key])); } catch(e) {}
-    // 异步写 Supabase 云端
+    // 本地持久化统一交给 CloudbaseStore（IndexedDB 主存，localStorage 只留小键副本）：
+    // wage_records 这类大台账直写 localStorage 会撞 5MB 配额并被静默吞掉，表现为"保存了刷新就没了"
     if (window.SupabaseStore && window.SupabaseStore.set) {
       window.SupabaseStore.set(storeKey, this[key]);
+    } else {
+      try { localStorage.setItem(storeKey, JSON.stringify(this[key])); } catch(e) {}
     }
     // 保存即上传云端（防抖合并），并回读校验；失败会自动重试
     wageScheduleUpload(storeKey, this[key]);
@@ -3621,7 +3626,9 @@ function saveMonthlySnapshot() {
   const month = document.getElementById('monthlyMonth').value;
   const data = DB.getMonthlySummary(year, month);
   const key = `wage_snap_${year}_${month}`;
-  localStorage.setItem(key, JSON.stringify(data));
+  // 快照体积随记录条数增长，走同步层的 IndexedDB 持久化，避免写爆 localStorage 配额
+  if (window.SupabaseStore && window.SupabaseStore.persistLocal) window.SupabaseStore.persistLocal(key, data);
+  else { try { localStorage.setItem(key, JSON.stringify(data)); } catch (e) {} }
   localStorage.setItem('wage_snap_last', JSON.stringify({year, month, ts: new Date().toISOString()}));
   UI.toast(`已保存 ${year}年${month}月工资快照（${data.length}人）`);
 }
@@ -6572,7 +6579,17 @@ UI.renderDataOverview = function() {
     const v = localStorage.getItem(STORE_KEYS[k]);
     if (v) lsSize += v.length;
   });
-  const lsKB = (lsSize / 1024).toFixed(1);
+  // 优先取同步层的本机缓存统计（IndexedDB 模式；大键已不再写 localStorage，直接统计会显示 0）
+  let lsKB = (lsSize / 1024).toFixed(1), cacheMode = 'localStorage';
+  if (window.SupabaseStore && typeof window.SupabaseStore.getLocalCacheSize === 'function') {
+    try {
+      const r = window.SupabaseStore.getLocalCacheSize();
+      if (r && typeof r.total === 'number' && r.total > 0) {
+        lsKB = (r.total / 1024).toFixed(1);
+        cacheMode = r.storage === 'indexedDB' ? 'IndexedDB' : 'localStorage';
+      }
+    } catch (e) {}
+  }
   container.innerHTML = `
     <div class="data-overview-item"><div class="label">工序记录</div><div class="value">${DB.records.length}</div></div>
     <div class="data-overview-item"><div class="label">员工人数</div><div class="value">${DB.employees.length}</div></div>
@@ -6583,7 +6600,7 @@ UI.renderDataOverview = function() {
     <div class="data-overview-item"><div class="label">总金额</div><div class="value">${UI.fmtMoney(totalAmount)}</div></div>
     <div class="data-overview-item"><div class="label">总数量</div><div class="value">${Math.round(totalQty)}</div></div>
     <div class="data-overview-item"><div class="label">记录日期范围</div><div class="value" style="font-size:14px;">${dateRange}</div></div>
-    <div class="data-overview-item"><div class="label">本地存储占用</div><div class="value" style="font-size:14px;color:var(--success);">${lsKB} KB</div></div>
+    <div class="data-overview-item"><div class="label">本地存储占用（${cacheMode}）</div><div class="value" style="font-size:14px;color:var(--success);">${lsKB} KB</div></div>
   `;
 };
 

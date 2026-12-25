@@ -57,7 +57,7 @@
         window.CLOUDBASE_SYNC = { email: 'sync@lori.app', password: 'LoriSync2026!' };
     </script>
     <script type="module" src="js/cloudbase.js"></script>
-    <script src="js/cloudbase-store.js?v=20261216a"></script>
+    <script src="js/cloudbase-store.js?v=20261227a"></script>
     <!-- localStorage 代理层：让电镀管理页面的所有 localStorage 读写都走 CloudbaseStore 云端缓存 -->
     <script>
     (function() {
@@ -490,7 +490,8 @@
             // 写：同步写 CloudbaseStore 缓存 + 按 key 排队上传
             // _internalWrite 防止 CloudbaseStore.set 内部再次写 localStorage 造成无限递归
             localStorage.setItem = function(key, value) {
-                if (_internalWrite) {
+                // isPersisting：CloudbaseStore 自身落盘时的写入，直接透传，避免"持久化→代理→再持久化"回环
+                if (_internalWrite || (CloudbaseStore.isPersisting && CloudbaseStore.isPersisting())) {
                     _origLS.setItem(key, value);
                     return;
                 }
@@ -506,14 +507,14 @@
                 } catch (e) {}
 
                 if (unchanged) {
-                    _origLS.setItem(key, value);
+                    // 缓存里已是同一个值（云端回灌/程序化整理）：本机持久化由 set()/refresh 内部完成，
+                    // 这里直接返回，避免再触发一次持久化造成回环
                     return;
                 }
 
                 _internalWrite = true;
                 try {
-                    CloudbaseStore.set(key, parsed);
-                    _origLS.setItem(key, value);
+                    CloudbaseStore.set(key, parsed); // set() 内部已做本机持久化（IndexedDB 主存 + 小键副本）
                 } catch (e) {
                     _origLS.setItem(key, value);
                 } finally {

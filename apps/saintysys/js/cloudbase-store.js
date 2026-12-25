@@ -118,6 +118,192 @@ const MIGRATION_KEYS = [
 
 const LOCAL_KEYS = MIGRATION_KEYS;
 
+/* ===== 本地持久化：IndexedDB 主存（localStorage 只留小键副本）=====
+ * 背景：以前每次保存都把整份数据 JSON.stringify 后全量写 localStorage，写入失败被
+ * try-catch 静默吞掉 → 表现为「保存成功，刷新就回到旧版本」；本应用是手动上传模式，
+ * 未点「上传云端」前刷新就等于丢数据。styleImages / sizeSheets 这类含图片的键尤其危险。
+ * 现在：业务数据统一落 IndexedDB（容量按磁盘动态分配）；localStorage 只保留 ≤256KB 的小键副本，
+ * 供首屏同步读取（localstorage-patch.js 的 getItem 是同步的，IDB 是异步水合）。
+ * 读取语义不变：_cache 优先，其次 _idbShadow（水合值），最后 localStorage 旧副本。
+ */
+var SYS_IDB_NAME = 'saintysys_cache';
+var SYS_IDB_STORE = 'kv';
+var SYS_LOCAL_COPY_MAX = 256 * 1024; // 字符数：超过此值的键只存 IDB
+var _idbPromise = null, _idbReady = false, _idbFailed = false;
+var _idbShadow = {};   // key → 本机已落盘的值
+var _idbDirty = {};    // key → 待写原始 JSON 字符串（null 表示删除）
+var _idbFlushTimer = null;
+var _persisting = false;
+
+function _idbOpen() {
+  if (_idbPromise) return _idbPromise;
+  _idbPromise = new Promise(function (resolve) {
+    var settled = false;
+    function done(db) { if (settled) return; settled = true; resolve(db); }
+    try { if (!window.indexedDB) { done(null); return; } } catch (e) { done(null); return; }
+    var req;
+    try { req = window.indexedDB.open(SYS_IDB_NAME, 1); } catch (e) { done(null); return; }
+    req.onupgradeneeded = function () {
+      try {
+        var db = req.result;
+        if (!db.objectStoreNames.contains(SYS_IDB_STORE)) db.createObjectStore(SYS_IDB_STORE);
+      } catch (e) {}
+    };
+    req.onsuccess = function () { done(req.result); };
+    req.onerror = function () { done(null); };
+    req.onblocked = function () { done(null); };
+    setTimeout(function () { done(null); }, 4000); // 隐私模式可能永不回调
+  }).then(function (db) {
+    if (db) _idbReady = true; else _idbFailed = true;
+    return db;
+  });
+  return _idbPromise;
+}
+
+function _idbReadAll(db) {
+  return new Promise(function (resolve) {
+    var out = {};
+    try {
+      var tx = db.transaction(SYS_IDB_STORE, 'readonly');
+      var cur = tx.objectStore(SYS_IDB_STORE).openCursor();
+      cur.onsuccess = function () {
+        var c = cur.result;
+        if (!c) return;
+        out[c.key] = c.value;
+        try { c.continue(); } catch (e) {}
+      };
+      tx.oncomplete = function () { resolve(out); };
+      tx.onerror = tx.onabort = function () { resolve(null); };
+    } catch (e) { resolve(null); }
+  });
+}
+
+function _idbFlushNow() {
+  if (_idbFlushTimer) { clearTimeout(_idbFlushTimer); _idbFlushTimer = null; }
+  var keys = Object.keys(_idbDirty);
+  if (!keys.length) return Promise.resolve();
+  var batch = {};
+  keys.forEach(function (k) { batch[k] = _idbDirty[k]; delete _idbDirty[k]; });
+  return _idbOpen().then(function (db) {
+    if (!db) {
+      // IDB 不可用：回退 localStorage，保证不丢数据
+      keys.forEach(function (k) {
+        try {
+          if (batch[k] === null) localStorage.removeItem(k);
+          else localStorage.setItem(k, batch[k]);
+        } catch (e) {}
+      });
+      return;
+    }
+    return new Promise(function (resolve) {
+      try {
+        var tx = db.transaction(SYS_IDB_STORE, 'readwrite');
+        var os = tx.objectStore(SYS_IDB_STORE);
+        keys.forEach(function (k) { if (batch[k] === null) os.delete(k); else os.put(batch[k], k); });
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = tx.onabort = function () { resolve(); };
+      } catch (e) { resolve(); }
+    });
+  });
+}
+
+function _idbQueue(key, raw) {
+  _idbDirty[key] = raw;
+  if (_idbFlushTimer) return;
+  _idbFlushTimer = setTimeout(function () { _idbFlushTimer = null; _idbFlushNow(); }, 200);
+}
+
+/* 本地持久化：大键只进 IndexedDB，并清掉 localStorage 旧副本，把 5MB 配额让出来 */
+function _persistLocal(key, value) {
+  var raw;
+  try { raw = JSON.stringify(value); } catch (e) { return; }
+  if (typeof raw !== 'string') return;
+  _idbShadow[key] = value;
+  _idbQueue(key, raw);
+  _persisting = true;
+  try {
+    var origSet = (window._origLocalStorage && window._origLocalStorage.setItem) || localStorage.setItem.bind(localStorage);
+    if (raw.length <= SYS_LOCAL_COPY_MAX) origSet(key, raw);
+    else {
+      // 大键：清掉 localStorage 旧副本，把 5MB 配额让出来（数据已在 IndexedDB）
+      try {
+        var origDel = (window._origLocalStorage && window._origLocalStorage.removeItem) || localStorage.removeItem.bind(localStorage);
+        origDel(key);
+      } catch (e0) {}
+    }
+  } catch (e) {
+    try { localStorage.removeItem(key); } catch (e2) {}
+  } finally { _persisting = false; }
+  try {
+    var origSet2 = (window._origLocalStorage && window._origLocalStorage.setItem) || localStorage.setItem.bind(localStorage);
+    origSet2('_lastLocalSave_' + key, String(Date.now()));
+  } catch (e) {}
+}
+
+function _persistRemove(key) {
+  delete _idbShadow[key];
+  _idbQueue(key, null);
+  try {
+    var origDel = (window._origLocalStorage && window._origLocalStorage.removeItem) || localStorage.removeItem.bind(localStorage);
+    origDel(key);
+  } catch (e) {}
+}
+
+/* 读本地值（原始 JSON 字符串）：内存缓存 → IndexedDB 水合值 → localStorage 旧副本 */
+function _readLocalRaw(key) {
+  try {
+    if (_cache[key] !== undefined) return JSON.stringify(_cache[key]);
+    if (_idbShadow[key] !== undefined) return JSON.stringify(_idbShadow[key]);
+  } catch (e) {}
+  try {
+    var origLS = window._origLocalStorage || window.localStorage;
+    return origLS.getItem(key);
+  } catch (e) { return null; }
+}
+
+/* 启动水合：IndexedDB → _idbShadow，并把 localStorage 里的历史数据搬进 IDB。
+ * 刻意不写 _cache：_cache 仍由 init() 按「云端为准」的既有规则填充。 */
+var _idbHydratePromise = null;
+function _idbHydrate() {
+  if (_idbHydratePromise) return _idbHydratePromise;
+  _idbHydratePromise = (async function () {
+    try {
+      var db = await _idbOpen();
+      if (db) {
+        var all = await _idbReadAll(db);
+        if (all) {
+          Object.keys(all).forEach(function (k) {
+            if (_idbShadow[k] !== undefined) return;
+            try { _idbShadow[k] = JSON.parse(all[k]); } catch (e) {}
+          });
+        }
+      }
+      (LOCAL_KEYS || []).forEach(function (k) {
+        var raw = null;
+        try {
+          var origLS = window._origLocalStorage || window.localStorage;
+          raw = _readLocalRaw(k);
+        } catch (e) {}
+        if (raw === null || raw === undefined || raw === '') return;
+        if (_idbShadow[k] === undefined) {
+          try { _idbShadow[k] = JSON.parse(raw); _idbQueue(k, raw); } catch (e) {}
+        }
+        if (raw.length > SYS_LOCAL_COPY_MAX) {
+          try { localStorage.removeItem(k); } catch (e) {}
+        }
+      });
+    } catch (e) { console.warn('[CloudbaseStore] IndexedDB 水合失败:', e); }
+    return true;
+  })();
+  return _idbHydratePromise;
+}
+try { window.addEventListener('pagehide', function () { try { _idbFlushNow(); } catch (e) {} }); } catch (e) {}
+try {
+  window.addEventListener('load', function () {
+    setTimeout(function () { try { _idbHydrate(); } catch (e) {} }, 0);
+  });
+} catch (e) {}
+
 async function getCurrentUser() {
   var sb = getSupabase();
   if (!sb || !sb.auth) return null;
@@ -137,7 +323,9 @@ async function init() {
   _initPromise = (async () => {
     console.log('[CloudbaseStore] 🔄 开始初始化...');
 
-    // 等待 cloudbase.js 兼容层加载完成
+      // 先把 IndexedDB 里的本机缓存水合进 _idbShadow（离线/慢网时页面仍能读到本机数据）
+      try { await _idbHydrate(); } catch (e) {}
+      // 等待 cloudbase.js 兼容层加载完成
     const sbReady = await waitForClient(10000);
     if (!sbReady) {
       console.error('[CloudbaseStore] ❌ window.supabase 兼容层未加载（请检查 js/cloudbase.js）');
@@ -276,7 +464,7 @@ async function forceSync(alsoDelete) {
   let hasAny = false;
   for (const key of LOCAL_KEYS) {
     if (['isLoggedIn', 'username', 'userRole', 'currentUserId', 'refDPR'].includes(key)) continue;
-    const raw = origLS.getItem(key);
+    const raw = _readLocalRaw(key);
     if (!raw) { skipped++; continue; }
     hasAny = true;
   }
@@ -288,7 +476,7 @@ async function forceSync(alsoDelete) {
 
   for (const key of LOCAL_KEYS) {
     if (['isLoggedIn', 'username', 'userRole', 'currentUserId', 'refDPR'].includes(key)) continue;
-    const raw = origLS.getItem(key);
+    const raw = _readLocalRaw(key);
     if (!raw) { skipped++; continue; }
 
     let payload;
@@ -329,6 +517,11 @@ async function get(key, defaultVal) {
   if (_cache[key] !== undefined) {
     return JSON.parse(JSON.stringify(_cache[key]));
   }
+  // IndexedDB 水合值（大键已不再写 localStorage，同步读靠这份）
+  if (_idbShadow[key] !== undefined) {
+    _cache[key] = _idbShadow[key];
+    return JSON.parse(JSON.stringify(_idbShadow[key]));
+  }
 
   try {
     const { data, error } = await getSupabase()
@@ -360,15 +553,8 @@ async function set(key, value) {
   _recentWrites[key] = Date.now();
   _cacheTimestamps[key] = new Date().toISOString();
 
-  // 同步写 localStorage 作为缓存
-  try {
-    const origSet = (window._origLocalStorage && window._origLocalStorage.setItem) || localStorage.setItem.bind(localStorage);
-    origSet(key, JSON.stringify(value));
-    // 持久化本地保存时间戳：refreshFromCloud / forceRefreshFromCloud 据此跳过
-    // 云端 updated_at 更早的旧数据（LWW）。不写它，本地清空/编辑会在 10 秒
-    // _recentWrites 窗口过后被云端旧数据回灌（"清空后几秒数据又恢复"的根因）
-    origSet('_lastLocalSave_' + key, String(Date.now()));
-  } catch (e) {}
+  // 本地持久化：大键写 IndexedDB（localStorage 只留小键副本），并记录本地保存时间戳
+  _persistLocal(key, value);
 
   // ⚠️ 手动同步模式：不再自动上传云端。
   // 请点击"上传云端"按钮手动调用 CloudbaseStore.forceSync()。
@@ -385,10 +571,9 @@ async function remove(key) {
   delete _cacheTimestamps[key];
   _recentWrites[key] = Date.now();
 
+  // 本地持久化删除（IndexedDB + localStorage 副本），并记录删除时间戳防云端旧数据回灌
+  _persistRemove(key);
   try {
-    const origDel = (window._origLocalStorage && window._origLocalStorage.removeItem) || localStorage.removeItem.bind(localStorage);
-    origDel(key);
-    // 同 set()：持久化删除时间戳，防止云端旧数据在刷新时回灌
     const origSetDel = (window._origLocalStorage && window._origLocalStorage.setItem) || localStorage.setItem.bind(localStorage);
     origSetDel('_lastLocalSave_' + key, String(Date.now()));
   } catch (e) {}
@@ -405,6 +590,8 @@ async function remove(key) {
 async function clearAll() {
   Object.keys(_cache).forEach(k => delete _cache[k]);
   Object.keys(_cacheTimestamps).forEach(k => delete _cacheTimestamps[k]);
+  // 同步清空本机持久化（IndexedDB + localStorage 副本），避免刷新后旧值"复活"
+  (LOCAL_KEYS || []).forEach(function (k) { _persistRemove(k); });
 
   try {
     const { error } = await getSupabase()
@@ -439,6 +626,12 @@ function getSync(key, defaultVal) {
     const val = coerceType(_cache[key], defaultVal);
     return JSON.parse(JSON.stringify(val));
   }
+  // IndexedDB 水合值兜底（页面首屏同步读走这里）
+  if (_idbShadow[key] !== undefined) {
+    _cache[key] = _idbShadow[key];
+    const val2 = coerceType(_idbShadow[key], defaultVal);
+    return JSON.parse(JSON.stringify(val2));
+  }
   return defaultVal;
 }
 
@@ -458,12 +651,7 @@ function setSync(key, value) {
   _recentWrites[key] = Date.now();
   notifyStatus('pending');
 
-  // 新增/编辑后立即写入浏览器缓存（localStorage），保证刷新/离线也不丢最新数据
-  try {
-    var origSet = (window._origLocalStorage && window._origLocalStorage.setItem) || localStorage.setItem.bind(localStorage);
-    origSet(key, JSON.stringify(value));
-    origSet('_lastLocalSave_' + key, String(Date.now()));
-  } catch (e) {}
+  _persistLocal(key, value);
 
   // 清除该 key 之前的定时器（防抖）
   if (_debounceTimers[key]) {
@@ -817,7 +1005,7 @@ function recoverFromLocalStorage() {
     }
     try {
       const origLS = window._origLocalStorage || window.localStorage;
-      const raw = origLS.getItem(key);
+      const raw = _readLocalRaw(key);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed) && parsed.length > 0) {
@@ -870,11 +1058,10 @@ function countRecordValue(val) {
 function getRecordCounts() {
   var local = {}, cloud = {};
 
-  // 本地：以 localStorage 持久缓存为准（与 App 实际读写一致）
+  // 本地：内存缓存 → IndexedDB 水合值 → localStorage 旧副本
   try {
-    var origLS = window._origLocalStorage || window.localStorage;
     COUNT_KEYS.forEach(function (k) {
-      var raw = origLS.getItem(k);
+      var raw = _readLocalRaw(k);
       if (raw === null || raw === undefined || raw === '') { local[k] = 0; return; }
       try { local[k] = countRecordValue(JSON.parse(raw)); }
       catch (e) { local[k] = 0; }
@@ -931,6 +1118,33 @@ var storePublicApi = {
   _getCache: function () { return _cache; },
   get _recentWrites() { return _recentWrites; },
   LOCAL_KEYS: LOCAL_KEYS,
+  // 本机持久化（IndexedDB 主存 + 小键 localStorage 副本）
+  persistLocal: _persistLocal,
+  flushLocal: function () { try { return _idbFlushNow(); } catch (e) { return Promise.resolve(); } },
+  isIdbReady: function () { return _idbReady && !_idbFailed; },
+  isPersisting: function () { return _persisting; },
+  // 本机缓存占用（工具条显示用）：IndexedDB 模式下不再受 localStorage 5MB 限制
+  getLocalCacheSize: function () {
+    var total = 0, per = [];
+    Object.keys(_idbShadow).forEach(function (k) {
+      var len = 0;
+      try { len = JSON.stringify(_idbShadow[k]).length; } catch (e) { len = 0; }
+      if (len > 0) { total += len; per.push([k, len]); }
+    });
+    if (!total) {
+      try {
+        var origLS = window._origLocalStorage || window.localStorage;
+        for (var i = 0; i < origLS.length; i++) {
+          var k2 = origLS.key(i);
+          var v2 = origLS.getItem(k2) || '';
+          total += (k2 ? k2.length : 0) + v2.length;
+          per.push([k2, v2.length]);
+        }
+      } catch (e) {}
+    }
+    per.sort(function (a, b) { return b[1] - a[1]; });
+    return { total: total, perKey: per, storage: _idbFailed ? 'localStorage' : 'indexedDB' };
+  },
 };
 window.CloudbaseStore = storePublicApi;
 window.SupabaseStore = storePublicApi; // 兼容别名

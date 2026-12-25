@@ -744,19 +744,24 @@
     return arr.slice(0, n || 5);
   }
   // 本机缓存占用：优先取同步层（IndexedDB 模式），取不到再退回 localStorage 统计
+  // wage 系列页面用的是 CloudbaseStore（自带 IndexedDB 持久化），与 CloudbaseSync 同样口径
   function cacheUsage() {
-    try {
-      if (window.CloudbaseSync && typeof window.CloudbaseSync.getLocalCacheSize === 'function') {
-        var r = window.CloudbaseSync.getLocalCacheSize();
-        if (r && typeof r.total === 'number') {
-          return {
-            used: r.total,
-            perKey: (r.perKey || []).slice(0, 6),
-            idb: r.storage === 'indexedDB'
-          };
+    var layers = [window.CloudbaseSync, window.CloudbaseStore];
+    for (var i = 0; i < layers.length; i++) {
+      try {
+        var layer = layers[i];
+        if (layer && typeof layer.getLocalCacheSize === 'function') {
+          var r = layer.getLocalCacheSize();
+          if (r && typeof r.total === 'number') {
+            return {
+              used: r.total,
+              perKey: (r.perKey || []).slice(0, 6),
+              idb: r.storage === 'indexedDB'
+            };
+          }
         }
-      }
-    } catch (e) {}
+      } catch (e) {}
+    }
     return { used: localStorageUsage(), perKey: topLocalKeys(6), idb: false };
   }
 

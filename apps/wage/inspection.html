@@ -9,7 +9,7 @@
 window.CLOUDBASE_SYNC = { email: 'sync@lori.app', password: 'LoriSync2026!' };
 </script>
 <script type="module" src="js/cloudbase.js?v=20260915l"></script>
-<script src="js/cloudbase-store.js?v=20261216a"></script>
+<script src="js/cloudbase-store.js?v=20261227a"></script>
 <!-- 默认产品项：来自 A22671.json 备份内容（始终作为默认产品存在） -->
 <script src="js/default-product.js?v=20261016b"></script>
 <style>
@@ -481,12 +481,14 @@ const LS='pis_prods_v2';
    SupabaseStore 初始化期间会先回退 localStorage 读，set() 是 async 的，这里用 fire-and-forget。 */
 function _localGet(k,d){ try{ return JSON.parse(localStorage.getItem(k))||d; }catch(e){ return d; } }
 function _localSet(k,v){
+  /* 本地持久化统一走 CloudbaseStore：大键（含产品图片 base64）写 IndexedDB，小键另留 localStorage 副本。
+     不再直写 localStorage，避免撞 5MB 配额后写入失败、刷新即丢（2026-10-16 事故同源）。 */
+  var st=window.SupabaseStore;
+  if(st&&st.persistLocal&&st.flushLocal){ try{ st.persistLocal(k,v); return; }catch(e){} }
   try{ localStorage.setItem(k,JSON.stringify(v)); }
   catch(err){
-    /* localStorage 爆了就放弃本地缓存（上限 5-10MB，产品带图片很容易超），
-       靠 SupabaseStore 的云端持久化兜底。不再弹 alert 打断操作。 */
     if(err&&(err.name==='QuotaExceededError'||err.name==='NS_ERROR_DOM_QUOTA_REACHED'||err.code===22)){
-      console.warn('[inspection] localStorage quota exceeded for key='+k+', relying on cloud storage only.');
+      console.warn('[inspection] 本机缓存写入失败 key='+k+'，已依赖云端存储兜底。');
     } else throw err;
   }
 }
