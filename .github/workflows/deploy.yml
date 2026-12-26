@@ -22,7 +22,7 @@ jobs:
     steps:
       - name: Prepare Windows Tools
         if: runner.os == 'Windows'
-        shell: powershell
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ". '{0}'"
         run: |
           $toolRoot = Join-Path $env:RUNNER_ROOT 'tools'
           $paths = @(
@@ -98,7 +98,7 @@ jobs:
 
       - name: Install CloudBase CLI (Windows)
         if: runner.os == 'Windows'
-        shell: powershell
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ". '{0}'"
         run: |
           $npmBin = Join-Path $env:RUNNER_ROOT 'tools\npm'
           $tcb = Join-Path $npmBin 'tcb.cmd'
