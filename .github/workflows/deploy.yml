@@ -33,11 +33,11 @@ jobs:
           )
           foreach ($path in $paths) {
             if (-not (Test-Path -LiteralPath $path -PathType Container)) {
-              throw "缺少部署工具目录：$path"
+              throw "Missing deployment tool directory: $path"
             }
             Add-Content -LiteralPath $env:GITHUB_PATH -Value $path
           }
-          Write-Output 'Windows 部署工具路径已配置'
+          Write-Output 'Windows deployment tool paths configured'
 
       - name: Harden git network
         # 国内直连 github.com 偶发"传输一半被重置"，git 默认会一直挂着不返回（曾卡 62 分钟）。
@@ -105,10 +105,10 @@ jobs:
           if (-not (Test-Path -LiteralPath $tcb -PathType Leaf)) {
             New-Item -ItemType Directory -Force -Path $npmBin | Out-Null
             & npm.cmd install -g --prefix $npmBin '@cloudbase/cli'
-            if ($LASTEXITCODE -ne 0) { throw 'CloudBase CLI 安装失败' }
+            if ($LASTEXITCODE -ne 0) { throw 'CloudBase CLI installation failed' }
           }
           & $tcb -v
-          if ($LASTEXITCODE -ne 0) { throw 'CloudBase CLI 不可用' }
+          if ($LASTEXITCODE -ne 0) { throw 'CloudBase CLI is unavailable' }
 
       - name: CloudBase Login
         env:
