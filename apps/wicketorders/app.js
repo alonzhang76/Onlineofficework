@@ -11611,6 +11611,7 @@ function openOrderDocModal(type) {
     const docName = isInvoice ? '发票' : '合同';
     document.getElementById('orderDocModalTitle').textContent = '制作' + docName;
     document.getElementById('orderDocType').value = type;
+    document.getElementById('orderDocIncludeStamp').value = '';
     document.getElementById('orderDocNoLabel').textContent = docName + '编号';
     document.getElementById('orderDocDateLabel').textContent = docName + '日期';
     document.getElementById('orderDocSubmitBtn').textContent = '生成' + docName;
@@ -11719,6 +11720,13 @@ function onOrderDocAccountChange() {
     document.getElementById('orderDocBankAccountInfo').value = renderOrderDocAccountText(c.accounts[accIdx]);
 }
 
+// 合同生成前确认是否加盖图片公章
+function confirmContractStamp(includeStamp) {
+    document.getElementById('orderDocIncludeStamp').value = includeStamp ? '1' : '0';
+    closeModal('contractStampModal');
+    document.getElementById('orderDocForm').requestSubmit();
+}
+
 // 提交生成发票/合同
 function submitOrderDoc(event) {
     event.preventDefault();
@@ -11729,6 +11737,11 @@ function submitOrderDoc(event) {
     if (selectedOrders.length === 0) {
         alert('未找到选中订单，请重新选择');
         closeModal('orderDocModal');
+        return;
+    }
+
+    if (!isInvoice && !document.getElementById('orderDocIncludeStamp').value) {
+        openModal('contractStampModal');
         return;
     }
 
@@ -11806,7 +11819,8 @@ function submitOrderDoc(event) {
             paymentRatio: document.getElementById('orderDocPaymentRatio').value,
             bankAccountInfo: document.getElementById('orderDocBankAccountInfo').value,
             taxRate: document.getElementById('orderDocTaxRate').value,
-            companyName: companyName
+            companyName: companyName,
+            includeStamp: document.getElementById('orderDocIncludeStamp').value === '1'
         };
         sessionStorage.setItem('contract_products_' + productsKey, JSON.stringify(products));
         sessionStorage.setItem('contract_header_' + productsKey, JSON.stringify(header));

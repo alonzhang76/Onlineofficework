@@ -5098,6 +5098,7 @@
                 </div>
                 <form id="orderDocForm" onsubmit="submitOrderDoc(event)">
                     <input type="hidden" id="orderDocType" value="invoice">
+                    <input type="hidden" id="orderDocIncludeStamp" value="">
                     <div class="bg-blue-50 border border-blue-200 rounded p-3 text-sm text-blue-800 mb-4">
                         已选中订单数量：<strong id="orderDocSelectedCount">0</strong> 条（客户：<strong id="orderDocCustomer">-</strong>）
                     </div>
@@ -5213,6 +5214,21 @@
                         <button type="submit" class="btn btn-primary" id="orderDocSubmitBtn">生成发票</button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- 合同公章选择弹窗 -->
+    <div id="contractStampModal" class="modal-overlay hidden" style="z-index: 100001;">
+        <div class="modal-content" style="width: 460px; max-width: 92%;">
+            <div class="p-6">
+                <h3 class="text-xl font-semibold text-gray-800 mb-3">合同是否加盖公章？</h3>
+                <p class="text-sm text-gray-600 mb-6">选择“不加盖公章”可生成空白合同，打印后再手工盖章。</p>
+                <div class="flex flex-wrap justify-end gap-2">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('contractStampModal')">取消</button>
+                    <button type="button" class="btn btn-secondary" onclick="confirmContractStamp(false)">不加盖公章</button>
+                    <button type="button" class="btn btn-primary" onclick="confirmContractStamp(true)">加盖公章并生成</button>
+                </div>
             </div>
         </div>
     </div>
@@ -5426,7 +5442,7 @@
     </div>
 
     <!-- JavaScript文件 -->
-    <script src="app.js?v=20261227a"></script>
+    <script src="app.js?v=20261227b"></script>
     <!-- 日历记事功能（交货日期同步） -->
     <script src="calendar-notes.js?v=20261203b"></script>
     <!-- enhanced-payment.js 已并入 app.js：移除 cloneNode 破坏性替换和重复监听器注册 -->

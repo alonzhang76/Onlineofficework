@@ -6,21 +6,39 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-# 同一分支连续推送时，取消旧的部署任务，避免互相覆盖
+# 所有部署共用一个并发组，连续触发时取消旧任务，避免多台 Runner 同时部署及互相覆盖
 concurrency:
-  group: cloudbase-deploy-${{ github.ref }}
+  group: cloudbase-deploy
   cancel-in-progress: true
 
 jobs:
   deploy:
-    # 使用本机 self-hosted runner（macOS / Apple Silicon，境内网络直连腾讯云 COS，避免跨境链路超时）
-    # tcb-deploy 为注册时指定的自定义标签，确保只调度到这台部署机
-    runs-on: [self-hosted, macos, ARM64, tcb-deploy]
+    # 只有一个部署任务，由任一在线的 self-hosted runner 接取，不会在多台机器上并行执行
+    runs-on: self-hosted
     defaults:
       run:
         shell: bash
     timeout-minutes: 45
     steps:
+      - name: Prepare Windows Tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $toolRoot = Join-Path $env:RUNNER_ROOT 'tools'
+          $paths = @(
+            (Join-Path $toolRoot 'git\cmd')
+            (Join-Path $toolRoot 'git\usr\bin')
+            (Join-Path $toolRoot 'npm')
+            (Join-Path $env:ProgramFiles 'nodejs')
+          )
+          foreach ($path in $paths) {
+            if (-not (Test-Path -LiteralPath $path -PathType Container)) {
+              throw "缺少部署工具目录：$path"
+            }
+            Add-Content -LiteralPath $env:GITHUB_PATH -Value $path
+          }
+          Write-Output 'Windows 部署工具路径已配置'
+
       - name: Harden git network
         # 国内直连 github.com 偶发"传输一半被重置"，git 默认会一直挂着不返回（曾卡 62 分钟）。
         # 这里设置低速阈值：速度低于 1KB/s 持续 60 秒即断开，让 Checkout 快速失败而不是占住并发槽。
@@ -50,6 +68,7 @@ jobs:
           npm -v >/dev/null 2>&1 || { echo "::error::未找到 npm，请在 runner 机器上安装 Node.js"; exit 1; }
 
       - name: Install CloudBase CLI
+        if: runner.os != 'Windows'
         run: |
           # self-hosted runner 常驻本机：优先复用已装的 tcb，避免每次重装；
           # 不用系统级 npm 全局目录（/usr/local/lib/node_modules 归 root，当前用户无写权限会 EACCES），
@@ -76,6 +95,20 @@ jobs:
             "$HOME/.npm-global/bin/tcb" -v >/dev/null 2>&1 || { echo "::error::tcb 安装后仍不可用"; exit 1; }
             echo "✅ 已安装 tcb：$("$HOME/.npm-global/bin/tcb" -v 2>/dev/null | head -1)"
           fi
+
+      - name: Install CloudBase CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $npmBin = Join-Path $env:RUNNER_ROOT 'tools\npm'
+          $tcb = Join-Path $npmBin 'tcb.cmd'
+          if (-not (Test-Path -LiteralPath $tcb -PathType Leaf)) {
+            New-Item -ItemType Directory -Force -Path $npmBin | Out-Null
+            & npm.cmd install -g --prefix $npmBin '@cloudbase/cli'
+            if ($LASTEXITCODE -ne 0) { throw 'CloudBase CLI 安装失败' }
+          }
+          & $tcb -v
+          if ($LASTEXITCODE -ne 0) { throw 'CloudBase CLI 不可用' }
 
       - name: CloudBase Login
         env:
@@ -219,6 +252,11 @@ jobs:
         run: |
           # self-hosted runner（境内）→ 腾讯云 COS 链路快，但保留重试以防偶发抖动
           export COS_SDK_KEEPALIVE=false
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            # 防止 Git Bash 把 CloudBase 远端根路径 / 转换成 Windows 本地路径
+            export MSYS2_ARG_CONV_EXCL='*'
+            export MSYS_NO_PATHCONV=1
+          fi
 
           deploy_with_retry() {
             local src="$1"
