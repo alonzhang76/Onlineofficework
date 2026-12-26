@@ -255,6 +255,12 @@ jobs:
           DEPLOY_APPS: ${{ steps.changes.outputs.apps }}
         run: |
           # self-hosted runner（境内）→ 腾讯云 COS 链路快，但保留重试以防偶发抖动
+          # MinGit 不带 sleep；用已安装的 Node.js 提供等价延时，避免看门狗误杀上传进程。
+          if ! command -v sleep >/dev/null 2>&1; then
+            sleep() {
+              node -e 'setTimeout(() => {}, Math.max(0, Number(process.argv[1]) || 0) * 1000)' "$1"
+            }
+          fi
           export COS_SDK_KEEPALIVE=false
           if [ "$RUNNER_OS" = "Windows" ]; then
             # 防止 Git Bash 把 CloudBase 远端根路径 / 转换成 Windows 本地路径
