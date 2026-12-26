@@ -262,7 +262,10 @@ jobs:
             }
           fi
           export COS_SDK_KEEPALIVE=false
+          TCB_CLI=tcb
           if [ "$RUNNER_OS" = "Windows" ]; then
+            # MinGit 下 npm 的 Unix 启动器会把 CLI 路径转成 C:\c\...，固定使用 Windows 启动器。
+            TCB_CLI=tcb.cmd
             # 防止 Git Bash 把 CloudBase 远端根路径 / 转换成 Windows 本地路径
             export MSYS2_ARG_CONV_EXCL='*'
             export MSYS_NO_PATHCONV=1
@@ -275,7 +278,7 @@ jobs:
               echo "===== 部署尝试 $i/5：$src → $dest ====="
               local start=$(date +%s)
               set +e
-              tcb hosting deploy "$src" "$dest" -e "$TCB_ENV_ID" \
+              "$TCB_CLI" hosting deploy "$src" "$dest" -e "$TCB_ENV_ID" \
                 --concurrency 16 --retry-count 4 --retry-interval 2000 &
               local pid=$!
 
