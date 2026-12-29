@@ -59,6 +59,16 @@
                 padding: 0 !important;
                 box-shadow: none !important;
                 border-radius: 0 !important;
+                transform: none !important;
+            }
+
+            #sellerStampImage {
+                width: 42mm !important;
+                height: 42mm !important;
+                min-width: 42mm !important;
+                max-width: 42mm !important;
+                min-height: 42mm !important;
+                max-height: 42mm !important;
             }
             
             /* 确保表格不超出页面宽度 */
@@ -419,6 +429,19 @@
             margin: 0 auto;
             z-index: 2;
         }
+
+        #sellerStampImage {
+            display: none;
+            width: 42mm;
+            height: 42mm;
+            min-width: 42mm;
+            max-width: 42mm;
+            min-height: 42mm;
+            max-height: 42mm;
+            flex: 0 0 42mm;
+            object-fit: fill;
+            z-index: 10;
+        }
         
         /* 为了更精确的定位，调整条款区域的底部边距 */
         .terms-section {
@@ -638,7 +661,7 @@
                   <div class="mb-1 text-sm font-semibold">卖方（Seller）：</div>
                   <!-- 动态选择的卖方印章图片 -->
                   <div class="seal-container absolute inset-0 flex justify-center items-start" style="transform: translateY(5px);">
-                      <img id="sellerStampImage" src="" alt="卖方签章" style="width: 42mm; height: 42mm; object-fit: contain; z-index: 10; display: none;" />
+                      <img id="sellerStampImage" alt="卖方签章" />
                   </div>
                   
                   <div class="h-16 border-t border-gray-300 mt-6"></div>
@@ -663,17 +686,23 @@
         }
 
         // 根据公司名称设置卖方印章图片（与 purchase-integrated 应用一致的图片印章）
-        function setSellerStamp(companyName) {
+        function setSellerStamp(companyName, includeStamp) {
             const img = document.getElementById('sellerStampImage');
             if (!img) return;
+            if (!includeStamp) {
+                img.style.display = 'none';
+                img.removeAttribute('src');
+                return;
+            }
             if (companyName && companyName.includes('龙力')) {
-                img.src = 'llchop.png';
+                img.src = 'llchop.png?v=20261226a';
                 img.style.display = 'block';
             } else if (companyName && companyName.includes('普利美')) {
-                img.src = 'plmchop.png';
+                img.src = 'plmchop.png?v=20261226a';
                 img.style.display = 'block';
             } else {
                 img.style.display = 'none';
+                img.removeAttribute('src');
             }
         }
 
@@ -729,6 +758,9 @@
 
             // 获取基本信息
             data.companyName = headerVal('companyName');
+            data.includeStamp = header && typeof header.includeStamp === 'boolean'
+                ? header.includeStamp
+                : params.get('includeStamp') !== '0';
             data.quoteNo = pickVal(['quoteNo', 'contractNo', 'quotationNo']);
             data.quoteDate = pickVal(['quoteDate', 'contractDate']);
             data.validUntil = pickVal(['validUntil', 'contractValidUntil']);
@@ -838,11 +870,11 @@
                     companyNameElement.innerHTML = `${nameParts[0]}<br><span class="text-lg font-normal">${nameParts[1]}</span>`;
                 }
                 // 根据公司名称设置图片印章
-                setSellerStamp(nameParts[0]);
+                setSellerStamp(nameParts[0], data.includeStamp);
             } else {
                 companyNameElement.textContent = companyName;
                 // 根据公司名称设置图片印章
-                setSellerStamp(companyName);
+                setSellerStamp(companyName, data.includeStamp);
             }
             
             // 填充合同信息
@@ -1001,43 +1033,9 @@
             if (window.__attachReady) {
                 try { await window.__attachReady; } catch (e) {}
             }
-            fitToPage();
             window.print();
-            resetScale();
         });
         
-        // 自动调整内容大小以适应一页A4纸
-        function fitToPage() {
-            const wrapper = document.getElementById('contractWrapper');
-            if (!wrapper) return;
-            
-            // A4纸张尺寸：210mm x 297mm
-            // 减去边距后的可打印区域高度：约280mm
-            // 转换为像素（96dpi）：约1050px
-            const maxHeight = 1050;
-            
-            // 获取内容实际高度
-            const contentHeight = wrapper.scrollHeight;
-            
-            // 计算高度缩放比例（只缩放高度，不缩放宽度）
-            const scale = Math.min(1, maxHeight / contentHeight);
-            
-            // 如果需要缩放，应用变换
-            if (scale < 1) {
-                wrapper.style.transform = `scaleY(${scale})`;
-                wrapper.style.transformOrigin = 'top center';
-            }
-        }
-        
-        // 重置缩放
-        function resetScale() {
-            const wrapper = document.getElementById('contractWrapper');
-            if (!wrapper) return;
-            
-            wrapper.style.transform = '';
-            wrapper.style.transformOrigin = '';
-        }
-
         // 页面加载时填充数据
         document.addEventListener('DOMContentLoaded', () => {
             populateContractData();

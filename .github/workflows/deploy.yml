@@ -6,21 +6,39 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-# 同一分支连续推送时，取消旧的部署任务，避免互相覆盖
+# 所有部署共用一个并发组，连续触发时取消旧任务，避免多台 Runner 同时部署及互相覆盖
 concurrency:
-  group: cloudbase-deploy-${{ github.ref }}
+  group: cloudbase-deploy
   cancel-in-progress: true
 
 jobs:
   deploy:
-    # 使用本机 self-hosted runner（macOS / Apple Silicon，境内网络直连腾讯云 COS，避免跨境链路超时）
-    # tcb-deploy 为注册时指定的自定义标签，确保只调度到这台部署机
-    runs-on: [self-hosted, macos, ARM64, tcb-deploy]
+    # 只有一个部署任务，由任一在线的 self-hosted runner 接取，不会在多台机器上并行执行
+    runs-on: self-hosted
     defaults:
       run:
         shell: bash
     timeout-minutes: 45
     steps:
+      - name: Prepare Windows Tools
+        if: runner.os == 'Windows'
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ". '{0}'"
+        run: |
+          $toolRoot = Join-Path (Split-Path (Split-Path $env:RUNNER_TEMP -Parent) -Parent) 'tools'
+          $paths = @(
+            (Join-Path $toolRoot 'git\cmd')
+            (Join-Path $toolRoot 'git\usr\bin')
+            (Join-Path $toolRoot 'npm')
+            (Join-Path $env:ProgramFiles 'nodejs')
+          )
+          foreach ($path in $paths) {
+            if (-not (Test-Path -LiteralPath $path -PathType Container)) {
+              throw "Missing deployment tool directory: $path"
+            }
+            Add-Content -LiteralPath $env:GITHUB_PATH -Value $path
+          }
+          Write-Output 'Windows deployment tool paths configured'
+
       - name: Harden git network
         # 国内直连 github.com 偶发"传输一半被重置"，git 默认会一直挂着不返回（曾卡 62 分钟）。
         # 这里设置低速阈值：速度低于 1KB/s 持续 60 秒即断开，让 Checkout 快速失败而不是占住并发槽。
@@ -50,6 +68,7 @@ jobs:
           npm -v >/dev/null 2>&1 || { echo "::error::未找到 npm，请在 runner 机器上安装 Node.js"; exit 1; }
 
       - name: Install CloudBase CLI
+        if: runner.os != 'Windows'
         run: |
           # self-hosted runner 常驻本机：优先复用已装的 tcb，避免每次重装；
           # 不用系统级 npm 全局目录（/usr/local/lib/node_modules 归 root，当前用户无写权限会 EACCES），
@@ -77,6 +96,20 @@ jobs:
             echo "✅ 已安装 tcb：$("$HOME/.npm-global/bin/tcb" -v 2>/dev/null | head -1)"
           fi
 
+      - name: Install CloudBase CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ". '{0}'"
+        run: |
+          $npmBin = Join-Path (Split-Path (Split-Path $env:RUNNER_TEMP -Parent) -Parent) 'tools\npm'
+          $tcb = Join-Path $npmBin 'tcb.cmd'
+          if (-not (Test-Path -LiteralPath $tcb -PathType Leaf)) {
+            New-Item -ItemType Directory -Force -Path $npmBin | Out-Null
+            & npm.cmd install -g --prefix $npmBin '@cloudbase/cli'
+            if ($LASTEXITCODE -ne 0) { throw 'CloudBase CLI installation failed' }
+          }
+          & $tcb -v
+          if ($LASTEXITCODE -ne 0) { throw 'CloudBase CLI is unavailable' }
+
       - name: CloudBase Login
         env:
           TCB_SECRET_ID: ${{ secrets.TCB_SECRET_ID }}
@@ -92,11 +125,11 @@ jobs:
           CURRENT_SHA: ${{ github.sha }}
         run: |
           set -uo pipefail
+          cd "${GITHUB_WORKSPACE//\\//}"
           # 含非 ASCII 字符的路径（如中文名 apps/wicketorders/发票.html）在 core.quotepath=true 时
           # 会被 git 用双引号包裹并八进制转义输出（形如 "apps/wicketorders/\345\217\221..."），
           # 导致下面 case "$f" in apps/*/*) 因字符串以引号开头而匹配失败，变更被漏判为"无需部署"，
           # Deploy Static Hosting 被跳过、线上文件不更新。关闭 quotepath 让路径原样输出。
-          git config --local core.quotepath false
           APPS_FILE=$(mktemp)
           MODE=full
           APPS=""
@@ -105,7 +138,11 @@ jobs:
           # 也只会触发下面的兜底（退回整站部署），不会让整个步骤失败从而阻断上线。
           detect() {
             local full=0
-            if [ "$EVENT_NAME" != "push" ] || [ -z "${BEFORE_SHA:-}" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            if ! git config --local core.quotepath false; then
+              full=1
+              echo "⚠️ Git 仓库配置不可用，退回整站部署"
+            fi
+            if [ "$full" -eq 1 ] || [ "$EVENT_NAME" != "push" ] || [ -z "${BEFORE_SHA:-}" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
               full=1
               echo "ℹ️ 手动触发或缺少上一次提交，执行整站部署"
             else
@@ -218,7 +255,21 @@ jobs:
           DEPLOY_APPS: ${{ steps.changes.outputs.apps }}
         run: |
           # self-hosted runner（境内）→ 腾讯云 COS 链路快，但保留重试以防偶发抖动
+          # MinGit 不带 sleep；用已安装的 Node.js 提供等价延时，避免看门狗误杀上传进程。
+          if ! command -v sleep >/dev/null 2>&1; then
+            sleep() {
+              node -e 'setTimeout(() => {}, Math.max(0, Number(process.argv[1]) || 0) * 1000)' "$1"
+            }
+          fi
           export COS_SDK_KEEPALIVE=false
+          TCB_CLI=tcb
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            # MinGit 下 npm 的 Unix 启动器会把 CLI 路径转成 C:\c\...，固定使用 Windows 启动器。
+            TCB_CLI=tcb.cmd
+            # 防止 Git Bash 把 CloudBase 远端根路径 / 转换成 Windows 本地路径
+            export MSYS2_ARG_CONV_EXCL='*'
+            export MSYS_NO_PATHCONV=1
+          fi
 
           deploy_with_retry() {
             local src="$1"
@@ -227,7 +278,7 @@ jobs:
               echo "===== 部署尝试 $i/5：$src → $dest ====="
               local start=$(date +%s)
               set +e
-              tcb hosting deploy "$src" "$dest" -e "$TCB_ENV_ID" \
+              "$TCB_CLI" hosting deploy "$src" "$dest" -e "$TCB_ENV_ID" \
                 --concurrency 16 --retry-count 4 --retry-interval 2000 &
               local pid=$!
 
