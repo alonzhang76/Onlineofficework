@@ -1605,6 +1605,40 @@ function recOrderSet(r){
   add(r.info&&r.info.orderNo);
   return set;
 }
+/* 收汇 / 货款流水的业务键（同步去重口径：订单号 + 日期 + 金额[+类型]） */
+const recKey=x=>[String(x.orderNo||'').trim(),String(x.date||''),num(x.amount).toFixed(2)].join('|');
+const payKey=x=>[String(x.orderNo||'').trim(),String(x.date||''),num(x.amount).toFixed(2),String(x.kind||'')].join('|');
+/* 档案里「开票明细」行的业务键（同步去重口径：档案 + 订单号 + 品名 + 数量 + 单价） */
+const invKey=(r,x)=>String((r&&r.id)||'')+'|'+[String(x.orderNo||'').trim(),String(x.name||'').trim(),String(x.qty||'').trim(),num(x.price).toFixed(2)].join('|');
+/* 运编号档案的重建键：客户 + 这批订单号（与出口记录自动建档的口径一致） */
+const archKey=(cust,nos)=>'a|'+String(cust||'').trim().toLowerCase().replace(/\s+/g,' ')+'|'
+  +[...new Set((nos||[]).map(n=>String(n||'').trim()).filter(Boolean))].sort().join(',');
+/* ===== 删除墓碑 =====
+   收汇流水 / 货款流水里的同步行来自父页面「收汇管理 / 账务管理」，每次打开记录中心
+   都会自动同步一遍。用户在这里删除后必须记住"已删除"，否则下次同步（含刷新后自动同步）
+   会把同一笔原样登记回来。墓碑按源记录 id（parentId）记，没有 parentId 的按业务键记；
+   源记录的日期 / 金额之后被改过时视为新数据，允许重新带入。 */
+function markSyncDeleted(kind,obj,key){
+  if(!state.syncDeleted||typeof state.syncDeleted!=='object')state.syncDeleted={receipts:{},payments:{}};
+  const box=state.syncDeleted[kind]||(state.syncDeleted[kind]={});
+  const rec={key:String(key||''),at:Date.now()};
+  if(obj&&obj.parentId)box['p:'+obj.parentId]=rec;
+  else box['k:'+rec.key]=rec;
+}
+function isSyncDeleted(kind,pid,key){
+  const box=(state.syncDeleted&&state.syncDeleted[kind])||{};
+  const pKey='p:'+pid,kKey='k:'+key;
+  const hitKey=box[pKey]?pKey:(box[kKey]?kKey:'');
+  if(!hitKey)return false;
+  const hit=box[hitKey]||{};
+  // 源记录改过日期 / 金额（业务键变了）→ 视为新数据，清掉墓碑后正常登记
+  if(hit.key&&key&&hit.key!==key){
+    delete box[hitKey];
+    if(hitKey===pKey)delete box[kKey];
+    return false;
+  }
+  return true;
+}
 function syncBusinessData(){
   const recSrc=readParentRecords('receiptRecords');
   const expSrc=readParentRecords('exportRecords');
@@ -1641,8 +1675,6 @@ function syncBusinessData(){
   // 清理此前「同步业务数据」自动补登记、且不符合口径的数据
   // 只有能和云端业务数据（收汇 / 账务 / 出口 / 发票）对上的行才会被移除；
   // 手工在开票核算里新增的收汇、货款、档案、开票明细不会删除，也不会被改写。
-  const recKey=x=>[String(x.orderNo||'').trim(),String(x.date||''),num(x.amount).toFixed(2)].join('|');
-  const payKey=x=>[String(x.orderNo||'').trim(),String(x.date||''),num(x.amount).toFixed(2),String(x.kind||'')].join('|');
   const removed={orders:0,receipts:0,payments:0,archives:0,invoices:0,dups:0};
   const badRecKeys=new Set(),badPayKeys=new Set(),badShipNos=new Set(),badInvKeys=new Set();
   recSrc.forEach(x=>{
@@ -1779,6 +1811,7 @@ function syncBusinessData(){
       note:[String(x.remark||'').trim(),nos.length>1?'涉及订单：'+nos.join('、'):''].filter(Boolean).join('；')
     };
     const k=recKey(fields);syncRecKeys.add(k);
+    if(isSyncDeleted('receipts',p.id,k))return; // 用户已在开票核算里删除，不再自动登记回来
     const hit=p.id?recByParent[p.id]:null;
     if(hit){
       if(hit.manualEdited)return; // 用户手工编辑过，保留手工值
@@ -1816,6 +1849,7 @@ function syncBusinessData(){
       note:[String(x.remark||'').trim(),nos.length>1?'涉及订单：'+nos.join('、'):''].filter(Boolean).join('；')
     };
     const k=payKey(fields);syncPayKeys.add(k);
+    if(isSyncDeleted('payments',p.id,k))return; // 用户已在开票核算里删除，不再自动登记回来
     const hit=p.id?payByParent[p.id]:null;
     if(hit){
       if(hit.manualEdited)return; // 用户手工编辑过，保留手工值
@@ -1868,6 +1902,8 @@ function syncBusinessData(){
     }
     if(!rec)rec=archByNos(nos,cust);
     if(!rec){
+      // 用户已在记录中心删除过「客户 + 这批订单号」的档案：不再由出口记录自动重建
+      if(isSyncDeleted('archives','',archKey(cust,nos)))return;
       // 运编号优先沿用出口管理的 shippingNo；为空或已被别的客户占用时按规则重新生成
       const y=(ship&&!yunUsed.has(ship.toUpperCase()))?ship:nextYunNo();
       rec=newRecord(y);
@@ -1931,9 +1967,7 @@ function syncBusinessData(){
   });
   // 4) 发票管理 -> 档案的开票明细（一票多行按品名逐行登记）
   const invSeen=new Set();
-  state.records.forEach(r=>(r.invoices||[]).forEach(x=>{
-    invSeen.add(r.id+'|'+[String(x.orderNo||'').trim(),String(x.name||'').trim(),String(x.qty||'').trim(),num(x.price).toFixed(2)].join('|'));
-  }));
+  state.records.forEach(r=>(r.invoices||[]).forEach(x=>{invSeen.add(invKey(r,x))}));
   let invAdd=0;
   invSrc.forEach(it=>{
     const nos=splitOrderNos(it.orderNo).filter(no=>eligibleNos.has(no));
@@ -1951,7 +1985,8 @@ function syncBusinessData(){
       name:String(it.itemName||'烘房用炉架'),unit:firstInvUnit(),qty:String(it.quantity??'1'),price:String(it.unitPrice??''),
       note:[String(it.remark||'').trim(),nos.length>1?'涉及订单：'+nos.join('、'):''].filter(Boolean).join('；')
     };
-    const k=rec.id+'|'+[orderNo,row.name,row.qty,num(row.price).toFixed(2)].join('|');
+    const k=invKey(rec,row);
+    if(isSyncDeleted('invoices','',k))return; // 用户已在档案里删除该开票明细，不再自动登记回来
     if(invSeen.has(k))return;
     invSeen.add(k);rec.invoices.push(row);invAdd++;
     // 来源若已带发票号码，一并登记到该抬头的发票登记处
@@ -2069,7 +2104,7 @@ function load(){
       }
     }catch(e){}
   }
-  return {records:[],activeId:null,orderLedger:[],receiptLedger:[],payLedger:[],notes:[],yunRule:defaultYunRule(),invPayees:defaultInvPayees(),invUnits:defaultInvUnits()};
+  return {records:[],activeId:null,orderLedger:[],receiptLedger:[],payLedger:[],notes:[],syncDeleted:{receipts:{},payments:{},invoices:{},archives:{}},yunRule:defaultYunRule(),invPayees:defaultInvPayees(),invUnits:defaultInvUnits()};
 }
 function migrate(d){
   const __ip=(Array.isArray(d.invPayees)?d.invPayees:[]).map(s=>String(s||'').trim()).filter(Boolean);
@@ -2122,6 +2157,9 @@ function migrate(d){
     if(x.yunNo===undefined)x.yunNo='';
     if(!PAY_KINDS.includes(x.kind))x.kind=PAY_KINDS[0];
   });
+  /* 删除墓碑：记录用户在收汇流水 / 货款流水 / 开票明细 / 运编号档案里删掉的同步数据，防止自动同步重新登记 */
+  if(!d.syncDeleted||typeof d.syncDeleted!=='object')d.syncDeleted={receipts:{},payments:{},invoices:{},archives:{}};
+  ['receipts','payments','invoices','archives'].forEach(k=>{if(!d.syncDeleted[k]||typeof d.syncDeleted[k]!=='object')d.syncDeleted[k]={}});
   /* 旧数据迁移：各档案里已登记的预付款 / 尾款迁入货款台账，并给原行打上 srcId（只迁未同步过的行，避免重复） */
   d.records.forEach(r=>{
     [['prepays','预付款'],['balances','尾款']].forEach(pair=>{
@@ -3300,13 +3338,17 @@ document.addEventListener('click',e=>{
   const ds=e.target.closest('[data-del-src]');
   if(ds){deleteReceiptFromLedger(ds.dataset.delSrc);return}
   const dr=e.target.closest('[data-del-row]');
-  if(dr){const r=active();if(!r)return;const k=dr.dataset.delRow,i=+dr.dataset.i;r[k].splice(i,1);renderRows();calc();scheduleSave();return}
+  if(dr){const r=active();if(!r)return;const k=dr.dataset.delRow,i=+dr.dataset.i;
+    const gone=r[k][i];
+    // 开票明细来自父页面「发票管理」，删除后要记住，否则下次自动同步会被原样登记回来
+    if(k==='invoices'&&gone)markSyncDeleted('invoices',gone,invKey(r,gone));
+    r[k].splice(i,1);renderRows();calc();scheduleSave();return}
   const del=e.target.closest('[data-del]');
   if(del){const id=del.dataset.del;
     if(!confirm('确定删除这一票？'))return;
     const gone=state.records.find(x=>x.id===id);
     state.records=state.records.filter(x=>x.id!==id);ensureActive();
-    if(gone)unlinkYunNo(gone.info&&gone.info.yunNo);
+    if(gone){unlinkYunNo(gone.info&&gone.info.yunNo);markSyncDeleted('archives',null,archKey(gone.info&&gone.info.customer,[...recOrderSet(gone)]))}
     renderAll();scheduleSave();return}
   const item=e.target.closest('.rec-item');
   if(item){state.activeId=item.dataset.id;renderAll();scheduleSave()}
@@ -4831,6 +4873,7 @@ function deleteReceiptFromLedger(id){
     ?'该收汇已核销（运编号 '+yun+'）。\n删除后会同时从该运编号档案的「收汇记录」中移除，并重新计算欠款与开票数据。\n\n确定删除这条收汇？'
     :'确定删除这条收汇记录？';
   if(!confirm(msg))return false;
+  markSyncDeleted('receipts',obj,recKey(obj)); // 记住已删除，自动同步时不再登记回来
   arr.splice(idx,1);
   cv.selected.delete(String(obj.orderNo||'').trim());
   state.records.forEach(r=>syncReceiptsFromLedger(r));
@@ -4843,6 +4886,7 @@ function delLedger(kind,id){
   const obj=arr.find(x=>String(x.id)===String(id));if(!obj)return;
   if(kind!=='payments'&&obj.yunNo){toast(kind==='orders'?'该订单已出运，请先「解除」绑定':'该收汇已核销，请先删除对应运编号档案');return}
   if(!confirm('确定删除这条记录？'))return;
+  if(kind==='payments')markSyncDeleted('payments',obj,payKey(obj)); // 记住已删除，自动同步时不再登记回来
   arr.splice(arr.indexOf(obj),1);
   if(kind!=='payments')cv.selected.delete(String(obj.orderNo||'').trim());
   if(kind==='payments'){syncAllPayments();renderAll();}
@@ -4911,7 +4955,7 @@ document.addEventListener('click',e=>{
     const gone=state.records.find(x=>x.id===id);
     state.records=state.records.filter(x=>x.id!==id);
     ensureActive();
-    if(gone)unlinkYunNo(gone.info&&gone.info.yunNo);
+    if(gone){unlinkYunNo(gone.info&&gone.info.yunNo);markSyncDeleted('archives',null,archKey(gone.info&&gone.info.customer,[...recOrderSet(gone)]))}
     renderAll();renderCenter();scheduleSave();toast('已删除');return}
 });
 
