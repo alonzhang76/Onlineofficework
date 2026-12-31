@@ -22,7 +22,7 @@
   'use strict';
 
   // ===== 版本守卫：防止旧版 cloudbase-sync.js 在新版之后重新初始化 =====
-  var SYNC_VERSION = '20261226b'; // 20261226b：小数据保留 localStorage 副本（首屏同步可读）+ 暴露 isLocalReady
+  var SYNC_VERSION = '20261231a'; // 20261231a：回灌间隔 15s→60s、后台标签页跳过自动回灌（省云资源点）
   if (window.__CLOUDBASE_SYNC_VERSION__) {
     console.warn('[CloudbaseSync] 检测到已加载版本 ' + window.__CLOUDBASE_SYNC_VERSION__ +
       '，当前版本 ' + SYNC_VERSION + ' 跳过初始化');
@@ -35,7 +35,9 @@
   // ===== 配置 =====
   var APP_ID = window.CLOUDBASE_APP_ID || window.SUPABASE_APP_ID || 'default';
   var TABLE = 'app_data_store';
-  var REFRESH_INTERVAL = 15000; // 15 秒刷新一次
+  // 定时回灌间隔：每次都是按应用全量分页拉取，间隔越短云数据库读次数/出流量越高。
+  // 60 秒足够跟上多端协作（切回前台、联网恢复、手动下载都会立即刷新，不受此间隔限制）。
+  var REFRESH_INTERVAL = 60000; // 60 秒刷新一次
   var UPLOAD_DEBOUNCE = 400; // 同一 key 400ms 内多次写入只上传最后一次
   var SKIP_WRITE_WINDOW = 10000; // 10 秒内自己写入的 key 跳过云端覆盖
 
@@ -2085,6 +2087,10 @@
   // ===== 从云端刷新（只下载，不写云端） =====
   async function refreshFromCloud() {
     if (!sb || !initialized || cloudLoadDenied) return false;
+    // 后台标签页不回灌：无人在看，拉回来的数据也不会渲染，纯属浪费读次数与流量。
+    // 切回前台时 document.hidden 变 false，visibilitychange 监听会立即触发一次刷新，
+    // 因此不会漏掉后台期间的云端更新。手动「云端下载」直接走 pullAll，不受此限制。
+    if (typeof document !== 'undefined' && document.hidden) return false;
     // ⚠️ 页面设置了 __NO_AUTO_CLOUD_LOAD__ 时，定时刷新也跳过
     if (window.__NO_AUTO_CLOUD_LOAD__) return false;
     // 编辑保持：用户有未保存的表单输入时，暂停自动回灌，避免覆盖编辑中的数据（手动"云端下载"不受影响）
