@@ -101,14 +101,16 @@
             color: #000;
         }
         
-        /* 横向A4页面设置 */
+        /* 横向A4页面设置：屏幕下铺满整屏，不再限制为 297mm 固定宽度；
+           打印时由下方 @media print 规则覆盖为 A4 横向（max-width: 297mm）。 */
         .a4-landscape {
-            width: 297mm;
-            height: 210mm;
-            margin: 0 auto;
+            width: 100%;
+            max-width: none;
+            height: auto;
+            margin: 0;
             padding: 1cm;
-            border: 1px solid #ddd;
-            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+            border: none;
+            box-shadow: none;
             background: white;
         }
         
