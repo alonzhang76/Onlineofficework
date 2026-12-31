@@ -4441,6 +4441,7 @@
               '代扣公积金': (item.providentFund || 0).toFixed(2),
               '扣借款': (item.loanDeduction || 0).toFixed(2),
               '代扣个税': (item.incomeTax || 0).toFixed(2),
+              '税前工资': ((item.basicSalary || 0) + (item.performanceBonus || 0) + (item.housingAllowance || 0) + (item.otherAllowance || 0) + (item.yearEndBonus || 0)).toFixed(2),
               '实发工资': (item.netSalary || 0).toFixed(2),
               '备注': item.remarks || ''
             });
@@ -4462,6 +4463,7 @@
             '代扣公积金': group.totals.providentFund.toFixed(2),
             '扣借款': group.totals.loanDeduction.toFixed(2),
             '代扣个税': group.totals.incomeTax.toFixed(2),
+            '税前工资': (group.totals.basicSalary + group.totals.performanceBonus + group.totals.housingAllowance + group.totals.otherAllowance + group.totals.yearEndBonus).toFixed(2),
             '实发工资': group.totals.netSalary.toFixed(2),
             '备注': ''
           });
@@ -4494,6 +4496,7 @@
           '代扣公积金': grandTotals.providentFund.toFixed(2),
           '扣借款': grandTotals.loanDeduction.toFixed(2),
           '代扣个税': grandTotals.incomeTax.toFixed(2),
+          '税前工资': (grandTotals.basicSalary + grandTotals.performanceBonus + grandTotals.housingAllowance + grandTotals.otherAllowance + grandTotals.yearEndBonus).toFixed(2),
           '实发工资': grandTotals.netSalary.toFixed(2),
           '备注': ''
         });
